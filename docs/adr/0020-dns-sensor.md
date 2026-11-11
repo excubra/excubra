@@ -88,3 +88,55 @@ device's questions pass through, if the router says so, is a resolver we run.
   and the same domain from the same device stays acknowledged.
 - The blocklist is the operator's responsibility as much as the feeds': an
   entry added by hand blocks it for every site with blocking on.
+
+## Amendment 2026-11-11: abuse.ch wants a key, and a list that stops coming says so
+
+On 22.10.2026 at 05:45 both addresses of decision 4 began to answer "410
+Gone". The server kept the list of the day before, tried again every hour, and
+wrote `WARN blocklist: no source answered` into its journal each time — 465
+lines until somebody stumbled over one of them on 10.11. No sensor was switched
+on at the time, so nothing depended on the list; the next site that turned its
+sensor on would have worked with a list three weeks old, and nobody would have
+known.
+
+abuse.ch now hands its lists only to who holds an **Auth-Key** — free, one per
+account, at auth.abuse.ch — and wants the key in the path of the download.
+
+1. **The key is a setting** (`dns.abusech_key`), typed once in the console
+   under Einstellungen → DNS-Blockliste and never shown again. Saving it
+   fetches the lists at once, so that whoever typed it sees whether it works.
+   The audit log says that a key was set, not which. Without a key the server
+   asks nothing — the answer is known — and says what is missing where a
+   person looks.
+2. **The key never leaves in a text.** It travels in the URL, and an error
+   from the transport quotes the URL it could not reach: every error of a fetch
+   is stripped of the key before it is logged, stored or shown. What is not a
+   key — anything but letters and digits — is not put into a path at all.
+3. **The format is read from the answer.** The defaults are the two files
+   abuse.ch's public documentation names, `recent.csv` from URLhaus and
+   `full.csv.zip` from ThreatFox. From URLhaus the hosts of URLs that are
+   online are taken; from ThreatFox the domains, and the hosts of URLs, first
+   seen within thirty days — the full export carries six months, the sensors
+   want what is in use now. A hosts file or a plain list is read as before, any
+   of them zipped too, and a header line says where the columns are, so an
+   added column moves nothing. The lists of host names alone, which would be
+   the smaller download, are described behind abuse.ch's login; an operator
+   can point a source at them without a change to the code.
+4. **A list that stopped coming is on the overview** as soon as a sensor
+   depends on it: after three missed refreshes the list is "stale", the
+   settings and every site's DNS card say so with the reason, and where at
+   least one sensor is on, the overview lists it among the things that need a
+   person, to be acknowledged like an outage.
+5. **The journal hears the same failure once a day**, not once an hour.
+
+Rejected: the key in the server's environment file — one more thing to do on a
+shell for something a setting does, and nowhere to see whether it is there.
+Another feed that asks for no key — the lists that are worth having have all
+gone the same way or are somebody's reseller of these. Shipping a key of ours
+in the binary — it is one account's key in everybody's binary, and abuse.ch
+would be right to revoke it.
+
+Not yet done with a real key: the two downloads were tested against answers
+written after abuse.ch's documented columns, not against abuse.ch. The first
+refresh with a real key is the test; if a format differs, the status says
+"no source answered" with the reason and the list of before stays.

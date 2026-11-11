@@ -13,7 +13,7 @@ import { Ago } from "@/components/clock"
 import { post, type Attention } from "@/lib/api"
 import { fmtDateTime } from "@/lib/format"
 
-const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort" }
+const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort", connector_failed: "Konnektor liest nicht", blocklist_stale: "veraltet" }
 
 // The problems that need a person, with a way to say "seen". Acknowledged ones stay
 // listed but muted; the server drops the acknowledgement when the problem ends.

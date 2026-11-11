@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -113,6 +114,7 @@ func (s *Server) buildAttention(ctx context.Context, d statusData, now time.Time
 		out = append(out, attention{Kind: "box_unassigned", Since: b.EnrolledAt, Name: b.ID, ID: b.ID, Href: "/boxes/" + b.ID, Detail: "keinem Standort zugeordnet"})
 	}
 	out = append(out, s.failedConnectors(ctx)...)
+	out = append(out, s.staleBlocklist(d)...)
 	for i := range out {
 		out[i].Ack = ackFor(acks, out[i].Kind, out[i].ID, out[i].Since)
 	}
@@ -833,6 +835,34 @@ var _ context.Context
 var _ event.Type
 
 // failedConnectors lists connectors whose last reading failed, as problems.
+// staleBlocklist says that DNS sensors are working with a list that stopped
+// coming. From 22.10. to 10.11.2026 that was a line an hour in the journal and
+// nothing anybody saw; it concerns somebody only where a sensor is switched on.
+func (s *Server) staleBlocklist(d statusData) []attention {
+	if s.Blocklist == nil {
+		return nil
+	}
+	st := s.Blocklist.Status()
+	if !st.Stale {
+		return nil
+	}
+	sensors := 0
+	for _, c := range d.Cards {
+		if c.Site.DNSEnabled {
+			sensors++
+		}
+	}
+	if sensors == 0 {
+		return nil
+	}
+	a := attention{Kind: "blocklist_stale", ID: "abuse.ch", Name: "DNS-Blockliste", Href: "/settings", Since: st.FetchedAt,
+		Detail: fmt.Sprintf("%d DNS-Sensoren arbeiten mit einer alten Liste: %s", sensors, firstNonEmpty(st.LastError, "die Quellen antworten nicht"))}
+	if a.Since.IsZero() {
+		a.Since = st.TriedAt
+	}
+	return []attention{a}
+}
+
 func (s *Server) failedConnectors(ctx context.Context) []attention {
 	cons, err := s.Store.Connectors(ctx, "")
 	if err != nil {

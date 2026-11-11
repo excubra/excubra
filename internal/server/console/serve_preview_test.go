@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/server/api"
+	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -104,6 +105,12 @@ func seedPreview(t *testing.T) *fixture {
 	// the file the reader and the rules share, moved to today, and two of its
 	// guests carry the addresses of devices the box has seen.
 	seedProxmox(t, f, box, "02:00:00:de:1e:2f", map[string]string{"bc:24:11:00:00:10": "02:00:00:61:d0:70", "bc:24:11:00:00:12": "02:00:00:cd:b7:34"}, now)
+
+	// The DNS blocklist as it stands on a server nobody has given the abuse.ch
+	// key yet (ADR-0020, amendment of 2026-11-11): nothing is asked, and the
+	// settings say what is missing.
+	f.con.Blocklist = blocklist.New(f.st, nil)
+	_, _ = f.con.Blocklist.Refresh(ctx, false)
 
 	// A customer whose LAN was numbered with public addresses (ADR-0024 §4): the
 	// box says which network it sits in, and the remote-access card asks for the

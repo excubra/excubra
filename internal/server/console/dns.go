@@ -4,6 +4,7 @@ package console
 // day's totals, and the blocklist with the operator's own domains.
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -122,12 +123,17 @@ func (s *Server) apiDNSSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	extra, _ := s.Store.Setting(r.Context(), blocklist.SettingExtra)
-	writeJSON(w, http.StatusOK, map[string]any{"available": true, "status": s.Blocklist.Status(), "extra": extra})
+	key, _ := s.Store.Setting(r.Context(), blocklist.SettingAuthKey)
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "status": s.Blocklist.Status(), "extra": extra, "hasKey": key != ""})
 }
 
 func (s *Server) dnsSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if s.Blocklist == nil {
 		s.flashErr(w, r, "Die Blockliste ist auf diesem Server nicht aktiv.", "/settings")
+		return
+	}
+	if _, key := r.PostForm["key"]; key || r.PostForm.Get("clear") == "1" {
+		s.dnsKeySave(w, r)
 		return
 	}
 	extra := strings.TrimSpace(r.PostForm.Get("extra"))
@@ -142,6 +148,39 @@ func (s *Server) dnsSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.dns", "block_extra", map[bool]string{true: "changed", false: "unchanged"}[changed])
 	s.flash(w, r, "Eigene Domains gespeichert; die Boxen holen die neue Liste mit dem nächsten Config-Pull.", "/settings")
+}
+
+// dnsKeySave stores or removes the Auth-Key abuse.ch asks for (ADR-0020,
+// amendment of 2026-11-11) and fetches the lists at once, so that whoever
+// typed the key sees whether it works instead of finding out tomorrow.
+func (s *Server) dnsKeySave(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	key := strings.TrimSpace(r.PostForm.Get("key"))
+	switch {
+	case r.PostForm.Get("clear") == "1":
+		key = ""
+	case key == "":
+		s.flash(w, r, "Nichts geändert.", "/settings")
+		return
+	case !blocklist.ValidAuthKey(key):
+		s.flashErr(w, r, "Das ist kein Auth-Key: nur Buchstaben und Ziffern, wie abuse.ch ihn im Konto anzeigt.", "/settings")
+		return
+	}
+	if err := s.Store.SetSetting(ctx, blocklist.SettingAuthKey, key); err != nil {
+		s.flashErr(w, r, err.Error(), "/settings")
+		return
+	}
+	_ = s.Store.Audit(ctx, s.Now(), actor(r), "settings.dns", "abusech_key", map[bool]string{true: "set", false: "cleared"}[key != ""])
+	if key == "" {
+		s.flash(w, r, "Schlüssel entfernt. Die Liste bleibt, wie sie ist, und wird nicht mehr aktualisiert.", "/settings")
+		return
+	}
+	if _, err := s.Blocklist.Refresh(ctx, true); err != nil {
+		s.flashErr(w, r, "Schlüssel gespeichert, aber die Listen kommen nicht: "+err.Error(), "/settings")
+		return
+	}
+	st := s.Blocklist.Status()
+	s.flash(w, r, fmt.Sprintf("Schlüssel gespeichert, %d Domains geladen. Die Boxen holen die Liste mit dem nächsten Config-Pull.", st.Domains), "/settings")
 }
 
 func hasCap(caps []string, want string) bool {

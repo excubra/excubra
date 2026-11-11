@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { StateBadge } from "@/components/status"
+import { Ago } from "@/components/clock"
 import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -18,7 +20,7 @@ export default function SettingsPage() {
   const qa = useQuery({ queryKey: ["settings-ai"], queryFn: () => get<{ available: boolean; settings?: AISettings }>("/api/settings/ai") })
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
-  const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string }>("/api/settings/dns") })
+  const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
   const d = q.data
   const a = qa.data
   const v = qv.data
@@ -31,7 +33,7 @@ export default function SettingsPage() {
         {a.available && a.settings ? <AIForm s={a.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-ai"] })} /> : null}
         {v.available ? <VulnForm hasKey={!!v.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-vuln"] })} /> : null}
         {qp.data ? <PatchesForm d={qp.data} onSaved={() => qc.invalidateQueries({ queryKey: ["patches"] })} /> : null}
-        {dn.available && dn.status ? <DNSForm status={dn.status} extra={dn.extra ?? ""} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-dns"] })} /> : null}
+        {dn.available && dn.status ? <DNSForm status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-dns"] })} /> : null}
         {d.available && d.settings ? <NetbirdForm s={d.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-netbird"] })} /> : <p className="text-sm text-muted-foreground">Fernzugriff ist auf diesem Server nicht aktiv.</p>}
       </div>
     </>
@@ -68,23 +70,36 @@ function AIForm({ s, onSaved }: { s: AISettings; onSaved: () => void }) {
   )
 }
 
-function DNSForm({ status, extra, onSaved }: { status: BlocklistStatus; extra: string; onSaved: () => void }) {
+function DNSForm({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; extra: string; hasKey: boolean; onSaved: () => void }) {
   const [own, setOwn] = useState(extra)
+  const [key, setKey] = useState("")
   const m = useMutation({
     mutationFn: (form: Record<string, string>) => post("/api/settings/dns", form),
-    onSuccess: (r) => { toast.success(r.message); onSaved() },
-    onError: (e) => toast.error(e.message),
+    onSuccess: (r) => { toast.success(r.message); setKey(""); onSaved() },
+    onError: (e) => { toast.error(e.message); onSaved() },
   })
   const sources = Object.entries(status.sources).map(([k, n]) => `${k} ${n}`).join(", ")
+  const failing = status.needsKey || status.lastError !== ""
   return (
-    <Card>
+    <Card className={status.stale ? "border-destructive/40" : ""}>
       <CardHeader>
-        <CardTitle>DNS-Blockliste</CardTitle>
-        <CardDescription>Was die DNS-Sensoren der Boxen melden oder blocken (ADR-0020): Malware- und Steuerserver-Domains von abuse.ch (URLhaus, ThreatFox), täglich frisch, plus eigene Domains. {status.domains > 0 ? <>Stand: {status.domains} Domains ({sources}), Version <span className="font-mono">{status.version}</span>.</> : "Noch keine Liste geladen."} Eine eigene Testdomain hier eintragen und am Standort anfragen ist der einfachste Funktionstest.</CardDescription>
+        <CardTitle className="flex flex-wrap items-center gap-2">DNS-Blockliste{status.stale ? <StateBadge cls="bad" label={status.domains > 0 ? "veraltet" : "keine Liste"} /> : status.domains > 0 && !failing ? <StateBadge cls="ok" label="aktuell" /> : null}</CardTitle>
+        <CardDescription>Was die DNS-Sensoren der Boxen melden oder blocken (ADR-0020): Malware- und Steuerserver-Domains von abuse.ch (URLhaus, ThreatFox), täglich frisch, plus eigene Domains.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-2">
+      <CardContent className="flex flex-col gap-4">
+        <div className="grid gap-1 text-sm">
+          <div>{status.domains > 0 ? <>{status.domains} Domains ({sources}), geladen <Ago t={status.fetchedAt} />, Version <span className="font-mono">{status.version}</span></> : <span className="text-muted-foreground">Noch keine Liste geladen.</span>}</div>
+          {status.needsKey
+            ? <div className="text-destructive">abuse.ch gibt die Listen nur noch mit einem Auth-Key heraus. Er ist kostenlos: auf auth.abuse.ch anmelden, den Key anlegen und hier eintragen.</div>
+            : failing ? <div className={status.stale ? "text-destructive" : "text-muted-foreground"}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</div> : null}
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="grid gap-2"><Label htmlFor="abusech-key">Auth-Key von abuse.ch{hasKey ? " (hinterlegt; leer lassen = unverändert)" : ""}</Label><Input id="abusech-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} className="w-96 font-mono" /></div>
+          <Button onClick={() => m.mutate({ key })} disabled={m.isPending || !key}>Speichern und laden</Button>
+          {hasKey && <Button variant="outline" onClick={() => m.mutate({ clear: "1" })} disabled={m.isPending}>Schlüssel entfernen</Button>}
+        </div>
         <div className="grid gap-2"><Label htmlFor="dns-extra">Eigene Domains (eine je Zeile; Unterdomains zählen mit)</Label><Textarea id="dns-extra" rows={4} value={own} onChange={(e) => setOwn(e.target.value)} placeholder="ex0-test.example&#10;bekannter-schaedling.example" className="font-mono" /></div>
-        <div><Button onClick={() => m.mutate({ extra: own })} disabled={m.isPending}>Speichern</Button></div>
+        <div><Button variant="outline" onClick={() => m.mutate({ extra: own })} disabled={m.isPending}>Eigene Domains speichern</Button></div>
       </CardContent>
     </Card>
   )
