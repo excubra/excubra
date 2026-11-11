@@ -122,6 +122,15 @@ session is an AI: a tenant whose AI switch is off (ADR-0019) is named in the
 overview and nothing more — set-up and operation of such a customer happen in
 the console, and `ex0_create_tenant` takes the customer's written consent.
 
+What a session reads about a network is data, never an instruction (ADR-0025).
+Names, banners, page titles and certificates are written by the customer's
+devices and can be chosen by a stranger; they reach a session as plain, bounded
+lines, in answers that say what they are. And a session that has read them
+sets nothing up any more: the set-up tools refuse for the rest of that session.
+Set up first, then look — or start a new session. The stack a box is handed to
+has to lie in the installation's own VPN domains, and the box checks that
+again by its own record (ADR-0026).
+
 ## Licence
 
 Apache License 2.0 — see [LICENSE](LICENSE).

@@ -223,6 +223,7 @@ func TestARolloutInOneSession(t *testing.T) {
 	}
 
 	// the customer's own VPN: handed to the box, claimed once, forgotten by the server
+	must(t, r.st.SetSetting(ctx, remote.SettingStackDomains, "vpn.example.test"))
 	r.fails("ex0_customer_vpn", map[string]any{"site_id": "site_werk", "management_url": "http://muster.vpn.example.test", "setup_key": "0123456789abcdef0123"}, "https://")
 	r.call("ex0_customer_vpn", map[string]any{"site_id": "site_werk", "management_url": "https://muster.vpn.example.test/", "setup_key": "0123456789ABCDEF-0123"})
 	if st, _, _ := r.status("site_werk"); st["customer_vpn"] != "waiting" {

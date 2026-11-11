@@ -38,6 +38,12 @@ type Pick struct {
 	// one's outage is not reported. "" takes it out from behind anything, nil
 	// leaves it as it is. The device named has to be watched itself.
 	Behind *string
+	// Name is what the host is called in the console, in events and in a ticket
+	// made of one. Empty: what the device announced when it was first watched
+	// (or its vendor, or its address), unchanged for a watched one. A device
+	// that announces nothing useful — a VM is "Proxmox VM" to the network — gets
+	// its name here.
+	Name string
 }
 
 // Outcome is what switching on did, by device name.

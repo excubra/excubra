@@ -18,6 +18,7 @@ import (
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/console"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -232,7 +233,24 @@ func TestWorkflowsOverTheAPI(t *testing.T) {
 	if status, _, _ := f.post("/api/boxes/box_1/settings", url.Values{"name": {"Büro"}, "channel": {"canary"}, "discovery_mode": {"sweep"}, "discovery_subnets": {"192.168.10.0/24"}}, true); status != 200 {
 		t.Fatal("box settings")
 	}
-	if status, _, _ := f.post("/api/boxes/box_1/netbird", url.Values{"management_url": {"https://a.vpn.example"}, "setup_key": {"nbsk-only-for-the-box"}}, true); status != 200 {
+	// which stack a box joins is checked against this installation's domains, whoever types it (ADR-0026)
+	hand := func(u string) int {
+		status, _, _ := f.post("/api/boxes/box_1/netbird", url.Values{"management_url": {u}, "setup_key": {"nbsk-only-for-the-box"}}, true)
+		return status
+	}
+	if status := hand("https://a.vpn.example"); status != 400 {
+		t.Fatalf("no domains set, no hand-over: %d", status)
+	}
+	must(t, f.st.SetSetting(ctx, remote.SettingStackDomains, "vpn.example"))
+	for _, u := range []string{"https://a.vpn.example.evil.test", "https://evil.test", "http://a.vpn.example", "https://a.vpn.example/x"} {
+		if status := hand(u); status != 400 {
+			t.Fatalf("%s must be refused: %d", u, status)
+		}
+	}
+	if _, err := f.st.NetbirdKey(ctx, "box_1"); err == nil {
+		t.Fatal("a refused hand-over left a key behind")
+	}
+	if status := hand("https://a.vpn.example"); status != 200 {
 		t.Fatal("netbird key")
 	}
 	status, body = f.get("/api/boxes/box_1")

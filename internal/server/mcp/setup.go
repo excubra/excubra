@@ -170,6 +170,10 @@ func (s *Server) newBox(ctx context.Context, siteID, note string, days int, opts
 	}
 	if len(opts.SSHKeys) == 0 {
 		out["warning"] = "Ohne ssh_keys kommt niemand per SSH auf die Box: sshd nimmt nur Schlüssel, und die Box hat kein Passwort. Die öffentlichen Schlüssel der Techniker gehören in diesen Aufruf."
+	} else {
+		// the keys came through a session; whoever runs the command sees whose they are
+		out["ssh_keys"] = installer.Fingerprints(opts.SSHKeys)
+		out["check"] = "Vor dem Ausführen dem Menschen zeigen: Genau diese Schlüssel bekommen root auf der Box. »ssh-keygen -lf <Datei>« zeigt denselben Fingerabdruck."
 	}
 	return pretty(out), nil
 }

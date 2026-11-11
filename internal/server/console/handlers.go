@@ -12,8 +12,10 @@ import (
 
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -742,10 +744,23 @@ func (s *Server) boxNetbird(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "NetBird-Schlüssel entfernt.", "/boxes/"+boxID)
 		return
 	}
-	u := strings.TrimSpace(r.PostForm.Get("management_url"))
 	k := strings.TrimSpace(r.PostForm.Get("setup_key"))
-	if !strings.HasPrefix(u, "https://") || k == "" {
-		s.flashErr(w, r, "Management-URL (https://…) und Setup-Key sind Pflicht.", "/boxes/"+boxID)
+	// Which stack a box joins decides who can be routed into the customer's
+	// LAN: the address has to lie in this installation's domains, whoever types
+	// it (ADR-0026). The box checks again by its own record.
+	u, err := remote.CheckStack(ctx, s.Store, r.PostForm.Get("management_url"))
+	switch {
+	case errors.Is(err, overlay.ErrNotAStack) || (err == nil && k == ""):
+		s.flashErr(w, r, "Management-URL (https://…, ohne Pfad) und Setup-Key sind Pflicht.", "/boxes/"+boxID)
+		return
+	case errors.Is(err, remote.ErrNoStackDomains):
+		s.flashErr(w, r, "Nicht hinterlegt: Auf diesem Server ist nicht festgelegt, in welche VPN-Domains Boxen übergeben werden (Techniker-Stack unter Einstellungen, oder die Einstellung "+remote.SettingStackDomains+").", "/boxes/"+boxID)
+		return
+	case errors.Is(err, remote.ErrForeignStack):
+		s.flashErr(w, r, "Nicht hinterlegt: Diese Adresse liegt nicht in den VPN-Domains dieser Installation ("+strings.Join(remote.StackDomains(ctx, s.Store), ", ")+"). Eine Box tritt nur Stacks dieser Domains bei.", "/boxes/"+boxID)
+		return
+	case err != nil:
+		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
 	if err := s.Store.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: boxID, ManagementURL: u, SetupKey: k, CreatedAt: s.Now()}); err != nil {

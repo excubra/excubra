@@ -37,6 +37,10 @@ const helloWord = "ex0-mcp"
 type hello struct {
 	Hello string `json:"hello"`
 	Actor string `json:"actor"`
+	// Read names the tool with which this session read observed text before
+	// the connection was made anew (a release restarted the server). The mark
+	// belongs to the session, not to the connection (ADR-0025 §2).
+	Read string `json:"read,omitempty"`
 }
 
 // ServeSocket answers MCP on a Unix socket until ctx ends. Every connection is
@@ -93,8 +97,12 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	session := *s // same store, engine and services; its own actor
+	session := *s // same store, engine and services; its own actor and its own mark
 	session.Actor = cleanActor(h.Actor)
+	session.read, session.readAt = "", time.Time{}
+	if h.Read != "" {
+		session.markRead(cleanActor(h.Read))
+	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	_ = session.Serve(ctx, br, conn)
@@ -140,10 +148,17 @@ func Proxy(ctx context.Context, path, actor string, in io.Reader, out io.Writer)
 		var probe struct {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
+			Params struct {
+				Name string `json:"name"`
+			} `json:"params"`
 		}
 		_ = json.Unmarshal(line, &probe)
 		wantsAnswer := len(probe.ID) > 0 && string(probe.ID) != "null"
 		resp, err := p.roundTrip(ctx, line, wantsAnswer, probe.Method != "tools/call")
+		if probe.Method == "tools/call" && p.read == "" && Observes(probe.Params.Name) {
+			// from here on this session has read; a new connection says so
+			p.read = probe.Params.Name
+		}
 		if !wantsAnswer {
 			continue
 		}
@@ -174,6 +189,7 @@ type proxy struct {
 	path, actor string
 	conn        net.Conn
 	r           *bufio.Reader
+	read        string // the tool this session read observed text with, if it has
 }
 
 func (p *proxy) close() {
@@ -189,7 +205,7 @@ func (p *proxy) dial(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	h, _ := json.Marshal(hello{Hello: helloWord, Actor: p.actor})
+	h, _ := json.Marshal(hello{Hello: helloWord, Actor: p.actor, Read: p.read})
 	if _, err := conn.Write(append(h, '\n')); err != nil {
 		_ = conn.Close()
 		return err

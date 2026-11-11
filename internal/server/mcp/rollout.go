@@ -17,11 +17,13 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	neturl "net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/watch"
@@ -127,9 +129,19 @@ func (s *Server) customerVPN(ctx context.Context, siteID, url, key string) (stri
 	if err != nil {
 		return "", err
 	}
-	url = strings.TrimRight(strings.TrimSpace(url), "/")
-	if !strings.HasPrefix(url, "https://") || len(url) > 200 || strings.ContainsAny(url, " \t\"'") {
-		return "", errors.New("management_url: https://<kunde>.vpn.… — die Adresse des Kunden-Stacks")
+	// Which stack a box joins decides who can be routed into the customer's LAN.
+	// So the address is not taken on a session's word: it has to lie in the
+	// domains this installation hands boxes to (ADR-0026). The box checks again.
+	url, err = remote.CheckStack(ctx, s.Store, url)
+	switch {
+	case errors.Is(err, overlay.ErrNotAStack):
+		return "", errors.New("management_url: https://<kunde>.vpn.… — die Adresse des Kunden-Stacks, ohne Pfad und ohne Zusätze")
+	case errors.Is(err, remote.ErrNoStackDomains):
+		return "", errors.New("auf diesem Server ist nicht festgelegt, in welche VPN-Domains Boxen übergeben werden: weder ein Techniker-Stack (Konsole → Einstellungen) noch die Einstellung " + remote.SettingStackDomains + ". Ohne das wird keine Box übergeben (ADR-0026)")
+	case errors.Is(err, remote.ErrForeignStack):
+		return "", fmt.Errorf("management_url: diese Adresse liegt nicht in den VPN-Domains dieser Installation (%s). Eine Box tritt nur Stacks dieser Domains bei (ADR-0026). Steht der Stack des Kunden wirklich woanders, trägt ein Mensch die Domain auf dem Server ein (Einstellung %s) — auf Zuruf einer Sitzung geschieht das nicht", strings.Join(remote.StackDomains(ctx, s.Store), ", "), remote.SettingStackDomains)
+	case err != nil:
+		return "", err
 	}
 	if len(key) < 16 || len(key) > 200 || strings.ContainsAny(key, " \t\r\n\"'") {
 		return "", errors.New("setup_key: der Setup-Key der Box-Gruppe im Kunden-Stack, so wie der Stack ihn ausgibt")
@@ -207,6 +219,11 @@ func watchArgs(args map[string]any) ([]watch.Pick, error) {
 			b = strings.TrimSpace(b)
 			p.Behind = &b
 		}
+		if n, ok := m["name"].(string); ok && strings.TrimSpace(n) != "" {
+			if p.Name = label(n); p.Name == "" {
+				return nil, fmt.Errorf("devices: name %q — ein Name aus Buchstaben, Ziffern, Bindestrich, Unterstrich und Punkt, z. B. app01", n)
+			}
+		}
 		picks = append(picks, p)
 	}
 	return picks, nil
@@ -220,7 +237,7 @@ func (s *Server) watchSuggestion(ctx context.Context, siteID string) (string, er
 	if err != nil {
 		return "", err
 	}
-	return pretty(map[string]any{"site_id": siteID, "has_box": p.HasBox, "would_add": p.Add, "skipped": p.Skipped, "watched": p.Watched,
+	return pretty(map[string]any{"site_id": siteID, "has_box": p.HasBox, "would_add": proposed(p.Add), "skipped": p.Skipped, "watched": proposed(p.Watched),
 		"next": "ex0_watch mit suggested: true übernimmt would_add (je ein Ping); mit devices lassen sich Geräte einzeln und mit eigener Prüfung aufnehmen oder ändern, und mit behind hinter ein anderes beobachtetes Gerät hängen, wenn sie nur über dieses erreichbar sind"}), nil
 }
 
@@ -237,17 +254,72 @@ func (s *Server) watchApply(ctx context.Context, siteID string, suggested bool, 
 		if err != nil {
 			return "", err
 		}
-		out["suggested"] = o
+		out["suggested"] = outcome(o)
 	}
 	if len(picks) > 0 {
+		if err := s.ownAddress(ctx, picks); err != nil {
+			return "", err
+		}
 		o, err := s.Watch.WatchDevices(ctx, siteID, s.Actor, picks)
 		if err != nil {
 			return "", err
 		}
-		out["devices"] = o
+		out["devices"] = outcome(o)
 	}
 	out["next"] = "Die Box prüft ab ihrem nächsten Config-Pull, innerhalb einer Minute. Der Zustand steht in der Konsole unter Standort → Überwachung und in ex0_watch_suggestion unter watched."
 	return pretty(out), nil
+}
+
+// ownAddress keeps an http(s) check a session asks for on the device it
+// belongs to. The box sends such a request from inside the customer's network
+// every half minute; where to is not for a session to choose freely — a
+// request is an action, and a URL on another machine would be one the server
+// triggers there. A person who wants a device watched through another address
+// (a name behind a proxy) enters it in the console.
+func (s *Server) ownAddress(ctx context.Context, picks []watch.Pick) error {
+	for _, p := range picks {
+		for _, c := range p.Checks {
+			if c.Type != wire.CheckHTTP {
+				continue
+			}
+			dev, err := s.Store.Device(ctx, p.DeviceID)
+			if err != nil {
+				continue // not a device of this site: the watcher says so
+			}
+			u, err := neturl.Parse(c.URL)
+			if err != nil || u.User != nil {
+				return fmt.Errorf("check %q: eine http(s)-Adresse des Geräts, ohne Benutzer", c.URL)
+			}
+			host := strings.ToLower(u.Hostname())
+			if host == "" || (host != strings.ToLower(dev.IP) && host != strings.ToLower(dev.Hostname)) {
+				return fmt.Errorf("check %q: aus einer Sitzung prüft die Box nur das Gerät selbst (%s). Eine andere Adresse trägt ein Mensch in der Konsole ein", c.URL, firstNonEmpty(dev.IP, dev.Hostname))
+			}
+		}
+	}
+	return nil
+}
+
+// proposed puts the devices of a proposal into closed forms: the name as a
+// label, everything else is ours already (ADR-0025 §3).
+func proposed(list []watch.Device) []watch.Device {
+	out := make([]watch.Device, 0, len(list))
+	for _, d := range list {
+		d.Name, d.Behind, d.IP = label(d.Name), label(d.Behind), ip(d.IP)
+		out = append(out, d)
+	}
+	return out
+}
+
+// outcome does the same for what switching on did.
+func outcome(o watch.Outcome) watch.Outcome {
+	o.Added, o.Updated, o.Failed = named(o.Added), named(o.Updated), failures(o.Failed)
+	if len(o.Updated) == 0 {
+		o.Updated = nil
+	}
+	if len(o.Failed) == 0 {
+		o.Failed = nil
+	}
+	return o
 }
 
 // siteScan switches the service scan. Switching it on takes the customer's
@@ -317,7 +389,7 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 		} else {
 			add("box", "open", "noch keine Box und kein offener Enrollment-Key", "ex0_new_box für diesen Standort")
 		}
-		return pretty(map[string]any{"site_id": siteID, "site": site.Name, "tenant": tenant.Name, "done": false, "steps": steps}), nil
+		return pretty(map[string]any{"site_id": siteID, "site": typed(site.Name), "tenant": typed(tenant.Name), "done": false, "steps": steps}), nil
 	}
 
 	age := now.Sub(box.LastSeen)
@@ -327,21 +399,21 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 	case age > 5*time.Minute:
 		add("box", "open", fmt.Sprintf("%s schweigt seit %s", box.ID, rel(box.LastSeen, now)), "Läuft der Container bzw. die Maschine? Kommt sie ins Internet (ausgehend 443 zum Server)?")
 	default:
-		add("box", "ok", fmt.Sprintf("%s meldet sich (%s), Adresse im LAN %s", box.ID, rel(box.LastSeen, now), firstNonEmpty(box.LANIP, "unbekannt")), "")
+		add("box", "ok", fmt.Sprintf("%s meldet sich (%s), Adresse im LAN %s", box.ID, rel(box.LastSeen, now), firstNonEmpty(ip(box.LANIP), "unbekannt")), "")
 	}
 	if v := version.Version; box.AgentVersion == v {
-		add("version", "ok", "Agent "+box.AgentVersion+", wie der Server", "")
+		add("version", "ok", "Agent "+agentVersion(box.AgentVersion)+", wie der Server", "")
 	} else {
-		add("version", "waiting", "Agent "+firstNonEmpty(box.AgentVersion, "?")+", Server "+v, "die Box zieht das Update von selbst (einmal täglich; sofort mit Konsole → Updates → Update holen)")
+		add("version", "waiting", "Agent "+firstNonEmpty(agentVersion(box.AgentVersion), "?")+", Server "+v, "die Box zieht das Update von selbst (einmal täglich; sofort mit Konsole → Updates → Update holen)")
 	}
 
 	switch box.NetbirdOpStatus {
 	case wire.NetbirdConnected:
-		add("operator_vpn", "ok", "im Techniker-Stack, Overlay-Adresse "+box.NetbirdOpIP+" — ssh root@"+box.NetbirdOpIP+" aus dem VIICO-Tunnel", "")
+		add("operator_vpn", "ok", "im Techniker-Stack, Overlay-Adresse "+ip(box.NetbirdOpIP)+" — ssh root@"+ip(box.NetbirdOpIP)+" aus dem VIICO-Tunnel", "")
 	case "":
 		add("operator_vpn", "open", "die Box meldet keinen Operator-Peer", "Box mit dem Installer eingerichtet? (provision-box.sh bringt ihn mit)")
 	default:
-		add("operator_vpn", "waiting", "Operator-Peer: "+box.NetbirdOpStatus+" — die Box holt ihren Schlüssel und tritt bei", "zwei, drei Minuten nach dem Enrollment")
+		add("operator_vpn", "waiting", "Operator-Peer: "+vpnState(box.NetbirdOpStatus)+" — die Box holt ihren Schlüssel und tritt bei", "zwei, drei Minuten nach dem Enrollment")
 	}
 
 	ra, rerr := s.Store.RemoteAccess(ctx, siteID)
@@ -349,34 +421,34 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 	case len(box.LAN) == 0 && len(box.LANOther) == 0:
 		add("lan", "waiting", "die Box hat noch kein Netz gemeldet", "kommt mit dem nächsten Heartbeat")
 	case len(box.LAN) == 0 && !declaredAny(site, box.LANOther):
-		add("lan", "open", strings.Join(box.LANOther, ", ")+" — kein privater Adressbereich (RFC 1918), nicht als LAN erklärt",
+		add("lan", "open", strings.Join(cidrs(box.LANOther), ", ")+" — kein privater Adressbereich (RFC 1918), nicht als LAN erklärt",
 			"Ist das wirklich das LAN dieses Kunden: von Jeremia bestätigen lassen, dann ex0_site_lan mit confirm_public: true")
 	case len(box.LAN) > 0:
-		add("lan", "ok", strings.Join(box.LAN, ", "), "")
+		add("lan", "ok", strings.Join(cidrs(box.LAN), ", "), "")
 	default:
-		add("lan", "ok", strings.Join(box.LANOther, ", ")+" (für diesen Standort zum LAN erklärt)", "")
+		add("lan", "ok", strings.Join(cidrs(box.LANOther), ", ")+" (für diesen Standort zum LAN erklärt)", "")
 	}
 	switch {
 	case rerr != nil:
 		add("remote_access", "waiting", "noch nicht eingeschaltet", "schaltet sich von selbst ein, sobald die Box im Techniker-Stack ist und ihr LAN meldet; sonst ex0_site_lan")
 	case ra.State == store.RemoteActive:
-		add("remote_access", "ok", ra.CIDR+" ist im Techniker-Stack erreichbar, Eintrag »"+firstNonEmpty(ra.ResourceName, tenant.Name+" · "+site.Name)+"«", "")
+		add("remote_access", "ok", ra.CIDR+" ist im Techniker-Stack erreichbar, Eintrag »"+typed(firstNonEmpty(ra.ResourceName, tenant.Name+" · "+site.Name))+"«", "")
 	case ra.State == store.RemoteError:
-		add("remote_access", "open", ra.CIDR+": "+ra.Detail, "die Ursache beheben, dann ex0_site_lan (bei einem Netz außerhalb RFC 1918 mit confirm_public: true)")
+		add("remote_access", "open", ra.CIDR+": "+typed(ra.Detail), "die Ursache beheben, dann ex0_site_lan (bei einem Netz außerhalb RFC 1918 mit confirm_public: true)")
 	case ra.State == store.RemoteOff:
-		add("remote_access", "open", ra.CIDR+": "+firstNonEmpty(ra.Detail, "abgeschaltet"), "ein Mensch hat es abgeschaltet; nur auf seine Bitte wieder einschalten (ex0_site_lan)")
+		add("remote_access", "open", ra.CIDR+": "+firstNonEmpty(typed(ra.Detail), "abgeschaltet"), "ein Mensch hat es abgeschaltet; nur auf seine Bitte wieder einschalten (ex0_site_lan)")
 	default:
-		add("remote_access", "waiting", ra.CIDR+": "+firstNonEmpty(ra.Detail, ra.State), "wird gerade verdrahtet, zwei bis drei Minuten")
+		add("remote_access", "waiting", ra.CIDR+": "+firstNonEmpty(typed(ra.Detail), ra.State), "wird gerade verdrahtet, zwei bis drei Minuten")
 	}
 
 	nk, kerr := s.Store.NetbirdKey(ctx, box.ID)
 	switch {
 	case box.NetbirdStatus == wire.NetbirdConnected:
-		add("customer_vpn", "ok", "die Box ist im Kunden-Stack, Adresse "+box.NetbirdIP, "")
+		add("customer_vpn", "ok", "die Box ist im Kunden-Stack, Adresse "+ip(box.NetbirdIP), "")
 	case kerr == nil && nk.ClaimedAt == nil:
-		add("customer_vpn", "waiting", "Übergabe an "+nk.ManagementURL+" hinterlegt, die Box hat sie noch nicht abgeholt", "eine Minute")
+		add("customer_vpn", "waiting", "Übergabe an "+typed(nk.ManagementURL)+" hinterlegt, die Box hat sie noch nicht abgeholt", "eine Minute")
 	case kerr == nil:
-		add("customer_vpn", "waiting", "die Box hat den Schlüssel für "+nk.ManagementURL+" abgeholt, ihr Client meldet: "+firstNonEmpty(box.NetbirdStatus, "nichts"), "wenn das so bleibt: Ist der Setup-Key noch gültig und nicht verbraucht?")
+		add("customer_vpn", "waiting", "die Box hat den Schlüssel für "+typed(nk.ManagementURL)+" abgeholt, ihr Client meldet: "+firstNonEmpty(vpnState(box.NetbirdStatus), "nichts"), "wenn das so bleibt: Ist der Setup-Key noch gültig und nicht verbraucht? Lehnt die Box die Adresse ab, steht das in ihren Meldungen (Konsole → Box): Sie tritt nur Stacks ihrer Domain bei (ADR-0026)")
 	default:
 		add("customer_vpn", "optional", "kein Kunden-VPN übergeben", "nur wenn die Mitarbeiter des Kunden ein VPN bekommen: Stack anlegen, dann ex0_customer_vpn")
 	}
@@ -419,7 +491,7 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 		add("live_detection", "optional", "Köder-Ports aus", "")
 	}
 	if site.DNSEnabled {
-		add("dns_sensor", "ok", "an; der Router muss auf "+firstNonEmpty(box.LANIP, "die Box")+" zeigen", "")
+		add("dns_sensor", "ok", "an; der Router muss auf "+firstNonEmpty(ip(box.LANIP), "die Box")+" zeigen", "")
 	} else {
 		add("dns_sensor", "optional", "aus (Standard)", "ein Mensch schaltet ihn in der Konsole ein und trägt die Box im Router als DNS ein")
 	}
@@ -433,7 +505,7 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 		}
 	}
 	sort.Strings(open)
-	out := map[string]any{"site_id": siteID, "site": site.Name, "tenant": tenant.Name, "done": done, "steps": steps}
+	out := map[string]any{"site_id": siteID, "site": typed(site.Name), "tenant": typed(tenant.Name), "done": done, "steps": steps}
 	if !done {
 		out["open"] = open
 	}

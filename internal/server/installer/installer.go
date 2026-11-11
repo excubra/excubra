@@ -4,6 +4,8 @@
 package installer
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -100,6 +102,41 @@ func (o Options) Validate() error {
 		}
 	}
 	return nil
+}
+
+// KeyInfo is a technician's public key the way a person can check it: its
+// type, the SHA-256 fingerprint ssh-keygen -l prints, and the name behind it.
+type KeyInfo struct {
+	Type        string `json:"type"`
+	Fingerprint string `json:"fingerprint"`
+	Name        string `json:"name,omitempty"`
+}
+
+// Fingerprints says whose keys a command puts on a box. The keys pass through
+// a session on their way into a command a person runs as root; the
+// fingerprints are what that person compares before pressing return.
+func Fingerprints(keys []string) []KeyInfo {
+	out := make([]KeyInfo, 0, len(keys))
+	for _, k := range keys {
+		f := strings.Fields(k)
+		if len(f) < 2 {
+			continue
+		}
+		blob, err := base64.StdEncoding.DecodeString(f[1])
+		if err != nil {
+			// a key pasted without its padding is still that key
+			if blob, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(f[1], "=")); err != nil {
+				continue
+			}
+		}
+		sum := sha256.Sum256(blob)
+		info := KeyInfo{Type: f[0], Fingerprint: "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])}
+		if len(f) > 2 {
+			info.Name = f[2]
+		}
+		out = append(out, info)
+	}
+	return out
 }
 
 // Base is where the installers of this server's release live; a development

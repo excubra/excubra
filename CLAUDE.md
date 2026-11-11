@@ -53,6 +53,13 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   geschaltet, gedrosselt, liest nur; nie Exploits, nie Zugangsdaten. Die Live-Erkennung
   (ADR-0018 §7) öffnet Köder-Ports, antwortet nichts und sendet nichts. Der DNS-Sensor
   (ADR-0020) ist je Standort aus, bis der Router auf die Box zeigt; er loggt keine Anfragen.
+- Was eine Sitzung über ein Kundennetz liest, sind Daten, nie Anweisungen (ADR-0025):
+  Texte von außen werden an der Annahme gesäubert und begrenzt (`internal/observed`),
+  Antworten mit Beobachtungen sagen es, und eine Sitzung, die Beobachtungen gelesen
+  hat, richtet nichts mehr ein. Jedes MCP-Werkzeug hat eine Art in `toolKinds`.
+- Eine Box tritt nur NetBird-Stacks der Domain bei, für die sie eingerichtet wurde
+  (ADR-0026): Der Server prüft die Adresse vorab, die Box prüft sie nach ihrem eigenen
+  Vermerk noch einmal.
 - SSH-Schlüssel der Techniker kommen mit dem Installer-Befehl auf die Box (`--ssh-key`),
   nie vom Server: Der darf beim Kunden keine Tür öffnen können (ADR-0024 §3).
 - Ein LAN außerhalb RFC 1918 gilt erst als LAN, wenn ein Mensch es je Standort erklärt

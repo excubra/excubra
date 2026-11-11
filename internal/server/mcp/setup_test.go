@@ -121,6 +121,10 @@ func TestSetupWithoutAPerson(t *testing.T) {
 	if strings.Contains(out, "\"warning\"") {
 		t.Fatalf("with a key there is nothing to warn about: %s", out)
 	}
+	// the keys came through a session: the answer says whose they are, in the form a person compares
+	if !strings.Contains(out, "SHA256:v4aJST/GkkYCtvWu+St4jNEYks6sVMUXRcv/5C2AWr4") || !strings.Contains(out, "jeremia@mac") {
+		t.Fatalf("the fingerprint of the technician's key is missing: %s", out)
+	}
 	// nothing that a shell would read as more than a value
 	for _, bad := range []map[string]any{
 		{"site_id": "site_kanzlei", "bridge": "vmbr0; rm -rf /"},

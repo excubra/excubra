@@ -210,3 +210,62 @@ func waitFor(t *testing.T, ok func() bool) {
 	}
 	t.Fatal("timed out waiting")
 }
+
+// The mark belongs to the session, not to the connection: a release restarts
+// the server, the proxy dials again — and says that this session has read.
+func TestTheMarkOfASessionSurvivesARestart(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, st.SetTenantAI(ctx, "ten_a", store.AIScopeFacts))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk", CreatedAt: now}))
+	srv := &Server{Store: st, Now: func() time.Time { return now }, Actor: "server"}
+	sock := shortSock(t)
+	old := reconnectFor
+	reconnectFor = 5 * time.Second
+	t.Cleanup(func() { reconnectFor = old })
+
+	first, stopFirst := context.WithCancel(ctx)
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- srv.ServeSocket(first, sock) }()
+	waitFor(t, func() bool { return Reachable(ctx, sock) })
+
+	const create = `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"ex0_create_tenant","arguments":{"slug":"%s","name":"X","consent":"Herr Muster am 10.11.2026 per Mail, AVV liegt im Vertrag"}}}`
+	reader := startSession(t, ctx, sock, "liest")
+	other := startSession(t, ctx, sock, "richtet-ein")
+	if text, isErr := toolText(t, reader.call(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"ex0_devices","arguments":{"site_id":"site_a"}}}`)); isErr {
+		t.Fatalf("devices: %s", text)
+	}
+	if text, isErr := toolText(t, reader.call(strings.Replace(strings.Replace(create, "%d", "2", 1), "%s", "vorher", 1))); !isErr || !strings.Contains(text, "ADR-0025") {
+		t.Fatalf("set-up after reading, same connection: %s", text)
+	}
+	// another session of the same server has read nothing
+	if text, isErr := toolText(t, other.call(strings.Replace(strings.Replace(create, "%d", "1", 1), "%s", "anderer", 1))); isErr {
+		t.Fatalf("a session that has not read: %s", text)
+	}
+
+	stopFirst()
+	<-firstDone
+	// the new server comes up while the request is already waiting
+	second, stopSecond := context.WithCancel(ctx)
+	defer stopSecond()
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		_ = srv.ServeSocket(second, sock)
+	}()
+	text, isErr := toolText(t, reader.call(strings.Replace(strings.Replace(create, "%d", "3", 1), "%s", "nachher", 1)))
+	if !isErr || !strings.Contains(text, "ADR-0025") || !strings.Contains(text, "ex0_devices") {
+		t.Fatalf("set-up after reading, after the restart: %s", text)
+	}
+	if _, err := st.Tenant(ctx, "ten_nachher"); err == nil {
+		t.Fatal("the restart washed the mark off")
+	}
+	if text, isErr := toolText(t, other.call(strings.Replace(strings.Replace(create, "%d", "2", 1), "%s", "auchnachher", 1))); isErr {
+		t.Fatalf("the other session after the restart: %s", text)
+	}
+}

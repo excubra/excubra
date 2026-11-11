@@ -38,3 +38,4 @@ Rules:
 | [0022](0022-api-listener-on-our-own-network.md) | An API listener on a network of our own: `/v1/` and `/healthz` on a private address, no console |
 | [0023](0023-an-application-reports-itself.md) | An application reports itself — the source: a device with its own posting-only token, events in the day files' `logs`, rules make findings |
 | [0024](0024-a-rollout-is-one-session.md) | A rollout is one session: the MCP server inside the running server, set-up tools for a session, an installer that says what happened, and a LAN outside RFC 1918 declared per site |
+| [0025](0025-what-a-session-reads-is-data.md) | What a session reads is data: text from outside made plain where it arrives, observed answers say what they are, a session that has read sets nothing up, and what a set-up tool does is checked against what the server knows |

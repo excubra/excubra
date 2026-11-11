@@ -16,6 +16,7 @@ package mcp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/version"
@@ -56,6 +58,13 @@ type Server struct {
 	Engine Engine
 	Remote Remote
 	Watch  Watcher
+
+	// read names the tool with which this session first read observed text, and
+	// readAt says when; from then on it sets nothing up (guard.go, ADR-0025).
+	// One Server value serves one session: a connection of the socket gets a
+	// copy, and its requests come one after another.
+	read   string
+	readAt time.Time
 }
 
 type request struct {
@@ -130,9 +139,15 @@ func (s *Server) handle(ctx context.Context, req request) response {
 		}
 		text, err := s.call(ctx, p.Name, p.Args)
 		if err != nil {
-			return response{Result: map[string]any{"content": []map[string]any{{"type": "text", "text": "Fehler: " + err.Error()}}, "isError": true}}
+			return response{Result: map[string]any{"content": []map[string]any{{"type": "text", "text": observed.Visible("Fehler: " + err.Error())}}, "isError": true}}
 		}
-		return response{Result: map[string]any{"content": []map[string]any{{"type": "text", "text": text}}}}
+		content := []map[string]any{{"type": "text", "text": observed.Visible(text)}}
+		if toolKinds[p.Name] == kindObserved {
+			// the answer first, unchanged in shape for whoever parses it; then what it is
+			s.markRead(p.Name)
+			content = append(content, map[string]any{"type": "text", "text": notice})
+		}
+		return response{Result: map[string]any{"content": content}}
 	}
 	return response{Error: &rpcError{Code: -32601, Message: "method not found: " + req.Method}}
 }
@@ -145,7 +160,7 @@ const instructions = "EX0 (excubra) ist das Monitoring- und Präventionssystem v
 	"ex0_watch_suggestion und ex0_watch für die Überwachung; ex0_site_scan nur mit festgehaltener Einwilligung. ex0_rollout_status sagt zu jedem Schritt, was fehlt. " +
 	"Das alles sind Aufträge an unseren Server, kein Zugriff auf ein Kundensystem. Der Befehl aus ex0_new_box läuft mit root auf dem Proxmox oder der Box des Kunden: Den führt aus, wer dort Zugang hat. " +
 	"Quittieren, Wartung, DNS-Sensor, Konnektor-Zugangsdaten und alles Operative bleiben bei einem Menschen in der Konsole. " +
-	"Eine Sitzung ist eine KI (ADR-0019): Für Kunden mit KI-Auswertung »aus« nennt die Übersicht nur den Namen, jedes andere Werkzeug verweigert — Einrichtung und Betrieb laufen dann in der Konsole. ex0_create_tenant braucht deshalb die schriftliche Zustimmung des Kunden (consent) und setzt »Facts«."
+	"Eine Sitzung ist eine KI (ADR-0019): Für Kunden mit KI-Auswertung »aus« nennt die Übersicht nur den Namen, jedes andere Werkzeug verweigert — Einrichtung und Betrieb laufen dann in der Konsole. ex0_create_tenant braucht deshalb die schriftliche Zustimmung des Kunden (consent) und setzt »Facts«." + rule
 
 type tool struct {
 	Name        string         `json:"name"`
@@ -170,7 +185,7 @@ func integer(desc string) map[string]any {
 func tools() []tool {
 	return []tool{
 		{Name: "ex0_overview", Description: "Alle Kunden und Standorte mit Box-Zustand, Geräten und offenen Findings je Schwere. Der Einstieg.", InputSchema: schema(map[string]any{})},
-		{Name: "ex0_site", Description: "Ein Standort im Detail: Box, gemeldetes LAN, Fernzugriff, Scan-Stand, Zahl der Geräte und Dienste, letzte KI-Einschätzung.", InputSchema: schema(map[string]any{"site_id": str("Standort-Kennung, z. B. site_geschaeftsstelle")}, "site_id")},
+		{Name: "ex0_site", Description: "Ein Standort im Detail: Box, gemeldetes LAN, Fernzugriff, Scan-Stand, Zahl der Geräte und Dienste, wann die letzte KI-Einschätzung war und wie sie das Risiko sah (ihr Text: ex0_briefs).", InputSchema: schema(map[string]any{"site_id": str("Standort-Kennung, z. B. site_geschaeftsstelle")}, "site_id")},
 		{Name: "ex0_devices", Description: "Das Inventar eines Standorts: Geräte mit Adresse, Hersteller, Name, zuletzt gesehen, und ihre offenen Dienste aus dem Scan (Port, Produkt, Version, Titel, Zertifikat).", InputSchema: schema(map[string]any{"site_id": str("Standort-Kennung")}, "site_id")},
 		{Name: "ex0_findings", Description: "Offene Findings, schwerste zuerst: Regeln über Scan innen, Außenansicht, Versionsabgleich, Konnektoren und KI. Optional nach Standort oder Schwere gefiltert.", InputSchema: schema(map[string]any{"site_id": str("nur dieser Standort (optional)"), "severity": str("high | medium | low (optional)")})},
 		{Name: "ex0_events", Description: "Ereignisse der letzten Stunden eines Kunden: Ausfälle, Rückkehr, neue Geräte, Box-Schweigen, Sicherheitswarnungen der Live-Erkennung (Köder-Ports, Portscans, ARP).", InputSchema: schema(map[string]any{"tenant_id": str("Kunden-Kennung"), "hours": map[string]any{"type": "integer", "description": "Zeitraum, Standard 24"}}, "tenant_id")},
@@ -198,18 +213,19 @@ func tools() []tool {
 			"lan":            str("das LAN in CIDR-Schreibweise; ohne Angabe das Netz, das die Box meldet"),
 			"confirm_public": map[string]any{"type": "boolean", "description": "true erklärt ein Netz außerhalb RFC 1918 zum LAN dieses Standorts. Nur nach Bestätigung durch einen Menschen; steht im Audit-Log"},
 		}, "site_id")},
-		{Name: "ex0_customer_vpn", Description: "Übergibt der Box eines Standorts den Zugang zum eigenen NetBird-Stack des Kunden (Mitarbeiter-VPN): Management-URL und Setup-Key der Box-Gruppe. Die Box holt den Schlüssel einmalig ab und tritt bei; der Server vergisst ihn danach. Ein Einmal-Key ist richtig: Er geht durch diese Sitzung.", InputSchema: schema(map[string]any{
+		{Name: "ex0_customer_vpn", Description: "Übergibt der Box eines Standorts den Zugang zum eigenen NetBird-Stack des Kunden (Mitarbeiter-VPN): Management-URL und Setup-Key der Box-Gruppe. Die Box holt den Schlüssel einmalig ab und tritt bei; der Server vergisst ihn danach. Ein Einmal-Key ist richtig: Er geht durch diese Sitzung. Die Adresse muss in den VPN-Domains dieser Installation liegen (ADR-0026); die Box prüft das selbst noch einmal.", InputSchema: schema(map[string]any{
 			"site_id":        str("Standort-Kennung"),
 			"management_url": str("https://<kunde>.vpn.… — der Stack des Kunden"),
 			"setup_key":      str("Setup-Key der Box-Gruppe dieses Stacks, einmalig verwendbar"),
 		}, "site_id", "management_url", "setup_key")},
 		{Name: "ex0_watch_suggestion", Description: "Was die Regel »beobachten, was zählt« an diesem Standort einschalten würde (Firewall, Netzwerk, Server, VMs, Telefonie, Drucker), was sie übergeht und warum, und was schon beobachtet wird — mit Geräte-Kennungen für ex0_watch.", InputSchema: schema(map[string]any{"site_id": str("Standort-Kennung")}, "site_id")},
-		{Name: "ex0_watch", Description: "Schaltet die Überwachung ein. suggested: true übernimmt den Vorschlag der Regel (je ein Ping). devices nimmt einzelne Geräte auf oder ändert beobachtete: je Gerät device_id, optional checks (icmp, tcp:<port>, http(s)-URL — andere Prüfungen kennt die Box nicht) und behind. Die Box prüft ab der nächsten Minute. Eine gekappte Leitung ist auch ohne Zutun eine einzige Meldung (die Box verstummt); behind ist für Geräte, die die Box nur über ein anderes erreicht — eine Filiale hinter einem Tunnel, eine Halle hinter einer Funkbrücke. Nicht beobachten, was kommt und geht (Laptops, Telefone ohne feste Adresse): Das macht jeden Abend Störungen.", InputSchema: schema(map[string]any{
+		{Name: "ex0_watch", Description: "Schaltet die Überwachung ein. suggested: true übernimmt den Vorschlag der Regel (je ein Ping). devices nimmt einzelne Geräte auf oder ändert beobachtete: je Gerät device_id, optional name (wie das Gerät in Konsole, Ereignissen und Tickets heißt — nötig, wo das Netz nichts Brauchbares ansagt, etwa bei VMs), checks (icmp, tcp:<port>, http(s)-URL auf das Gerät selbst — andere Prüfungen kennt die Box nicht) und behind. Die Box prüft ab der nächsten Minute. Eine gekappte Leitung ist auch ohne Zutun eine einzige Meldung (die Box verstummt); behind ist für Geräte, die die Box nur über ein anderes erreicht — eine Filiale hinter einem Tunnel, eine Halle hinter einer Funkbrücke. Nicht beobachten, was kommt und geht (Laptops, Telefone ohne feste Adresse): Das macht jeden Abend Störungen.", InputSchema: schema(map[string]any{
 			"site_id":   str("Standort-Kennung"),
 			"suggested": map[string]any{"type": "boolean", "description": "den Vorschlag aus ex0_watch_suggestion übernehmen"},
 			"devices": map[string]any{"type": "array", "description": "einzelne Geräte", "items": map[string]any{"type": "object", "properties": map[string]any{
 				"device_id": str("Geräte-Kennung"),
-				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "icmp | tcp:<port> | http(s)://… ; ohne Angabe Ping (neu) bzw. unverändert"},
+				"name":      str("Name des Geräts in EX0: Buchstaben, Ziffern, - _ . (z. B. app01); ohne Angabe der angesagte Name bzw. unverändert"),
+				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "icmp | tcp:<port> | http(s)://<Adresse des Geräts>/… ; ohne Angabe Ping (neu) bzw. unverändert"},
 				"behind":    str("Geräte-Kennung eines beobachteten Geräts, hinter dem dieses hängt: Solange jenes ausgefallen ist, wird der Ausfall von diesem nicht gemeldet. Leer löst die Zuordnung"),
 				"uplink":    map[string]any{"type": "boolean", "description": "nur die Markierung »Uplink« in der Konsole; behind setzt sie am anderen Gerät von selbst"},
 			}, "required": []string{"device_id"}}},
@@ -228,6 +244,13 @@ func argString(args map[string]any, key string) string {
 }
 
 func (s *Server) call(ctx context.Context, name string, args map[string]any) (string, error) {
+	kind, known := toolKinds[name]
+	if !known {
+		return "", errors.New("unknown tool " + name)
+	}
+	if kind == kindSetup && s.read != "" {
+		return "", s.refused(name)
+	}
 	if err := s.gate(ctx, name, args); err != nil {
 		return "", err
 	}
@@ -281,9 +304,9 @@ func (s *Server) call(ctx context.Context, name string, args map[string]any) (st
 		for _, b := range briefs {
 			var r ai.Result
 			_ = json.Unmarshal(b.Body, &r)
-			out = append(out, map[string]any{"at": b.At, "provider": b.Provider, "model": b.Model, "risk": b.Risk, "summary": b.Summary, "priorities": r.Priorities, "findings": r.Findings, "requested_by": b.RequestedBy})
+			out = append(out, map[string]any{"at": b.At, "provider": label(b.Provider), "model": label(b.Model), "risk": b.Risk, "summary": b.Summary, "priorities": r.Priorities, "findings": r.Findings, "requested_by": label(b.RequestedBy)})
 		}
-		return pretty(out), nil
+		return prettyObserved(out, 1200), nil
 	case "ex0_create_tenant":
 		return s.createTenant(ctx, argString(args, "slug"), argString(args, "name"), argString(args, "consent"))
 	case "ex0_create_site":
@@ -318,7 +341,7 @@ func (s *Server) call(ctx context.Context, name string, args map[string]any) (st
 		}
 		return s.siteScan(ctx, argString(args, "site_id"), on, argString(args, "consent"))
 	}
-	return "", errors.New("unknown tool " + name)
+	return "", errors.New("unknown tool " + name) // listed in toolKinds and not built: a programming error
 }
 
 // gate keeps the switch of ADR-0019: a session is a provider, so a tenant whose
@@ -373,22 +396,22 @@ func (s *Server) overview(ctx context.Context) (string, error) {
 		if t.AIScope != store.AIScopeFacts {
 			names := make([]map[string]any, 0, len(sites))
 			for _, site := range sites {
-				names = append(names, map[string]any{"site_id": site.ID, "name": site.Name})
+				names = append(names, map[string]any{"site_id": site.ID, "name": typed(site.Name)})
 			}
-			out = append(out, map[string]any{"tenant_id": t.ID, "name": t.Name, "ai_scope": t.AIScope, "sites": names,
+			out = append(out, map[string]any{"tenant_id": t.ID, "name": typed(t.Name), "ai_scope": t.AIScope, "sites": names,
 				"hinweis": "KI-Auswertung aus: dieser Kunde ist nur in der Konsole zu sehen und einzurichten (ADR-0019)"})
 			continue
 		}
 		open, _ := s.Store.OpenFindings(ctx, t.ID)
 		var siteRows []map[string]any
 		for _, site := range sites {
-			row := map[string]any{"site_id": site.ID, "name": site.Name, "scan": site.ScanEnabled}
+			row := map[string]any{"site_id": site.ID, "name": typed(site.Name), "scan": site.ScanEnabled}
 			boxes, _ := s.Store.Boxes(ctx, site.ID)
 			for _, b := range boxes {
 				if b.RevokedAt != nil {
 					continue
 				}
-				row["box"] = map[string]any{"id": b.ID, "name": b.Name, "version": b.AgentVersion, "last_seen": rel(b.LastSeen, now), "silent": now.Sub(b.LastSeen) > 5*time.Minute, "lan": b.LAN, "public_ip": b.PublicIP, "operator_vpn": b.NetbirdOpStatus, "customer_vpn": b.NetbirdStatus, "role": b.Role}
+				row["box"] = map[string]any{"id": b.ID, "name": label(b.Name), "version": agentVersion(b.AgentVersion), "last_seen": rel(b.LastSeen, now), "silent": now.Sub(b.LastSeen) > 5*time.Minute, "lan": cidrs(b.LAN), "public_ip": ip(b.PublicIP), "operator_vpn": vpnState(b.NetbirdOpStatus), "customer_vpn": vpnState(b.NetbirdStatus), "role": label(b.Role)}
 			}
 			devs, _ := s.Store.Devices(ctx, t.ID, site.ID, now.Add(-30*24*time.Hour))
 			row["devices"] = len(devs)
@@ -401,7 +424,7 @@ func (s *Server) overview(ctx context.Context) (string, error) {
 			row["open_findings"] = sev
 			siteRows = append(siteRows, row)
 		}
-		out = append(out, map[string]any{"tenant_id": t.ID, "name": t.Name, "ai_scope": t.AIScope, "sites": siteRows})
+		out = append(out, map[string]any{"tenant_id": t.ID, "name": typed(t.Name), "ai_scope": t.AIScope, "sites": siteRows})
 	}
 	return pretty(out), nil
 }
@@ -412,15 +435,15 @@ func (s *Server) site(ctx context.Context, siteID string) (string, error) {
 		return "", err
 	}
 	now := s.Now()
-	out := map[string]any{"site_id": site.ID, "name": site.Name, "tenant_id": site.TenantID, "scan_enabled": site.ScanEnabled}
+	out := map[string]any{"site_id": site.ID, "name": typed(site.Name), "tenant_id": site.TenantID, "scan_enabled": site.ScanEnabled}
 	boxes, _ := s.Store.Boxes(ctx, siteID)
 	for _, b := range boxes {
 		if b.RevokedAt == nil {
-			out["box"] = map[string]any{"id": b.ID, "name": b.Name, "version": b.AgentVersion, "last_seen": rel(b.LastSeen, now), "lan": b.LAN, "public_ip": b.PublicIP, "operator_vpn": b.NetbirdOpStatus, "operator_ip": b.NetbirdOpIP, "customer_vpn": b.NetbirdStatus}
+			out["box"] = map[string]any{"id": b.ID, "name": label(b.Name), "version": agentVersion(b.AgentVersion), "last_seen": rel(b.LastSeen, now), "lan": cidrs(b.LAN), "public_ip": ip(b.PublicIP), "operator_vpn": vpnState(b.NetbirdOpStatus), "operator_ip": ip(b.NetbirdOpIP), "customer_vpn": vpnState(b.NetbirdStatus), "overlay_domains": b.OverlayDomains}
 		}
 	}
 	if ra, err := s.Store.RemoteAccess(ctx, siteID); err == nil {
-		out["remote_access"] = map[string]any{"state": ra.State, "lan": ra.CIDR, "enabled": ra.Enabled, "detail": ra.Detail}
+		out["remote_access"] = map[string]any{"state": ra.State, "lan": ra.CIDR, "enabled": ra.Enabled, "detail": typed(ra.Detail)}
 	}
 	if rounds, err := s.Store.ScanRounds(ctx, siteID, 10); err == nil {
 		for _, r := range rounds {
@@ -443,10 +466,11 @@ func (s *Server) site(ctx context.Context, siteID string) (string, error) {
 				ports = append(ports, sv.Port)
 			}
 		}
-		out["outside"] = map[string]any{"device_id": ext.ID, "ip": ext.IP, "open_ports": ports}
+		out["outside"] = map[string]any{"device_id": ext.ID, "ip": ip(ext.IP), "open_ports": ports}
 	}
 	if briefs, err := s.Store.AIBriefs(ctx, siteID, 1); err == nil && len(briefs) > 0 {
-		out["latest_assessment"] = map[string]any{"at": briefs[0].At, "risk": briefs[0].Risk, "summary": briefs[0].Summary, "model": briefs[0].Model}
+		// when and how serious; what it says is a model's text and stays with ex0_briefs
+		out["latest_assessment"] = map[string]any{"at": briefs[0].At, "risk": label(briefs[0].Risk), "model": label(briefs[0].Model), "text": "ex0_briefs"}
 	}
 	return pretty(out), nil
 }
@@ -501,7 +525,7 @@ func (s *Server) devices(ctx context.Context, siteID string) (string, error) {
 	if ext, err := s.Store.ExternalDevice(ctx, siteID); err == nil {
 		out = append(out, map[string]any{"device_id": ext.ID, "ip": ext.IP, "outside": true, "services": byDev[ext.ID]})
 	}
-	return pretty(out), nil
+	return prettyObserved(out, observed.MaxDetail), nil
 }
 
 func (s *Server) findings(ctx context.Context, siteID, severity string) (string, error) {
@@ -535,7 +559,7 @@ func (s *Server) findings(ctx context.Context, siteID, severity string) (string,
 	if len(out) == 0 {
 		return "keine offenen Findings", nil
 	}
-	return pretty(out), nil
+	return prettyObserved(out, 1000), nil
 }
 
 func (s *Server) events(ctx context.Context, tenantID string, hours int) (string, error) {
@@ -570,7 +594,7 @@ func (s *Server) events(ctx context.Context, tenantID string, hours int) (string
 	if len(out) == 0 {
 		return "keine Ereignisse im Zeitraum", nil
 	}
-	return pretty(out), nil
+	return prettyObserved(out, observed.MaxDetail), nil
 }
 
 func source(connectorID string) string {
@@ -599,6 +623,27 @@ func pretty(v any) string {
 		return fmt.Sprintf("%v", v)
 	}
 	return string(b)
+}
+
+// prettyObserved is pretty for an answer that carries observed text: every
+// string in it, wherever it sits, is one plain line of at most limit runes.
+// What a box reports is cleaned when it arrives; this covers what was stored
+// before that, what a rule quoted into its evidence, and whatever a later
+// change forgets.
+func prettyObserved(v any, limit int) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return "[]"
+	}
+	clean := observed.JSON(raw, limit)
+	if clean == nil {
+		return "[]"
+	}
+	var buf bytes.Buffer
+	if json.Indent(&buf, clean, "", " ") != nil {
+		return string(clean)
+	}
+	return buf.String()
 }
 
 func rel(t, now time.Time) string {

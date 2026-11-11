@@ -198,6 +198,9 @@ func (s *Server) WatchDevices(ctx context.Context, siteID, actor string, picks [
 			if p.Behind != nil {
 				h.ParentID = parentID
 			}
+			if p.Name != "" {
+				h.Name = p.Name
+			}
 			if err := s.Engine.UpdateHost(ctx, h, actor); err != nil {
 				out.Failed = append(out.Failed, c.Name+": "+err.Error())
 				continue
@@ -217,6 +220,9 @@ func (s *Server) WatchDevices(ctx context.Context, siteID, actor string, picks [
 		}
 		if p.Uplink != nil {
 			h.IsUplink = *p.Uplink
+		}
+		if p.Name != "" {
+			h.Name = p.Name
 		}
 		h.ParentID = parentID
 		if err := s.Engine.CreateHost(ctx, h, actor); err != nil {
