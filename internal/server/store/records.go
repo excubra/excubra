@@ -147,7 +147,10 @@ type EnrollmentKey struct {
 	ExpiresAt  time.Time
 	UsedAt     *time.Time
 	UsedByBox  string
-	RevokedAt  *time.Time
+	// UsedByPub is the hash of the public key the box enrolled with: the same
+	// box may be answered again until it has reported once (ADR-0010).
+	UsedByPub string
+	RevokedAt *time.Time
 }
 
 // NetbirdKey is the pending NetBird hand-over for a box (ADR-0010).

@@ -164,10 +164,12 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	csrPEM := []byte(req.CSR)
-	if _, err := pki.ParseCSRPEM(csrPEM); err != nil {
+	csr, err := pki.ParseCSRPEM(csrPEM)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, wire.ErrBadRequest, err.Error())
 		return
 	}
+	pub := pki.PublicKeyHash(csr)
 	now := s.Now()
 	boxID := id.New("box")
 	certPEM, cert, err := s.CA.IssueBox(csrPEM, boxID, pki.BoxCertValidity)
@@ -176,22 +178,23 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, wire.ErrInternal, "certificate issue failed")
 		return
 	}
-	ek, err := s.Store.UseEnrollmentKey(r.Context(), key.SecretHash(), boxID, now)
-	if err != nil {
-		if errors.Is(err, store.ErrKeyInvalid) {
-			s.Log.Warn("enroll: invalid key", "ip", ip, "key_prefix", prefix(key.Secret, 6))
-			writeErr(w, http.StatusUnauthorized, wire.ErrKeyInvalid, "enrollment key unknown, used, expired or revoked")
-			return
-		}
-		s.Log.Error("enroll: key", "err", err)
-		writeErr(w, http.StatusInternalServerError, wire.ErrInternal, "enrollment failed")
-		return
-	}
 	// what the box says about itself is text from outside like any other (ADR-0025 §1)
 	b := store.Box{ID: boxID, HWID: observed.Text(req.HWID, 64), AgentVersion: observed.Text(req.AgentVersion, observed.MaxVersion), OS: observed.Text(req.OS, 16), Arch: observed.Text(req.Arch, 16),
 		CertSerial: cert.SerialNumber.Text(16), CertNotAfter: cert.NotAfter, EnrolledAt: now}
-	if err := s.Store.CreateBox(r.Context(), b); err != nil {
-		s.Log.Error("enroll: creating box", "err", err)
+	// the key is used up and the box is made in one step: a crash in between
+	// leaves neither a spent key without a box nor a box without a key
+	ek, err := s.Store.EnrollBox(r.Context(), key.SecretHash(), pub, b, now)
+	if errors.Is(err, store.ErrKeyInvalid) {
+		if resp, ok := s.enrollAgain(r.Context(), key, csrPEM, pub, ip, now); ok {
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
+		s.Log.Warn("enroll: invalid key", "ip", ip, "key_prefix", prefix(key.Secret, 6))
+		writeErr(w, http.StatusUnauthorized, wire.ErrKeyInvalid, "enrollment key unknown, used, expired or revoked")
+		return
+	}
+	if err != nil {
+		s.Log.Error("enroll: key and box", "err", err)
 		writeErr(w, http.StatusInternalServerError, wire.ErrInternal, "enrollment failed")
 		return
 	}
@@ -206,6 +209,49 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 	_ = s.Store.Audit(r.Context(), now, "ingest", "box.enroll", boxID, "key "+ek.ID+" hw "+b.HWID+" from "+ip)
 	s.Log.Info("box enrolled", "box", boxID, "key", ek.ID, "ip", ip)
 	writeJSON(w, http.StatusOK, wire.EnrollResponse{BoxID: boxID, Certificate: string(certPEM), CA: string(s.CA.CertPEM()), NotAfter: cert.NotAfter})
+}
+
+// enrollAgainFor is how long a key that was used stays open for the box it was
+// used for: long enough for an installer that is still waiting and an agent
+// that tries every half minute, short enough that a spent key is no standing
+// credential.
+const enrollAgainFor = time.Hour
+
+// enrollAgain answers a box whose enrollment was cut off (ADR-0010, amendment
+// of 2026-11-11). The server used the key and made the box, and the answer
+// never arrived: the agent was restarted in that very moment, the line
+// dropped, the power went. Without this the key is spent, the box has no
+// identity, and the server keeps a box nobody will ever hear from — the
+// installer says »refused, make a new key« about a key that worked.
+//
+// The box asks again with the same key and the same key pair. Nobody else can:
+// the CSR is signed with the private key, and that never leaves the box. It
+// gets the identity the key already made, with a fresh certificate. This holds
+// until the box has reported for the first time — then it has its certificate,
+// and the enrollment is over — for an hour at most, and not for a key or a box
+// that was revoked or deleted in the meantime. Whatever does not fit is the
+// same »invalid« as any other wrong key.
+func (s *Server) enrollAgain(ctx context.Context, key pki.EnrollmentKey, csrPEM []byte, pub, ip string, now time.Time) (wire.EnrollResponse, bool) {
+	ek, err := s.Store.UsedEnrollmentKey(ctx, key.SecretHash(), pub)
+	if err != nil || ek.UsedAt == nil || now.Sub(*ek.UsedAt) > enrollAgainFor || now.Before(*ek.UsedAt) {
+		return wire.EnrollResponse{}, false
+	}
+	b, err := s.Store.Box(ctx, ek.UsedByBox)
+	if err != nil || b.RevokedAt != nil || !b.LastSeen.IsZero() {
+		return wire.EnrollResponse{}, false
+	}
+	certPEM, cert, err := s.CA.IssueBox(csrPEM, b.ID, pki.BoxCertValidity)
+	if err != nil {
+		s.Log.Error("enroll again: issuing certificate", "err", err)
+		return wire.EnrollResponse{}, false
+	}
+	if err := s.Store.UpdateBoxCert(ctx, b.ID, cert.SerialNumber.Text(16), cert.NotAfter); err != nil {
+		s.Log.Error("enroll again: certificate", "err", err)
+		return wire.EnrollResponse{}, false
+	}
+	_ = s.Store.Audit(ctx, now, "ingest", "box.enroll.again", b.ID, "key "+ek.ID+" from "+ip+": the first answer did not arrive")
+	s.Log.Info("box enrolled again, the first answer did not arrive", "box", b.ID, "key", ek.ID, "ip", ip)
+	return wire.EnrollResponse{BoxID: b.ID, Certificate: string(certPEM), CA: string(s.CA.CertPEM()), NotAfter: cert.NotAfter}, true
 }
 
 // renew issues a fresh certificate for a box that presents its current one.

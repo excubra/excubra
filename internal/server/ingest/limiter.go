@@ -43,7 +43,9 @@ func (l *limiter) allow(key string) bool {
 		b = &bucket{tokens: l.burst, last: now}
 		l.buckets[key] = b
 	}
-	b.tokens += now.Sub(b.last).Seconds() * l.rate
+	if since := now.Sub(b.last); since > 0 { // a clock that was set back takes nothing away
+		b.tokens += since.Seconds() * l.rate
+	}
 	if b.tokens > l.burst {
 		b.tokens = l.burst
 	}

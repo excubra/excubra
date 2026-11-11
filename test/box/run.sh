@@ -86,6 +86,7 @@ mcp ex0_create_site '{"tenant_id":"ten_test","slug":"buero","name":"Büro"}' >/d
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"lager","name":"Lager"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"filiale","name":"Filiale"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"werk","name":"Werk"}' >/dev/null
+mcp ex0_create_site '{"tenant_id":"ten_test","slug":"anbau","name":"Anbau"}' >/dev/null
 
 # fresh <name>: a new machine; pkg <name>: the package of this working tree on it
 fresh() {
@@ -207,6 +208,23 @@ if wanted T6; then
       else pass T6; fi
     fi
   else fail T6 "exit $? — $(tail -1 "$W/T6.log")"; fi
+fi
+
+if wanted T7; then
+  echo "== T7: the server's answer got lost — the same key still makes the box, and only for it (ADR-0010)"
+  fresh T7; pkg T7; KEY7="$(newkey site_anbau)"
+  enr() { docker exec ex0box-T7 /root/pkg/excubra agent enroll --key "$KEY7" --state-dir "$1" >> "$W/T7.log" 2>&1; }
+  if ! enr /root/st; then fail T7 "the first enrollment: $(tail -1 "$W/T7.log")"
+  else
+    B7="$(docker exec ex0box-T7 cat /root/st/box.id | tr -d '[:space:]')"
+    # what a box holds when the answer never arrived: its key pair, nothing the server sent
+    docker exec ex0box-T7 sh -c 'cd /root/st && rm -f box.id box.crt ca.crt ca.fp server'
+    if ! enr /root/st; then fail T7 "the same box with the same key was refused: $(tail -1 "$W/T7.log")"
+    elif [ "$(docker exec ex0box-T7 cat /root/st/box.id | tr -d '[:space:]')" != "$B7" ]; then fail T7 "a second box was made: $B7, then $(docker exec ex0box-T7 cat /root/st/box.id)"
+    elif enr /root/other; then fail T7 "another key pair got in with the used key"
+    elif ! has "$W/T7.log" "key_invalid"; then fail T7 "the stranger was not told the key is used: $(tail -1 "$W/T7.log")"
+    else pass T7; fi
+  fi
 fi
 
 # ---- ex0-box-pct.sh on a pretend Proxmox --------------------------------------------------

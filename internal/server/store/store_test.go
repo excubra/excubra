@@ -142,24 +142,54 @@ func TestEnrollmentKeyLifecycle(t *testing.T) {
 	must(t, s.CreateEnrollmentKey(ctx, EnrollmentKey{ID: "key_1", SecretHash: "h1", CreatedAt: t0, ExpiresAt: t0.Add(30 * 24 * time.Hour)}))
 	must(t, s.CreateEnrollmentKey(ctx, EnrollmentKey{ID: "key_2", SecretHash: "h2", CreatedAt: t0, ExpiresAt: t0.Add(30 * 24 * time.Hour)}))
 	must(t, s.CreateEnrollmentKey(ctx, EnrollmentKey{ID: "key_3", SecretHash: "h3", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}))
+	box := func(id string) Box {
+		return Box{ID: id, HWID: "hw", CertSerial: id, CertNotAfter: t0.Add(time.Hour), EnrolledAt: t0}
+	}
 
-	k, err := s.UseEnrollmentKey(ctx, "h1", "box_1", t0.Add(time.Minute))
+	// using the key and making the box is one step
+	k, err := s.EnrollBox(ctx, "h1", "pub-1", box("box_1"), t0.Add(time.Minute))
 	must(t, err)
-	if k.UsedAt == nil || k.UsedByBox != "box_1" {
+	if k.UsedAt == nil || k.UsedByBox != "box_1" || k.UsedByPub != "pub-1" {
 		t.Fatalf("used key: %+v", k)
 	}
-	if _, err := s.UseEnrollmentKey(ctx, "h1", "box_2", t0.Add(2*time.Minute)); !errors.Is(err, ErrKeyInvalid) {
-		t.Fatalf("second use: %v", err)
+	if b, err := s.Box(ctx, "box_1"); err != nil || !b.LastSeen.IsZero() {
+		t.Fatalf("the box of the key, not yet heard from: %+v %v", b, err)
 	}
-	if _, err := s.UseEnrollmentKey(ctx, "unknown", "box_2", t0); !errors.Is(err, ErrKeyInvalid) {
-		t.Fatalf("unknown: %v", err)
+	refused := map[string]struct {
+		hash string
+		at   time.Time
+	}{
+		"second use": {"h1", t0.Add(2 * time.Minute)},
+		"unknown":    {"unknown", t0},
+		"expired":    {"h3", t0.Add(2 * time.Hour)},
 	}
 	must(t, s.RevokeEnrollmentKey(ctx, "key_2", t0))
-	if _, err := s.UseEnrollmentKey(ctx, "h2", "box_2", t0); !errors.Is(err, ErrKeyInvalid) {
-		t.Fatalf("revoked: %v", err)
+	refused["revoked"] = struct {
+		hash string
+		at   time.Time
+	}{"h2", t0}
+	for name, c := range refused {
+		if _, err := s.EnrollBox(ctx, c.hash, "pub-2", box("box_2"), c.at); !errors.Is(err, ErrKeyInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := s.Box(ctx, "box_2"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s: a refused key left a box behind: %v", name, err)
+		}
 	}
-	if _, err := s.UseEnrollmentKey(ctx, "h3", "box_2", t0.Add(2*time.Hour)); !errors.Is(err, ErrKeyInvalid) {
-		t.Fatalf("expired: %v", err)
+
+	// the key remembers the key pair it was used for, and nobody else's
+	if k, err := s.UsedEnrollmentKey(ctx, "h1", "pub-1"); err != nil || k.UsedByBox != "box_1" {
+		t.Fatalf("the same key pair asks again: %+v %v", k, err)
+	}
+	for name, c := range map[string][2]string{"another key pair": {"h1", "pub-2"}, "no key pair": {"h1", ""}, "a key nobody used": {"h3", "pub-1"}, "an unknown key": {"nope", "pub-1"}} {
+		if _, err := s.UsedEnrollmentKey(ctx, c[0], c[1]); !errors.Is(err, ErrKeyInvalid) {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	// revoking a used key shuts it for the box that might still ask
+	must(t, s.RevokeEnrollmentKey(ctx, "key_1", t0.Add(3*time.Minute)))
+	if _, err := s.UsedEnrollmentKey(ctx, "h1", "pub-1"); !errors.Is(err, ErrKeyInvalid) {
+		t.Fatalf("a used key that was revoked: %v", err)
 	}
 	keys, _ := s.EnrollmentKeys(ctx)
 	if len(keys) != 3 {

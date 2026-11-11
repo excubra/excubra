@@ -66,6 +66,13 @@ the server refused (used, expired, revoked) from a server the box cannot reach
 run again: `ex0-box-pct.sh` finds its own container by hostname and carries on in
 it. `ex0_rollout_status` shows the server's side of the same story.
 
+A key makes one box, for one key pair. If the server's answer to the enrollment
+never arrived — the line dropped, the box lost power — the same box is answered
+again with the same key, until it has reported once and for an hour at most
+(ADR-0010, amendment of 11.11.2026). So "run the same command again" also holds in
+the middle of an enrollment; a new key is needed only when the server says the key
+is used, expired or revoked.
+
 ## From a checkout (development)
 
 `image/deploy-box.sh root@<box> …` and `image/deploy-box-pct.sh root@<proxmox> <ctid> …`
@@ -143,7 +150,8 @@ is switched on for remote access.
 `test/box/run.sh` runs the installers the way a rollout meets them: a local server,
 a Debian 13 with systemd in Docker, a pretend Proxmox whose "container" is the
 machine itself (`test/box/pve-stubs`), real enrollments — and the failure paths: a
-spent key, a server out of reach, a download that fails, values that cannot work.
+spent key, a server out of reach, a download that fails, values that cannot work,
+an answer of the server that got lost.
 `EX0_RAW_BASE` points the scripts at a checkout served locally; the binary still
 has to verify against the release public key.
 

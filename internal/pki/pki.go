@@ -209,6 +209,14 @@ func FingerprintOf(cert *x509.Certificate) string {
 	return hex.EncodeToString(sum[:16])
 }
 
+// PublicKeyHash returns SHA-256 over the SubjectPublicKeyInfo of a CSR as hex:
+// the name of a key pair. A CSR that passed ParseCSRPEM is signed with the
+// private half, so whoever sends it holds that key.
+func PublicKeyHash(csr *x509.CertificateRequest) string {
+	sum := sha256.Sum256(csr.RawSubjectPublicKeyInfo)
+	return hex.EncodeToString(sum[:])
+}
+
 // IssueBox signs a box client certificate for a CSR. The CSR's subject is ignored;
 // the certificate's CN is the box id and it carries the URI SAN
 // urn:excubra:box:<id>. Only ECDSA P-256 keys are accepted.

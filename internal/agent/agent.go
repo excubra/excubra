@@ -134,7 +134,20 @@ func Enroll(ctx context.Context, st *State, keyStr, serverOverride string, log *
 	if err != nil {
 		return err
 	}
-	resp, err := client.Enroll(ctx, wire.EnrollRequest{Key: keyStr, HWID: hw, CSR: string(csr), AgentVersion: version.Version, OS: runtime.GOOS, Arch: runtime.GOARCH})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// An enrollment that has been sent is brought to its end, also when the
+	// agent is told to stop in that moment. The server uses the key up when it
+	// answers; an answer nobody waits for is a key that is gone and a box
+	// without an identity (11.11.2026: the unit helper restarted a new agent
+	// 120 ms after its first start, three milliseconds after the server had
+	// answered). The exchange has its own limit, so stopping waits for it at
+	// most that long; the server lets the same box ask again for what a crash
+	// or a dead line still loses (ADR-0010).
+	ectx, cancel := context.WithTimeout(context.WithoutCancel(ctx), requestTimeout)
+	defer cancel()
+	resp, err := client.Enroll(ectx, wire.EnrollRequest{Key: keyStr, HWID: hw, CSR: string(csr), AgentVersion: version.Version, OS: runtime.GOOS, Arch: runtime.GOARCH})
 	if err != nil {
 		return fmt.Errorf("enrollment refused: %w", err)
 	}

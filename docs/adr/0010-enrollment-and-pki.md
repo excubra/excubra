@@ -99,3 +99,57 @@ re-issues. The setup key is never written to disk by the agent.
 - Public CA for the ingest: see ADR-0002.
 - CRLs/OCSP: the server is the only relying party; a deny list in memory is the same
   thing without the distribution problem.
+
+## Amendment 2026-11-11: an enrollment that was cut off can be finished
+
+The flow above has one moment in which everything can be lost. The server
+validates the key, marks it used, creates the box and answers. If that answer
+does not arrive, the key is spent, the box has no identity, and the server
+keeps a box nobody will ever hear from. The installer then says »the server
+refused the enrollment key — make a new one« about a key that worked.
+
+It was found in the box test on the day it was written down (11.11.2026), and
+it is not rare by nature: a new agent wrote its request for capabilities at its
+first start (ADR-0006, amendment of 12.09.), the root helper restarted it
+120 ms later, and the server's answer was three milliseconds old. On a line
+with real latency the window is wider. A dropped connection, a crash or a
+power cut in that moment do the same.
+
+Three changes, each closing a different part of it:
+
+1. **The same box is answered again.** The key record keeps the hash of the
+   public key it was used for (`used_by_pub`, SHA-256 over the CSR's
+   SubjectPublicKeyInfo). A request with a used key and a CSR for that same
+   public key gets the identity the key already made — the same `box_id`, a
+   fresh certificate — instead of `key_invalid`. The CSR is signed with the
+   private key (`pki.ParseCSRPEM` checks it), and the agent writes `box.key`
+   before it sends anything, so the box that asks again is the box the key
+   made, and nobody else can ask: a stolen key is as spent as before. This
+   holds until the box has reported for the first time (then it has its
+   certificate and the enrollment is over), for one hour at most, and not for
+   a key or a box that was revoked or deleted in the meantime: whoever sees a
+   box in the console that should not be there revokes or deletes it, and the
+   key is shut with it. The second answer is audited as `box.enroll.again`.
+2. **Using the key and creating the box is one transaction**
+   (`store.EnrollBox`). A crash between the two used to leave a spent key
+   without a box, which no retry could mend.
+3. **The agent finishes an enrollment that is on its way** when it is told to
+   stop: the exchange runs on its own limit (30 s) instead of ending with the
+   signal. What a restart interrupts is completed; what a crash or a dead line
+   loses, the second answer mends.
+
+"Single use" still describes the key: it makes one box, for one key pair.
+
+Rejected:
+
+- **Keys that can be used n times, or by anybody for a while after the first
+  use.** Then a key seen in a shell history or a session transcript enrolls a
+  stranger's machine into the customer's site.
+- **Recognising the box by `hw_id`.** The box chooses that string; it proves
+  nothing.
+- **Only removing the restart** (ADR-0006, amendment of the same day). It was
+  the trigger here; the dead line and the power cut remain.
+- **A second endpoint to fetch the lost answer.** It needs the same proof and
+  the same window, and adds a route to the one public listener.
+- **The installer asks for a new key by itself.** That would put a credential
+  for our server on the customer's machine.

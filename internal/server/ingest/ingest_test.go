@@ -3,6 +3,7 @@ package ingest_test
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -1052,5 +1053,128 @@ func TestADeclaredLANReachesTheBoxAndTheRules(t *testing.T) {
 	audit, _ := f.st.AuditEntries(ctx, 5, 0)
 	if len(audit) == 0 || audit[0].Action != "site.local_nets" || audit[0].Actor != "jeremia" || audit[0].Summary != "192.0.2.0/24" {
 		t.Fatalf("audit: %+v", audit)
+	}
+}
+
+// enrollWith runs the enrollment with a key pair the test keeps, the way a box
+// keeps its own across a restart.
+func (f *fixture) enrollWith(key *ecdsa.PrivateKey, keyStr string) (wire.EnrollResponse, *http.Client, int) {
+	f.t.Helper()
+	csr, _ := pki.CSRPEM(key, "hw-test")
+	status, body := f.do(f.client, "POST", "/v1/enroll", wire.EnrollRequest{Key: keyStr, HWID: "hw-test", CSR: string(csr), AgentVersion: "0.0.0", OS: "linux", Arch: "arm64"}, nil)
+	if status != 200 {
+		return wire.EnrollResponse{}, nil, status
+	}
+	var resp wire.EnrollResponse
+	must(f.t, json.Unmarshal(body, &resp))
+	keyPEM, _ := pki.KeyPEM(key)
+	cert, err := tls.X509KeyPair([]byte(resp.Certificate), keyPEM)
+	must(f.t, err)
+	return resp, f.httpClient(&cert), status
+}
+
+// An enrollment whose answer never arrived can be finished (ADR-0010, amendment
+// of 2026-11-11): the server used the key and made the box, the agent was
+// stopped before it heard of it. The same box — the same key pair — asks again
+// with the same key and gets the identity the key already made. Seen in the
+// box test on 11.11.2026: the unit helper restarted the agent 120 ms after its
+// first start, three milliseconds after the server had answered.
+func TestACutOffEnrollmentCanBeFinished(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	box, _ := pki.GenerateKey()
+
+	first, _, status := f.enrollWith(box, f.key.String()) // this answer is the one that never arrives
+	if status != 200 {
+		t.Fatalf("enroll: %d", status)
+	}
+	f.now = f.now.Add(30 * time.Second) // the agent tries again
+	again, client, status := f.enrollWith(box, f.key.String())
+	if status != 200 {
+		t.Fatalf("the same box with the same key is answered again: %d", status)
+	}
+	if again.BoxID != first.BoxID {
+		t.Fatalf("it is the box the key made, not a second one: %s, then %s", first.BoxID, again.BoxID)
+	}
+	if again.Certificate == first.Certificate || again.CA != first.CA {
+		t.Fatal("a fresh certificate of the same CA")
+	}
+	if boxes, _ := f.st.Boxes(ctx, ""); len(boxes) != 1 {
+		t.Fatalf("one box, no ghost beside it: %d", len(boxes))
+	}
+	audit, _ := f.st.AuditEntries(ctx, 5, 0)
+	if audit[0].Action != "box.enroll.again" || audit[0].Target != first.BoxID {
+		t.Fatalf("the second answer is on the record: %+v", audit[0])
+	}
+
+	// somebody else with the key that was used: one-time, as before
+	stranger, _ := pki.GenerateKey()
+	if _, _, status := f.enrollWith(stranger, f.key.String()); status != 401 {
+		t.Fatalf("another key pair with a used key: %d", status)
+	}
+
+	// the certificate of the second answer is the box's; with its first report
+	// the enrollment is over, and the key is shut for good
+	if status, body := f.do(client, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.0.0", OS: "linux", Arch: "arm64"}}, nil); status != 200 {
+		t.Fatalf("heartbeat with the second certificate: %d %s", status, body)
+	}
+	if _, _, status := f.enrollWith(box, f.key.String()); status != 401 {
+		t.Fatalf("a box that has reported does not enroll again: %d", status)
+	}
+}
+
+// Asking again has an end: an hour, a revoked key, a box that was revoked or
+// deleted in the meantime. Then it is the »invalid« of any other wrong key.
+func TestAskingAgainHasAnEnd(t *testing.T) {
+	ctx := context.Background()
+	cases := map[string]func(f *fixture, boxID string){
+		"an hour later":       func(f *fixture, _ string) { f.now = f.now.Add(time.Hour + time.Second) },
+		"the key was revoked": func(f *fixture, _ string) { must(f.t, f.st.RevokeEnrollmentKey(ctx, "key_1", f.now)) },
+		"the box was revoked": func(f *fixture, id string) { must(f.t, f.eng.RevokeBox(ctx, id, "test")) },
+		"the box was deleted": func(f *fixture, id string) { must(f.t, f.eng.DeleteBox(ctx, id, "test")) },
+		"the clock went back": func(f *fixture, _ string) { f.now = f.now.Add(-time.Minute) },
+	}
+	for name, then := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			box, _ := pki.GenerateKey()
+			first, _, status := f.enrollWith(box, f.key.String())
+			if status != 200 {
+				t.Fatalf("enroll: %d", status)
+			}
+			then(f, first.BoxID)
+			if _, _, status := f.enrollWith(box, f.key.String()); status != 401 {
+				t.Fatalf("answered again: %d", status)
+			}
+		})
+	}
+	// within the hour it holds
+	f := newFixture(t)
+	box, _ := pki.GenerateKey()
+	_, _, _ = f.enrollWith(box, f.key.String())
+	f.now = f.now.Add(time.Hour - time.Second)
+	if _, _, status := f.enrollWith(box, f.key.String()); status != 200 {
+		t.Fatalf("just inside the hour: %d", status)
+	}
+}
+
+// A key that nobody used is not opened by the second path, and a key pair that
+// never enrolled finds nothing there.
+func TestAskingAgainNeedsAnEnrollment(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.st.UsedEnrollmentKey(ctx, f.key.SecretHash(), "0000"); !errors.Is(err, store.ErrKeyInvalid) {
+		t.Fatalf("an unused key: %v", err)
+	}
+	if _, err := f.st.UsedEnrollmentKey(ctx, f.key.SecretHash(), ""); !errors.Is(err, store.ErrKeyInvalid) {
+		t.Fatalf("no key pair named: %v", err)
+	}
+	// an expired key makes no box, and so nothing to come back to
+	must(t, f.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_old", SecretHash: "feed", CreatedAt: t0.Add(-48 * time.Hour), ExpiresAt: t0.Add(-time.Hour)}))
+	if _, err := f.st.EnrollBox(ctx, "feed", "abcd", store.Box{ID: "box_x", HWID: "hw", CertSerial: "1", CertNotAfter: t0.Add(time.Hour), EnrolledAt: t0}, t0); !errors.Is(err, store.ErrKeyInvalid) {
+		t.Fatalf("an expired key: %v", err)
+	}
+	if _, err := f.st.Box(ctx, "box_x"); err == nil {
+		t.Fatal("a refused key must not leave a box behind")
 	}
 }

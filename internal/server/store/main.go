@@ -178,6 +178,15 @@ func scanBox(sc interface{ Scan(...any) error }) (Box, error) {
 
 // CreateBox inserts a freshly enrolled box (unassigned).
 func (s *Store) CreateBox(ctx context.Context, b Box) error {
+	return createBox(ctx, s.main, b)
+}
+
+// execer is the pool or a transaction on it.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func createBox(ctx context.Context, db execer, b Box) error {
 	if b.Channel == "" {
 		b.Channel = wire.ChannelStable
 	}
@@ -189,7 +198,7 @@ func (s *Store) CreateBox(ctx context.Context, b Box) error {
 		b.Role = RoleBox
 	}
 	lanJSON, _ := json.Marshal(nonNil(b.LAN))
-	_, err := s.main.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]')`,
+	_, err := db.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]')`,
 		b.ID, nullIfEmpty(b.SiteID), b.Name, b.HWID, b.AgentVersion, b.OS, b.Arch, b.CertSerial, ts(b.CertNotAfter), b.Channel, b.DiscoveryMode, string(subnets),
 		b.NetbirdStatus, b.NetbirdIP, b.DiskTotalBytes, b.DiskFreeBytes, b.UptimeS, ts(b.LastSeen), ts(b.EnrolledAt), tsp(b.RevokedAt), b.SealKey, b.NetbirdOpStatus, b.NetbirdOpIP, string(lanJSON), b.PublicIP, b.Role)
 	return wrap("create box", err)
@@ -343,13 +352,13 @@ func (s *Store) DeleteBox(ctx context.Context, boxID string) error {
 
 // ---- enrollment keys -------------------------------------------------------------
 
-const keyCols = `id, secret_hash, note, created_at, expires_at, used_at, used_by_box, revoked_at, site_id`
+const keyCols = `id, secret_hash, note, created_at, expires_at, used_at, used_by_box, revoked_at, site_id, used_by_pub`
 
 func scanKey(sc interface{ Scan(...any) error }) (EnrollmentKey, error) {
 	var k EnrollmentKey
 	var created, expires string
 	var used, usedBy, revoked, site sql.NullString
-	err := sc.Scan(&k.ID, &k.SecretHash, &k.Note, &created, &expires, &used, &usedBy, &revoked, &site)
+	err := sc.Scan(&k.ID, &k.SecretHash, &k.Note, &created, &expires, &used, &usedBy, &revoked, &site, &k.UsedByPub)
 	k.CreatedAt, k.ExpiresAt = parseTS(created), parseTS(expires)
 	k.UsedAt, k.UsedByBox, k.RevokedAt, k.SiteID = parseTSP(used), usedBy.String, parseTSP(revoked), site.String
 	return k, err
@@ -380,24 +389,56 @@ func (s *Store) EnrollmentKeys(ctx context.Context) ([]EnrollmentKey, error) {
 	return out, wrap("enrollment keys", rows.Err())
 }
 
-// UseEnrollmentKey atomically marks the key with the given secret hash as used by
-// boxID. It fails with ErrKeyInvalid unless the key exists, is unused, unexpired
-// and unrevoked.
-func (s *Store) UseEnrollmentKey(ctx context.Context, secretHash, boxID string, at time.Time) (EnrollmentKey, error) {
-	res, err := s.main.ExecContext(ctx, `UPDATE enrollment_keys SET used_at = ?, used_by_box = ?
-		WHERE secret_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
-		ts(at), boxID, secretHash, ts(at))
+// EnrollBox uses the key with the given secret hash for the box b and creates
+// that box, in one step: a crash between the two must not leave a spent key
+// without a box. pub is the hash of the public key the box enrolled with; the
+// key keeps it, so that the same box can be answered again (UsedEnrollmentKey).
+// It fails with ErrKeyInvalid unless the key exists, is unused, unexpired and
+// unrevoked — and then nothing is created.
+func (s *Store) EnrollBox(ctx context.Context, secretHash, pub string, b Box, at time.Time) (EnrollmentKey, error) {
+	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
-		return EnrollmentKey{}, wrap("use enrollment key", err)
+		return EnrollmentKey{}, wrap("enroll box", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx, `UPDATE enrollment_keys SET used_at = ?, used_by_box = ?, used_by_pub = ?
+		WHERE secret_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?`,
+		ts(at), b.ID, pub, secretHash, ts(at))
+	if err != nil {
+		return EnrollmentKey{}, wrap("enroll box", err)
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
 		return EnrollmentKey{}, ErrKeyInvalid
 	}
-	k, err := scanKey(s.main.QueryRowContext(ctx, `SELECT `+keyCols+` FROM enrollment_keys WHERE secret_hash = ?`, secretHash))
-	return k, wrap("use enrollment key", err)
+	if err := createBox(ctx, tx, b); err != nil {
+		return EnrollmentKey{}, err
+	}
+	k, err := scanKey(tx.QueryRowContext(ctx, `SELECT `+keyCols+` FROM enrollment_keys WHERE secret_hash = ?`, secretHash))
+	if err != nil {
+		return EnrollmentKey{}, wrap("enroll box", err)
+	}
+	return k, wrap("enroll box", tx.Commit())
 }
 
-// RevokeEnrollmentKey makes an unused key unusable.
+// UsedEnrollmentKey returns the key with the given secret hash if it was used
+// for a box that enrolled with the public key pub, and was not revoked since.
+// Everything else is ErrKeyInvalid: no such key, not used, used by another key
+// pair.
+func (s *Store) UsedEnrollmentKey(ctx context.Context, secretHash, pub string) (EnrollmentKey, error) {
+	if pub == "" {
+		return EnrollmentKey{}, ErrKeyInvalid
+	}
+	k, err := scanKey(s.main.QueryRowContext(ctx, `SELECT `+keyCols+` FROM enrollment_keys
+		WHERE secret_hash = ? AND used_by_pub = ? AND used_at IS NOT NULL AND revoked_at IS NULL`, secretHash, pub))
+	if errors.Is(err, sql.ErrNoRows) {
+		return EnrollmentKey{}, ErrKeyInvalid
+	}
+	return k, wrap("used enrollment key", err)
+}
+
+// RevokeEnrollmentKey makes a key unusable. The console offers it for keys
+// nobody used; a used key that is revoked all the same is shut for the box that
+// might still ask again (UsedEnrollmentKey), like a revoked or deleted box.
 func (s *Store) RevokeEnrollmentKey(ctx context.Context, keyID string, at time.Time) error {
 	return s.exec1(ctx, "revoke enrollment key", `UPDATE enrollment_keys SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`, ts(at), keyID)
 }

@@ -42,7 +42,9 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   die Status-API am Overlay und am eigenen Netz (ADR-0022), dort melden auch Quellen
   (ADR-0023). Kein gemeinsamer Handler, keine Umleitung.
 - Mandant wird aus dem Client-Zertifikat abgeleitet, nie aus dem Payload.
-  Enrollment-Keys einmalig; Zuordnung nur serverseitig — in der Konsole oder über
+  Enrollment-Keys einmalig: ein Key, eine Box, ein Schlüsselpaar — dieselbe Box darf
+  eine verlorene Antwort noch einmal holen, bis sie sich gemeldet hat (ADR-0010,
+  Nachtrag 11.11.2026). Zuordnung nur serverseitig — in der Konsole oder über
   die Einrichtungs-Werkzeuge des MCP-Servers (ADR-0024: Kunde, Standort, Key mit
   vollständigem Befehl, LAN, Kunden-VPN, Überwachung, Scan mit Einwilligung), die
   dasselbe tun wie die Konsole, unter dem Actor der Sitzung. Nie von der Box aus.
