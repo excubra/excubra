@@ -19,6 +19,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +100,11 @@ func seedPreview(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
+	// The hypervisor of this site is read through its API (ADR-0027). The facts are
+	// the file the reader and the rules share, moved to today, and two of its
+	// guests carry the addresses of devices the box has seen.
+	seedProxmox(t, f, box, "02:00:00:de:1e:2f", map[string]string{"bc:24:11:00:00:10": "02:00:00:61:d0:70", "bc:24:11:00:00:12": "02:00:00:cd:b7:34"}, now)
+
 	// A customer whose LAN was numbered with public addresses (ADR-0024 §4): the
 	// box says which network it sits in, and the remote-access card asks for the
 	// declaration before it can be switched on.
@@ -147,4 +155,47 @@ func seedPreview(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// seedProxmox hangs a Proxmox connector on the device with the given MAC and
+// reports fixtures/connectors/proxmox.json for it: every time in the file is
+// moved by as much as the file is old, so "last night" stays last night.
+func seedProxmox(t *testing.T, f *fixture, box store.Box, mac string, guestMACs map[string]string, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "connectors", "proxmox.json"))
+	must(t, err)
+	var doc struct {
+		CollectedAt time.Time          `json:"collected_at"`
+		Facts       json.RawMessage    `json:"facts"`
+		Metrics     map[string]float64 `json:"metrics"`
+	}
+	must(t, json.Unmarshal(raw, &doc))
+	shift := now.Sub(doc.CollectedAt)
+	facts := regexp.MustCompile(`"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"`).ReplaceAllStringFunc(string(doc.Facts), func(m string) string {
+		at, err := time.Parse(time.RFC3339, strings.Trim(m, `"`))
+		if err != nil {
+			return m
+		}
+		return `"` + at.Add(shift).UTC().Format(time.RFC3339) + `"`
+	})
+	for from, to := range guestMACs {
+		facts = strings.ReplaceAll(facts, from, to)
+	}
+	devs, err := f.st.Devices(ctx, "ten_muster", box.SiteID, time.Time{})
+	must(t, err)
+	for _, d := range devs {
+		if d.MAC != mac {
+			continue
+		}
+		con := store.Connector{ID: "con_pve7m2q9x4kd", TenantID: d.TenantID, SiteID: d.SiteID, BoxID: box.ID, DeviceID: d.ID, Kind: wire.ConnectorProxmox, URL: "https://192.168.20.25:8006",
+			Sealed: strings.Repeat("A", 120), SealedBy: "console:jeremia", SealedAt: now.Add(-time.Hour), IntervalS: 300, CreatedAt: now.Add(-time.Hour)}
+		must(t, f.st.CreateConnector(ctx, con))
+		_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25100},
+			Box:        wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000},
+			Connectors: []wire.ConnectorReport{{ID: con.ID, DeviceID: d.ID, Kind: wire.ConnectorProxmox, OK: true, CollectedAt: now.Add(-25 * time.Second), Facts: json.RawMessage(facts), Metrics: doc.Metrics, TLSFingerprint: strings.Repeat("c4b2", 16)}}})
+		must(t, err)
+		return
+	}
+	t.Fatalf("no device with %s to hang the connector on", mac)
 }

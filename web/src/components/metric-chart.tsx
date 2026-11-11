@@ -14,10 +14,22 @@ const LABEL: Record<string, string> = {
 }
 const PREFERRED = ["cpu_pct", "mem_pct", "sessions", "ipsec_up", "users"]
 
+// Numbers that come once per part of a device — a node's load, a storage's
+// fill (Proxmox, ADR-0027) — carry the part's name after a dot.
+const PART: Record<string, string> = { node_cpu_pct: "CPU %", node_mem_pct: "RAM %", storage_pct: "Speicher %" }
+const FIXED: Record<string, string> = { ...LABEL, storage_max_pct: "Vollster Speicher %", guests_running: "Laufende Gäste", nodes_online: "Knoten online" }
+
+function labelOf(key: string): string | undefined {
+  if (FIXED[key]) return FIXED[key]
+  const dot = key.indexOf(".")
+  if (dot > 0 && PART[key.slice(0, dot)]) return `${PART[key.slice(0, dot)]} · ${key.slice(dot + 1)}`
+  return undefined
+}
+
 // One number of a connector over time. The box samples every few minutes; the
 // server keeps the samples per day, the chart asks for 24 hours or 7 days.
 export function MetricChart({ connectorId, metrics }: { connectorId: string; metrics: Record<string, number> }) {
-  const keys = Object.keys(metrics).filter((k) => LABEL[k]).sort((a, b) => (PREFERRED.indexOf(a) + 100) % 100 - (PREFERRED.indexOf(b) + 100) % 100 || a.localeCompare(b))
+  const keys = Object.keys(metrics).filter((k) => labelOf(k)).sort((a, b) => (PREFERRED.indexOf(a) + 100) % 100 - (PREFERRED.indexOf(b) + 100) % 100 || a.localeCompare(b))
   const [key, setKey] = useState(keys[0] ?? "")
   const [range, setRange] = useState("24h")
   const q = useQuery({
@@ -28,11 +40,11 @@ export function MetricChart({ connectorId, metrics }: { connectorId: string; met
   })
   if (keys.length === 0) return null
   const data = (q.data?.points ?? []).map((p) => ({ t: p.at, v: p.value }))
-  const config = { v: { label: LABEL[key] ?? key, color: "var(--chart-1)" } } satisfies ChartConfig
+  const config = { v: { label: labelOf(key) ?? key, color: "var(--chart-1)" } } satisfies ChartConfig
   return (
     <div className="rounded-md border">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Select value={key} onValueChange={setKey}><SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger><SelectContent>{keys.map((k) => <SelectItem key={k} value={k}>{LABEL[k]}</SelectItem>)}</SelectContent></Select>
+        <Select value={key} onValueChange={setKey}><SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger><SelectContent>{keys.map((k) => <SelectItem key={k} value={k}>{labelOf(k)}</SelectItem>)}</SelectContent></Select>
         <span className="text-xs text-muted-foreground">{data.length ? `${data.length} Messungen` : q.isLoading ? "lädt …" : "noch keine Messungen im Zeitraum"}</span>
         <ToggleGroup type="single" value={range} onValueChange={(v) => v && setRange(v)} variant="outline" size="sm" className="ml-auto">
           <ToggleGroupItem value="24h">24 h</ToggleGroupItem>
@@ -45,7 +57,7 @@ export function MetricChart({ connectorId, metrics }: { connectorId: string; met
             <LineChart data={data} margin={{ left: 0, right: 12, top: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="t" tickLine={false} axisLine={false} minTickGap={48} tickFormatter={(v) => (range === "7d" ? fmtShort(String(v)) : fmtTime(String(v)))} />
-              <YAxis width={44} tickLine={false} axisLine={false} domain={key.endsWith("_pct") ? [0, 100] : ["auto", "auto"]} />
+              <YAxis width={44} tickLine={false} axisLine={false} domain={/_pct(\.|$)/.test(key) ? [0, 100] : ["auto", "auto"]} />
               <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="line" labelFormatter={(v) => fmtShort(String(v))} />} />
               <Line type="monotone" dataKey="v" stroke="var(--color-v)" strokeWidth={2} dot={false} isAnimationActive={false} />
             </LineChart>

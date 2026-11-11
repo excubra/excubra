@@ -105,6 +105,8 @@ export default function DevicePage() {
             <CardContent className="flex flex-col gap-3">
               <Row k="Name">{dev.Name}{dev.Hostname && dev.Hostname !== dev.Name ? <span className="text-muted-foreground"> · meldet sich als {dev.Hostname}</span> : ""}</Row>
               <Row k="Art">{dev.KindLabel}</Row>
+              {dev.GuestRef?.startsWith("node/") && <Row k="Proxmox-Knoten">{dev.GuestName}<span className="text-muted-foreground"> · über diesen Knoten liest die Box den Hypervisor</span></Row>}
+              {dev.GuestRef && !dev.GuestRef.startsWith("node/") && <Row k="Gast auf">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · heißt dort {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Row>}
               <Row k="IPv4" mono>{dev.IP || "–"}</Row>
               <Row k="MAC" mono>{dev.MAC || "–"}</Row>
               <Row k="Hersteller">{dev.Vendor || "unbekannt (keine OUI-Zuordnung)"}</Row>
@@ -171,4 +173,12 @@ export default function DevicePage() {
       <span className="hidden" onClick={() => navigate("/")} />
     </>
   )
+}
+
+
+// guestOf reads "qemu/100@pve1" as a person says it: VM 100 on pve1.
+function guestOf(ref: string): string {
+  const m = /^(qemu|lxc)\/(\d+)@(.*)$/.exec(ref)
+  if (!m) return ref
+  return `${m[1] === "lxc" ? "Container" : "VM"} ${m[2]}${m[3] ? ` auf ${m[3]}` : ""}`
 }

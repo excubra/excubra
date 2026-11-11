@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
 import { SealFingerprint } from "@/components/seal-fingerprint"
 import { MetricChart } from "@/components/metric-chart"
+import { ProxmoxFacts } from "@/components/proxmox-facts"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
 import { sealFor } from "@/lib/seal"
 import { fmtDateTime } from "@/lib/format"
@@ -64,6 +65,7 @@ const METRIC_LABEL: Record<string, (v: number) => string> = {
   cpu_pct: (v) => `CPU ${v} %`, mem_pct: (v) => `RAM ${v} %`, disk_pct: (v) => `Platte ${v} %`, sessions: (v) => `${v} Sessions`,
   interfaces_up: (v) => `${v} Interfaces up`, interfaces_down: (v) => `${v} down`, ipsec_up: (v) => `${v} Tunnel up`, ipsec_down: (v) => `${v} Tunnel down`,
   ha_peers: (v) => `${v} HA-Partner`, licenses_expired: (v) => `${v} Lizenzen abgelaufen`, users: (v) => `${v} Benutzer`, phonenumbers: (v) => `${v} Rufnummern`,
+  storage_max_pct: (v) => `vollster Speicher ${v} %`,
 }
 
 function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: ConnectorView; d: DeviceConnectors; deviceId: string; pending: boolean; onAct: (path: string, form?: Record<string, string>) => void; onDone: () => void }) {
@@ -92,7 +94,7 @@ function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: Connecto
         {c.class === "failed" && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"><span className="font-medium text-destructive">Lesung fehlgeschlagen:</span> {c.lastError}</div>}
         {metrics.length > 0 && <div className="flex flex-wrap gap-2">{metrics.map(([k, v]) => <Badge key={k} variant="secondary" className="font-mono text-xs">{METRIC_LABEL[k](v)}</Badge>)}</div>}
         {metrics.length > 0 && <MetricChart connectorId={c.id} metrics={c.metrics} />}
-        <FactsView facts={c.facts} />
+        {c.kind === "proxmox" ? <ProxmoxFacts facts={c.facts} /> : <FactsView facts={c.facts} />}
       </CardContent>
     </Card>
   )
@@ -215,7 +217,8 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
       setBusy(false)
     }
   }
-  const fieldLabel: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", admin_user: "Administrator", admin_password: "Administrator-Passwort" }
+  const fieldLabel: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", admin_user: "Administrator", admin_password: "Administrator-Passwort", token_id: "Token-ID (benutzer@realm!name)", secret: "Geheimnis des Tokens" }
+  const urlHint: Record<string, string> = { starface: "https://starface.kunde.local", proxmox: "https://192.168.1.10:8006" }
   return (
     <>
       <Button size="sm" variant={existing ? "outline" : "default"} onClick={() => setOpen(true)} disabled={!canSeal} title={canSeal ? "" : "Die Box hat noch keinen Siegelschlüssel gemeldet"}>{existing ? <><RefreshCw />Zugangsdaten erneuern</> : <><Plug />Verbinden</>}</Button>
@@ -237,9 +240,9 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
                 {activeMode && <span className="text-xs text-muted-foreground">{activeMode.hint}</span>}
               </div>
             )}
-            <div className="grid gap-2"><Label>Adresse der API</Label><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={kind === "starface" ? "https://starface.kunde.local" : "https://192.168.1.1"} className="font-mono" /><span className="text-xs text-muted-foreground">Nur Schema und Host, wie die Box das Gerät im LAN erreicht.</span></div>
+            <div className="grid gap-2"><Label>Adresse der API</Label><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={urlHint[kind] ?? "https://192.168.1.1"} className="font-mono" /><span className="text-xs text-muted-foreground">Nur Schema und Host, wie die Box das Gerät im LAN erreicht.</span></div>
             {credFields.map((f) => (
-              <div key={f} className="grid gap-2"><Label>{fieldLabel[f] ?? f}{existing ? " (leer lassen = unverändert)" : ""}</Label><Input type={f === "token" || f.endsWith("password") ? "password" : "text"} autoComplete="off" value={fields[f] ?? ""} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
+              <div key={f} className="grid gap-2"><Label>{fieldLabel[f] ?? f}{existing ? " (leer lassen = unverändert)" : ""}</Label><Input type={f === "token" || f === "secret" || f.endsWith("password") ? "password" : "text"} autoComplete="off" value={fields[f] ?? ""} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
             ))}
             {kind === "starface" && !existing && <p className="text-xs text-muted-foreground">STARFACE: ein Benutzer mit Administratorrecht; ab Version 10 wird OAuth 2.0 (rest-client-headless) benutzt, davor die klassische Anmeldung.</p>}
             <div className="grid gap-4 @md/main:grid-cols-2">

@@ -130,6 +130,8 @@ export interface DeviceCard {
   Ways?: WayIn[] | null
   /** The last day of pings; absent when the device is not monitored. */
   Ping?: Ping | null
+  /** A guest of a hypervisor read through a connector (ADR-0027): its name there, where it runs ("qemu/100@pve1"), and the device the connector hangs on. */
+  GuestName?: string; GuestRef?: string; GuestConnector?: string; GuestHost?: string; GuestHostName?: string
 }
 /** One protocol the operator's own client can open. */
 export interface WayIn { kind: string; port: number; note: string }
