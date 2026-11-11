@@ -490,10 +490,11 @@ type ConnectorConfig struct {
 const (
 	ConnectorFortiGate = "fortigate"
 	ConnectorStarface  = "starface"
+	ConnectorProxmox   = "proxmox" // Proxmox VE, one connector per cluster (ADR-0027)
 )
 
 // ConnectorKinds lists the kinds in display order.
-var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface}
+var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface, ConnectorProxmox}
 
 // ValidConnectorKind reports whether k is one of the closed list.
 func ValidConnectorKind(k string) bool {

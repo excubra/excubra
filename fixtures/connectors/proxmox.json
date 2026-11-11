@@ -1,0 +1,248 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "backup": {
+      "jobs": [
+        {
+          "id": "backup-a1b2c3d4-0001",
+          "enabled": true,
+          "schedule": "01:00",
+          "storage": "pbs",
+          "guests": 3
+        },
+        {
+          "id": "backup-a1b2c3d4-0002",
+          "enabled": false,
+          "schedule": "sat 03:00",
+          "storage": "pbs",
+          "all": true
+        }
+      ],
+      "jobs_known": true,
+      "jobs_total": 2,
+      "jobs_enabled": 1,
+      "coverage": "known",
+      "uncovered": 2,
+      "runs": "known",
+      "runs_seen": 3,
+      "runs_read": 3,
+      "partial": false,
+      "history_days": 12,
+      "last_run": "2026-11-11T01:00:00Z",
+      "last_run_ok": false
+    },
+    "cluster": {
+      "name": "werk",
+      "nodes": 3,
+      "quorate": true
+    },
+    "disks": [
+      {
+        "node": "pve1",
+        "dev": "/dev/nvme0n1",
+        "model": "Example NVMe 1TB",
+        "type": "nvme",
+        "health": "PASSED",
+        "wear_pct": 3,
+        "size_gb": 1000
+      },
+      {
+        "node": "pve1",
+        "dev": "/dev/sda",
+        "model": "Example HDD 4TB",
+        "type": "hdd",
+        "health": "FAILED",
+        "size_gb": 4000
+      },
+      {
+        "node": "pve2",
+        "dev": "/dev/sda",
+        "model": "Example SSD 480GB",
+        "type": "ssd",
+        "health": "PASSED",
+        "wear_pct": 92,
+        "size_gb": 480
+      }
+    ],
+    "disks_total": 3,
+    "guests": [
+      {
+        "id": 100,
+        "name": "dc01",
+        "kind": "qemu",
+        "node": "pve1",
+        "status": "running",
+        "onboot": true,
+        "os": "win11",
+        "mac": [
+          "bc:24:11:00:00:10"
+        ],
+        "covered": true,
+        "backup_ok": "2026-11-11T01:00:00Z"
+      },
+      {
+        "id": 101,
+        "name": "fs01",
+        "kind": "qemu",
+        "node": "pve1",
+        "status": "running",
+        "onboot": true,
+        "os": "l26",
+        "mac": [
+          "bc:24:11:00:00:11",
+          "bc:24:11:00:00:1a"
+        ],
+        "covered": true,
+        "backup_ok": "2026-11-10T01:00:00Z",
+        "backup_failed": "2026-11-11T01:00:00Z",
+        "backup_error": "command 'qmp backup' failed: got timeout"
+      },
+      {
+        "id": 102,
+        "name": "app01",
+        "kind": "lxc",
+        "node": "pve2",
+        "status": "running",
+        "onboot": true,
+        "os": "debian",
+        "mac": [
+          "bc:24:11:00:00:12"
+        ],
+        "covered": false
+      },
+      {
+        "id": 103,
+        "name": "alt-test",
+        "kind": "lxc",
+        "node": "pve2",
+        "status": "stopped",
+        "os": "alpine",
+        "mac": [
+          "bc:24:11:00:00:13"
+        ],
+        "covered": false
+      },
+      {
+        "id": 104,
+        "name": "erp",
+        "kind": "qemu",
+        "node": "pve2",
+        "status": "running",
+        "onboot": true,
+        "os": "w2k22",
+        "mac": [
+          "bc:24:11:00:00:14"
+        ],
+        "covered": true,
+        "backup_ok": "2026-11-02T09:00:00Z"
+      }
+    ],
+    "guests_total": 5,
+    "node": "pve1",
+    "nodes": [
+      {
+        "name": "pve1",
+        "online": true,
+        "cpus": 8,
+        "mem_gb": 64
+      },
+      {
+        "name": "pve2",
+        "online": true,
+        "cpus": 8,
+        "mem_gb": 64
+      },
+      {
+        "name": "pve3",
+        "online": false,
+        "cpus": 8,
+        "mem_gb": 64
+      }
+    ],
+    "nodes_total": 3,
+    "problems": [
+      "updates on pve1: not permitted",
+      "updates on pve2: not permitted"
+    ],
+    "release": "9.2",
+    "slow_at": "2026-11-11T09:00:00Z",
+    "storages": [
+      {
+        "name": "pbs",
+        "type": "pbs",
+        "shared": true,
+        "active": true,
+        "used_pct": 91,
+        "size_gb": 1000,
+        "backup": true
+      },
+      {
+        "name": "local",
+        "node": "pve2",
+        "type": "dir",
+        "shared": false,
+        "active": true,
+        "used_pct": 55,
+        "size_gb": 62,
+        "backup": false
+      },
+      {
+        "name": "local",
+        "node": "pve1",
+        "type": "dir",
+        "shared": false,
+        "active": true,
+        "used_pct": 40,
+        "size_gb": 62,
+        "backup": true
+      },
+      {
+        "name": "nfs-iso",
+        "type": "nfs",
+        "shared": true,
+        "active": false,
+        "backup": false
+      }
+    ],
+    "storages_total": 4,
+    "templates": 1,
+    "tfa": {
+      "known": true,
+      "admins": 2,
+      "without": [
+        "root@pam"
+      ]
+    },
+    "version": "9.2.26",
+    "zfs": [
+      {
+        "node": "pve1",
+        "pool": "rpool",
+        "health": "ONLINE",
+        "used_pct": 41
+      },
+      {
+        "node": "pve2",
+        "pool": "tank",
+        "health": "DEGRADED",
+        "used_pct": 75
+      }
+    ]
+  },
+  "metrics": {
+    "cpu_pct": 50,
+    "guests": 5,
+    "guests_running": 4,
+    "mem_pct": 50,
+    "node_cpu_pct.pve1": 25,
+    "node_cpu_pct.pve2": 75,
+    "node_mem_pct.pve1": 25,
+    "node_mem_pct.pve2": 75,
+    "nodes": 3,
+    "nodes_online": 2,
+    "storage_max_pct": 91,
+    "storage_pct.local@pve1": 40.3,
+    "storage_pct.local@pve2": 54.8,
+    "storage_pct.pbs": 91
+  }
+}
