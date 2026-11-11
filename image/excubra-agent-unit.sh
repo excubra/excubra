@@ -29,8 +29,33 @@ new="$(printf '[Service]\nCapabilityBoundingSet=%s\nAmbientCapabilities=%s\n' "$
 if [ -f "$DROP" ] && [ "$(cat "$DROP")" = "$new" ]; then
   exit 0
 fi
+# holds: the running agent already has every capability it asks for. The unit
+# of the package grants them from the start, so on a new box the request only
+# confirms what is there — and a restart for nothing lands in the agent's first
+# seconds, which are its enrollment (11.11.2026: restarted 120 ms after its
+# start, three milliseconds after the server had used the key up).
+holds() {
+  pid="$(systemctl show excubra-agent -p MainPID --value 2>/dev/null || true)"
+  [ -n "$pid" ] && [ "$pid" != 0 ] && [ -r "/proc/$pid/status" ] || return 1
+  eff="$(sed -n 's/^CapEff:[[:space:]]*//p' "/proc/$pid/status" 2>/dev/null || true)"
+  case "$eff" in ''|*[!0-9a-fA-F]*) return 1 ;; esac
+  for c in $caps; do
+    case "$c" in
+      CAP_NET_BIND_SERVICE) bit=10 ;;
+      CAP_NET_RAW) bit=13 ;;
+      *) return 1 ;;
+    esac
+    [ $(( (0x$eff >> bit) & 1 )) -eq 1 ] || return 1
+  done
+}
+
 mkdir -p "$DROP_DIR"
 printf '%s\n' "$new" > "$DROP"
-echo "excubra-agent-unit: agent may use $caps; restarting the agent"
 systemctl daemon-reload
-systemctl restart excubra-agent
+if holds; then
+  echo "excubra-agent-unit: the agent holds $caps already; written down, nothing to restart"
+  exit 0
+fi
+echo "excubra-agent-unit: agent may use $caps; restarting the agent"
+# try-restart: an agent that is not running takes the drop-in when it starts
+systemctl try-restart excubra-agent

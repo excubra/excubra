@@ -175,3 +175,21 @@ Updates page. It applies to exactly one check, never becomes a mode, and is
 written to the audit log with the boxes it stepped past. It is safe to have
 precisely because of rule 1: those boxes still reach `/v1/update` and
 `/v1/renew` and can catch up on their own.
+
+## Amendment 2026-11-11: a request that changes nothing restarts nothing
+
+The helper of 12.09. restarted the agent whenever it wrote the drop-in. On a
+new box it always writes it: the agent's first start asks for the capabilities
+of its release, and no drop-in exists yet — although the unit of the same
+package grants exactly those capabilities already. So every new agent was
+restarted about a tenth of a second after its first start, and those are the
+moments of its enrollment: the server had used the key up, the agent was
+stopped before the answer was stored, the key was spent and the box had no
+identity (box test, 11.11.2026; ADR-0010, amendment of the same day, mends
+what is left of that).
+
+The helper now writes the drop-in, reloads systemd, and restarts the agent only
+when the running process lacks a capability it asked for (`CapEff` of the
+unit's main process). An agent that is not running is not started by it
+(`try-restart`): it takes the drop-in when it starts. The box test checks that
+a new agent is started exactly once (`T1`).

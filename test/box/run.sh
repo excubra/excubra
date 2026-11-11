@@ -120,6 +120,12 @@ if wanted T1; then
     elif [ "$(docker exec ex0box-T1 grep -c . /root/.ssh/authorized_keys)" != 1 ]; then fail T1 "authorized_keys"
     elif ! docker exec ex0box-T1 sh -c 'ssh-keyscan -T 3 127.0.0.1 2>/dev/null | grep -q ssh-'; then fail T1 "sshd does not answer"
     elif docker exec ex0box-T1 test -e /var/lib/excubra-agent/enroll; then fail T1 "the key file was not consumed"
+    # The agent's first seconds are its enrollment. Its request for the
+    # capabilities the unit already grants is written down and restarts nothing
+    # (11.11.2026: restarted 120 ms after its start, the key was spent and the
+    # box had no identity).
+    elif ! docker exec ex0box-T1 test -s /etc/systemd/system/excubra-agent.service.d/50-agent-request.conf; then fail T1 "the agent's request for its capabilities was not written down"
+    elif [ "$(docker exec ex0box-T1 sh -c 'journalctl -u excubra-agent --no-pager -o cat | grep -c "excubra agent starting"')" != 1 ]; then fail T1 "the agent was started $(docker exec ex0box-T1 sh -c 'journalctl -u excubra-agent --no-pager -o cat | grep -c "excubra agent starting"') times: a restart in its first seconds lands in its enrollment"
     else
       # the server's side of the same story, the way a session asks for it: the
       # box is there and has said which network it sits in
