@@ -201,6 +201,14 @@ whoever administers it, and a task log quotes it.
   `fixtures/connectors/proxmox.json`: the reader's test writes it (`make
   fixtures`), the rules and the console are tested against it. A field that
   changes on one side fails the other side's test.
+- **Not yet run with an auditor's token.** The shapes of the answers were read
+  from a 9.2 as root. What the role PVEAuditor may read — the users, ACLs and
+  second factors, the backup jobs and their coverage, the logs of other
+  users' tasks — and that `apt/update` is refused to it, is taken from
+  Proxmox's own description of its API. Where that turns out wrong, the
+  design holds: the part is named under "problems" and its rules stay quiet.
+  To be confirmed on a Proxmox of our own before the first customer's is
+  connected, together with how long `disks/list` takes on real disks.
 - Not read in this first version: the subscription, the datacenter firewall,
   replication, HA state, Ceph. Each is a GET an auditor may send; each needs a
   rule worth having before it is asked.
