@@ -6,10 +6,10 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 )
@@ -243,22 +243,10 @@ func sourceEntry(deviceID, source string, ev SourceEvent, now time.Time) (store.
 	}
 	return store.LogEntry{
 		DeviceID: deviceID, EventID: ev.EventID, OccurredAt: at.UTC(), ReceivedAt: now.UTC(), Source: source,
-		Kind: ev.Kind, Actor: clip(ev.Actor, 200), IP: clip(ev.IP, 64), Target: clip(ev.Target, 200), Summary: clip(ev.Summary, 500),
+		Kind: observed.Text(ev.Kind, 64), Actor: observed.Text(ev.Actor, 200), IP: observed.Text(ev.IP, 64), Target: observed.Text(ev.Target, 200), Summary: observed.Text(ev.Summary, 500),
 	}, true
 }
 
 func appEvent(le store.LogEntry) rules.AppEvent {
 	return rules.AppEvent{Kind: le.Kind, Actor: le.Actor, IP: le.IP, Target: le.Target, Summary: le.Summary, At: le.OccurredAt}
-}
-
-// clip keeps a string to n bytes without cutting a character in half.
-func clip(s string, n int) string {
-	s = strings.TrimSpace(s)
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

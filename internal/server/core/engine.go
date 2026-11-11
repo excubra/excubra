@@ -436,6 +436,7 @@ func (e *Engine) MaintenanceFor(targetID string) []state.Maintenance {
 
 // Heartbeat processes one heartbeat of a known, unrevoked box.
 func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat) (wire.HeartbeatResponse, error) {
+	CleanHeartbeat(&hb) // before the lock: what a box sent is bounded and plain from here on (ADR-0025)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.Now()

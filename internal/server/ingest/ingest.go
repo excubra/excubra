@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/store"
@@ -186,7 +187,8 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, wire.ErrInternal, "enrollment failed")
 		return
 	}
-	b := store.Box{ID: boxID, HWID: prefix(req.HWID, 64), AgentVersion: req.AgentVersion, OS: prefix(req.OS, 16), Arch: prefix(req.Arch, 16),
+	// what the box says about itself is text from outside like any other (ADR-0025 §1)
+	b := store.Box{ID: boxID, HWID: observed.Text(req.HWID, 64), AgentVersion: observed.Text(req.AgentVersion, observed.MaxVersion), OS: observed.Text(req.OS, 16), Arch: observed.Text(req.Arch, 16),
 		CertSerial: cert.SerialNumber.Text(16), CertNotAfter: cert.NotAfter, EnrolledAt: now}
 	if err := s.Store.CreateBox(r.Context(), b); err != nil {
 		s.Log.Error("enroll: creating box", "err", err)

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -190,7 +191,48 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 			pk.Connectors = append(pk.Connectors, pc)
 		}
 	}
+	plain(&pk)
 	return pk, devices
+}
+
+// plain makes every text of the packet that somebody outside wrote one bounded
+// line without anything invisible (ADR-0025 §1). The server cleans what a box
+// reports when it arrives; this is for what was stored before that, for what a
+// connector read from a device, and for the certainty that nothing reaches a
+// model unseen.
+func plain(pk *Packet) {
+	pk.Tenant, pk.Site = observed.Text(pk.Tenant, 120), observed.Text(pk.Site, 120)
+	if b := pk.Box; b != nil {
+		b.Name, b.Version = observed.Text(b.Name, 80), observed.Text(b.Version, observed.MaxVersion)
+		b.Netbird, b.Operator, b.LAN = observed.Text(b.Netbird, 40), observed.Text(b.Operator, 40), observed.Text(b.LAN, observed.MaxLine)
+	}
+	pk.RemoteAccess = observed.Text(pk.RemoteAccess, 80)
+	device := func(d *PDevice) {
+		d.Name, d.Hostname = observed.Text(d.Name, observed.MaxName), observed.Text(d.Hostname, observed.MaxName)
+		d.IP, d.MAC, d.Vendor = observed.Text(d.IP, 45), observed.Text(d.MAC, 40), observed.Text(d.Vendor, observed.MaxVendor)
+		for i := range d.Services {
+			sv := &d.Services[i]
+			sv.Name, sv.Product, sv.Version = observed.Text(sv.Name, 40), observed.Text(sv.Product, observed.MaxProduct), observed.Text(sv.Version, observed.MaxVersion)
+			sv.Title, sv.Banner, sv.TLS = observed.Text(sv.Title, observed.MaxLine), observed.Text(sv.Banner, observed.MaxLine), observed.Text(sv.TLS, observed.MaxLine)
+		}
+	}
+	for i := range pk.Devices {
+		device(&pk.Devices[i])
+	}
+	if pk.Outside != nil {
+		device(pk.Outside)
+	}
+	for i := range pk.Findings {
+		f := &pk.Findings[i]
+		f.Title, f.Detail = observed.Text(f.Title, observed.MaxLine), observed.Text(f.Detail, 1000)
+	}
+	for i := range pk.Connectors {
+		c := &pk.Connectors[i]
+		c.Kind, c.Error = observed.Text(c.Kind, 40), observed.Text(c.Error, observed.MaxLine)
+		if c.Facts != nil {
+			c.Facts, _ = observed.Value(c.Facts, observed.MaxDetail).(map[string]any)
+		}
+	}
 }
 
 var secretKey = regexp.MustCompile(`(?i)token|secret|password|passwd|api[_-]?key|private|credential`)
