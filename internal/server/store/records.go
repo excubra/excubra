@@ -111,6 +111,10 @@ type Box struct {
 	Canary []int
 	// DNS is the sensor's last report (ADR-0020), nil when it never sent one.
 	DNS *wire.DNSReport
+	// OverlayDomains are the domains whose NetBird stacks the box joins, as it
+	// reports them from its own record (ADR-0026); empty for an agent that does
+	// not keep one yet, or a box nobody has handed a stack to.
+	OverlayDomains []string
 	// LANIP is the box's own address in the LAN, as it reports it.
 	LANIP string
 	// Caps are the capabilities the agent process reported (ADR-0006).

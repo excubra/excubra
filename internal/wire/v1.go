@@ -72,6 +72,7 @@ type Heartbeat struct {
 	Box             BoxInfo           `json:"box"`
 	Netbird         NetbirdInfo       `json:"netbird"`
 	NetbirdOperator *NetbirdInfo      `json:"netbird_operator,omitempty"` // second client in the operator's own overlay, if the box has one
+	OverlayDomains  []string          `json:"overlay_domains,omitempty"`  // the domains whose NetBird stacks this box joins, and no other (ADR-0026)
 	ConfigVersion   string            `json:"config_version"`
 	ConfigErrors    []string          `json:"config_errors,omitempty"`
 	Notes           []string          `json:"notes,omitempty"` // what the agent wants an operator to see, e.g. a rollback
