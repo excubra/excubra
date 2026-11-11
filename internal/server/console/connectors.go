@@ -19,7 +19,7 @@ import (
 )
 
 // connectorLabels are the German names of the closed connector list.
-var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE"}
+var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE"}
 
 // ConnectorLabel names a kind for people.
 func ConnectorLabel(kind string) string {
@@ -105,6 +105,11 @@ var kindOptions = []kindOption{
 		{ID: "token", Label: "Vorhandener API-Token", Hint: "REST-API-Admin auf der FortiGate mit Leserechten, Trusted Host = Adresse der Box.", Fields: []string{"token"}},
 	}},
 	{Kind: wire.ConnectorStarface, Label: "STARFACE", Fields: []string{"user", "password"}},
+	// Proxmox VE: a token that can change nothing, and no administrator's login,
+	// not even once (ADR-0027 §2). One connector reads the whole cluster.
+	{Kind: wire.ConnectorProxmox, Label: "Proxmox VE", Fields: []string{"token_id", "secret"}, Modes: []kindMode{
+		{ID: "token", Label: "API-Token, das nur lesen darf (PVEAuditor)", Hint: "Auf einem Knoten als root: »pveum user add ex0@pve«, dann »pveum acl modify / --users ex0@pve --roles PVEAuditor«, dann »pveum user token add ex0@pve ex0 --privsep 0«. Der letzte Befehl zeigt das Geheimnis genau einmal. Die Rolle liest und kann nichts starten, ändern oder löschen. Ein Konnektor je Cluster genügt; als Adresse einen Knoten angeben (Port 8006).", Fields: []string{"token_id", "secret"}},
+	}},
 }
 
 func (s *Server) siteBox(ctx context.Context, siteID string) (*store.Box, error) {

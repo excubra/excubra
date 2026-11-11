@@ -560,14 +560,20 @@ func (s *Store) DeleteRemoteAccess(ctx context.Context, siteID string) error {
 
 // ---- devices ---------------------------------------------------------------------
 
-const deviceCols = `id, tenant_id, site_id, mac, ip, vendor, hostname, first_seen, last_seen, gone_at, ignored, external`
+// deviceInsertCols are the columns a new device is written with; what a
+// connector may note about it later (the guest columns, ADR-0027 §6) starts at
+// its default. deviceCols is what every read scans.
+const (
+	deviceInsertCols = `id, tenant_id, site_id, mac, ip, vendor, hostname, first_seen, last_seen, gone_at, ignored, external`
+	deviceCols       = deviceInsertCols + `, guest_connector, guest_ref, guest_name`
+)
 
 func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var first, last string
 	var gone sql.NullString
 	var ignored, external int
-	err := sc.Scan(&d.ID, &d.TenantID, &d.SiteID, &d.MAC, &d.IP, &d.Vendor, &d.Hostname, &first, &last, &gone, &ignored, &external)
+	err := sc.Scan(&d.ID, &d.TenantID, &d.SiteID, &d.MAC, &d.IP, &d.Vendor, &d.Hostname, &first, &last, &gone, &ignored, &external, &d.GuestConnector, &d.GuestRef, &d.GuestName)
 	d.FirstSeen, d.LastSeen, d.GoneAt, d.Ignored, d.External = parseTS(first), parseTS(last), parseTSP(gone), ignored != 0, external != 0
 	return d, err
 }
@@ -597,7 +603,7 @@ func (s *Store) UpsertSighting(ctx context.Context, tenantID, siteID string, sg 
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		d = Device{ID: id.New("dev"), TenantID: tenantID, SiteID: siteID, MAC: mac, IP: ip, Vendor: sg.Vendor, Hostname: sg.Hostname, FirstSeen: seenAt, LastSeen: seenAt}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO devices (`+deviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO devices (`+deviceInsertCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0)`,
 			d.ID, d.TenantID, d.SiteID, d.MAC, d.IP, d.Vendor, d.Hostname, ts(d.FirstSeen), ts(d.LastSeen)); err != nil {
 			return Device{}, false, false, wrap("sighting", err)
 		}
@@ -1636,7 +1642,53 @@ func (s *Store) SetConnectorDisabled(ctx context.Context, id string, disabled bo
 
 // DeleteConnector removes a connector; its samples in the day databases stay until pruned.
 func (s *Store) DeleteConnector(ctx context.Context, id string) error {
+	// what the connector said about devices goes with it (ADR-0027 §6)
+	if _, err := s.main.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '' WHERE guest_connector = ?`, id); err != nil {
+		return wrap("delete connector", err)
+	}
 	return s.exec1(ctx, "delete connector", `DELETE FROM connectors WHERE id = ?`, id)
+}
+
+// SetDeviceGuests records which devices of a site are guests of the hypervisor
+// behind a connector (ADR-0027 §6): guests maps a MAC address in lower case to
+// the guest that carries it. Devices that were this connector's guests and are
+// not any more lose the note. It changes devices the box has seen and creates
+// none — a guest nobody has seen on the network matches no row (E27). host,
+// when it has a name, is noted on the device the connector hangs on: the node
+// that answers. It reports how many devices carry a note afterwards.
+func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string, guests map[string]DeviceGuest, hostDeviceID string, host DeviceGuest) (int, error) {
+	tx, err := s.main.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, wrap("device guests", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '' WHERE guest_connector = ?`, connectorID); err != nil {
+		return 0, wrap("device guests", err)
+	}
+	n := 0
+	for mac, g := range guests {
+		if mac == "" {
+			continue
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE site_id = ? AND mac = ? AND external = 0`,
+			connectorID, g.Ref, g.Name, siteID, mac)
+		if err != nil {
+			return 0, wrap("device guests", err)
+		}
+		if c, _ := res.RowsAffected(); c > 0 {
+			n += int(c)
+		}
+	}
+	if hostDeviceID != "" && host.Name != "" {
+		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE id = ? AND site_id = ?`, connectorID, host.Ref, host.Name, hostDeviceID, siteID)
+		if err != nil {
+			return 0, wrap("device guests", err)
+		}
+		if c, _ := res.RowsAffected(); c > 0 {
+			n += int(c)
+		}
+	}
+	return n, wrap("device guests", tx.Commit())
 }
 
 // UpdateConnectorReading records what a box reported. Facts are kept when the report
@@ -2182,7 +2234,7 @@ func (s *Store) EnsureExternalDevice(ctx context.Context, tenantID, siteID, ip s
 	switch {
 	case errors.Is(err, ErrNotFound):
 		d = Device{ID: id.New("dev"), TenantID: tenantID, SiteID: siteID, IP: ip, Hostname: "", FirstSeen: now, LastSeen: now, External: true}
-		_, err := s.main.ExecContext(ctx, `INSERT INTO devices (`+deviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 1)`,
+		_, err := s.main.ExecContext(ctx, `INSERT INTO devices (`+deviceInsertCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 1)`,
 			d.ID, d.TenantID, d.SiteID, "", d.IP, "", "", ts(now), ts(now))
 		return d, wrap("external device", err)
 	case err != nil:

@@ -110,6 +110,7 @@ var products = map[string][]string{
 	"jetty":      {"a:eclipse:jetty"},
 	"fortios":    {"o:fortinet:fortios"},
 	"fortigate":  {"o:fortinet:fortios"},
+	"proxmox ve": {"a:proxmox:virtual_environment"},
 	"routeros":   {"o:mikrotik:routeros"}, //nolint:misspell // MikroTik's product name
 }
 

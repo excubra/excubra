@@ -627,3 +627,85 @@ func TestChannelAutoFollowsTheNewestRelease(t *testing.T) {
 		t.Fatalf("a pinned channel should stay pinned, got %q", v)
 	}
 }
+
+// A hypervisor's connector says which of the devices the box has seen are its
+// guests (ADR-0027 §6). The note lands on devices that exist, at the connector's
+// own site; it makes no device, moves with the next reading, and goes with the
+// connector.
+func TestDeviceGuests(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	must(t, s.CreateSite(ctx, Site{ID: "site_b", TenantID: "ten_a", Name: "Lager", CreatedAt: t0}))
+	seen := func(site, mac, ip string) Device {
+		t.Helper()
+		d, _, _, err := s.UpsertSighting(ctx, "ten_a", site, wire.Sighting{MAC: mac, IP: ip, LastSeen: t0}, t0)
+		must(t, err)
+		return d
+	}
+	pve := seen("site_a", "00:11:22:00:00:01", "10.0.0.11")
+	vm := seen("site_a", "bc:24:11:00:00:10", "10.0.0.20")
+	ct := seen("site_a", "bc:24:11:00:00:12", "10.0.0.22")
+	elsewhere := seen("site_b", "bc:24:11:00:00:10", "10.1.0.20") // the same address at another site is another machine
+	must(t, s.CreateConnector(ctx, Connector{ID: "con_pve", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_1", DeviceID: pve.ID, Kind: "proxmox", URL: "https://10.0.0.11:8006", Sealed: "x", SealedAt: t0, CreatedAt: t0}))
+	count := func() int {
+		t.Helper()
+		a, err := s.Devices(ctx, "ten_a", "", time.Time{})
+		must(t, err)
+		return len(a)
+	}
+	devices := count()
+
+	n, err := s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{
+		"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"},
+		"bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"},
+		"bc:24:11:00:00:99": {Ref: "qemu/199@pve1", Name: "nie-gesehen"}, // a guest the box has not seen
+		"":                  {Ref: "qemu/200@pve1", Name: "ohne-karte"},
+	}, "", DeviceGuest{})
+	must(t, err)
+	if n != 2 || count() != devices {
+		t.Fatalf("%d devices noted, %d devices in all (were %d): a guest nobody has seen must not become a device", n, count(), devices)
+	}
+	if d, _ := s.Device(ctx, vm.ID); d.GuestConnector != "con_pve" || d.GuestRef != "qemu/100@pve1" || d.GuestName != "dc01" {
+		t.Fatalf("the VM: %+v", d)
+	}
+	if d, _ := s.Device(ctx, elsewhere.ID); d.GuestName != "" {
+		t.Fatalf("a device at another site took the note: %+v", d)
+	}
+	if d, _ := s.Device(ctx, pve.ID); d.GuestName != "" {
+		t.Fatalf("the hypervisor is nobody's guest: %+v", d)
+	}
+	// the device the connector hangs on is the node that answers, and is called what the node is called
+	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, pve.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"})
+	must(t, err)
+	if d, _ := s.Device(ctx, pve.ID); n != 3 || d.GuestRef != "node/pve1" || d.GuestName != "pve1" {
+		t.Fatalf("the node: %d %+v", n, d)
+	}
+	if _, err := s.SetDeviceGuests(ctx, "con_pve", "site_a", nil, elsewhere.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"}); err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := s.Device(ctx, elsewhere.ID); d.GuestName != "" {
+		t.Fatalf("a device at another site was called the node: %+v", d)
+	}
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, "", DeviceGuest{})
+	must(t, err)
+	// a sighting does not wash the note off
+	if d := seen("site_a", "bc:24:11:00:00:10", "10.0.0.21"); d.GuestName != "dc01" || d.IP != "10.0.0.21" {
+		t.Fatalf("after the next sighting: %+v", d)
+	}
+
+	// the next reading: the container is gone, the VM was renamed
+	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu"}}, "", DeviceGuest{})
+	must(t, err)
+	if d, _ := s.Device(ctx, ct.ID); n != 1 || d.GuestConnector != "" || d.GuestName != "" || d.GuestRef != "" {
+		t.Fatalf("a guest that is gone keeps its note: %d %+v", n, d)
+	}
+	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01-neu" || d.GuestRef != "qemu/100@pve2" {
+		t.Fatalf("the renamed VM: %+v", d)
+	}
+
+	// the connector goes, and what it said goes with it
+	must(t, s.DeleteConnector(ctx, "con_pve"))
+	if d, _ := s.Device(ctx, vm.ID); d.GuestConnector != "" || d.GuestName != "" {
+		t.Fatalf("a note from a connector that is gone: %+v", d)
+	}
+}

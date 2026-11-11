@@ -67,6 +67,8 @@ func Evaluate(in Input) []Finding {
 	switch in.Kind {
 	case "fortigate":
 		out = append(out, fortigate(in)...)
+	case "proxmox":
+		out = append(out, proxmox(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {

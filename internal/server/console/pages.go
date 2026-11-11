@@ -167,12 +167,12 @@ func vendorShort(v string) string {
 }
 
 // deviceName is what a device is called before a person names it: what it announces,
-// else its maker, else its address.
+// else what its hypervisor calls it (ADR-0027 §6), else its maker, else its address.
 func deviceName(dev store.Device) string {
 	if dev.External {
 		return "Internet-Adresse " + dev.IP
 	}
-	return firstNonEmpty(cleanHostname(dev.Hostname), vendorShort(dev.Vendor), dev.IP, "nur IPv6")
+	return firstNonEmpty(cleanHostname(dev.Hostname), dev.GuestName, vendorShort(dev.Vendor), dev.IP, "nur IPv6")
 }
 
 // cleanHostname turns "MUSTER-RDS.local" into "MUSTER-RDS".
@@ -203,6 +203,10 @@ type deviceCard struct {
 	// The last day of pings, for the bar in the row and on the card. nil when the
 	// device is not monitored (see ping.go).
 	Ping *ping `json:"Ping,omitempty"`
+	// For a guest of a hypervisor that is read through a connector (ADR-0027 §6):
+	// the device the connector hangs on, and what that one is called.
+	GuestHost     string `json:"GuestHost,omitempty"`
+	GuestHostName string `json:"GuestHostName,omitempty"`
 }
 
 type kindCount struct {
@@ -356,8 +360,12 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		}
 	}
 	connByDevice := map[string][]store.Connector{}
+	connHost := map[string]string{} // connector → the device it hangs on
 	if conns, err := s.Store.Connectors(ctx, site.TenantID); err == nil {
 		for _, c := range conns {
+			if c.SiteID == site.ID {
+				connHost[c.ID] = c.DeviceID
+			}
 			if c.SiteID == site.ID && !c.Disabled {
 				connByDevice[c.DeviceID] = append(connByDevice[c.DeviceID], c)
 			}
@@ -371,9 +379,16 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 	}
 	pings := s.pingsForSite(ctx, site.TenantID, watched, now)
 
+	nameOf := map[string]string{}
+	for _, dev := range devices {
+		nameOf[dev.ID] = deviceName(dev)
+	}
 	counts := map[string]int{}
 	for _, dev := range devices {
 		c := deviceCard{Device: dev}
+		if host := connHost[dev.GuestConnector]; host != "" && host != dev.ID {
+			c.GuestHost, c.GuestHostName = host, nameOf[host]
+		}
 		c.Kind = classifyDevice(dev.Vendor, dev.Hostname, boxNames)
 		if dev.External {
 			c.Kind = "wan"
@@ -396,7 +411,7 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		if dev.IP != "" {
 			c.Ways = waysIn(svcByDevice[dev.ID], connByDevice[dev.ID], c.Kind)
 		}
-		c.Text = strings.ToLower(strings.Join([]string{c.Name, dev.Hostname, dev.IP, dev.MAC, dev.Vendor, c.KindLabel}, " "))
+		c.Text = strings.ToLower(strings.Join([]string{c.Name, dev.Hostname, dev.GuestName, dev.GuestRef, dev.IP, dev.MAC, dev.Vendor, c.KindLabel}, " "))
 		counts[c.Kind]++
 		d.Devices = append(d.Devices, c)
 	}

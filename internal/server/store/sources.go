@@ -74,7 +74,7 @@ func (s *Store) CreateSource(ctx context.Context, site Site, name, address, toke
 	if n > 0 {
 		return Source{}, ErrSourceExists
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (`+deviceCols+`) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, NULL, 0, 0)`,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO devices (`+deviceInsertCols+`) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, NULL, 0, 0)`,
 		d.ID, d.TenantID, d.SiteID, d.IP, d.Vendor, d.Hostname, ts(now), ts(now)); err != nil {
 		return Source{}, wrap("create source", err)
 	}

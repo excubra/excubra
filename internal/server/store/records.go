@@ -211,6 +211,19 @@ type Device struct {
 	GoneAt    *time.Time
 	Ignored   bool
 	External  bool // stands for the site's public address, not a device in the LAN
+	// A device that is a guest of a hypervisor read through a connector
+	// (ADR-0027 §6): which connector says so, where the guest runs, and the name
+	// its administrator gave it. Empty for every other device.
+	GuestConnector string
+	GuestRef       string // qemu/100@pve1
+	GuestName      string
+}
+
+// DeviceGuest is what a hypervisor's connector knows about a device: one of its
+// guests, or the node the connector itself talks to.
+type DeviceGuest struct {
+	Ref  string // kind/id@node for a guest (lxc/102@pve2), node/name for a node
+	Name string
 }
 
 // Box roles.

@@ -20,6 +20,7 @@ import (
 
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/rules"
@@ -902,6 +903,56 @@ func (e *Engine) absorbConnectors(ctx context.Context, box store.Box, reports []
 	}
 }
 
+// guestsOf reads the guests of a hypervisor out of its connector's facts, by
+// the addresses of their network cards. Where two guests carry the same address
+// — a clone that was never given its own — the one with the lower id keeps it,
+// so the answer does not change from reading to reading.
+func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
+	out := map[string]store.DeviceGuest{}
+	list, _ := facts["guests"].([]any)
+	type guest struct {
+		id   int
+		g    store.DeviceGuest
+		macs []string
+	}
+	var guests []guest
+	for _, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["id"].(float64)
+		kind, _ := m["kind"].(string)
+		node, _ := m["node"].(string)
+		name, _ := m["name"].(string)
+		if id <= 0 || (kind != "qemu" && kind != "lxc") {
+			continue
+		}
+		g := guest{id: int(id), g: store.DeviceGuest{Ref: fmt.Sprintf("%s/%d@%s", kind, int(id), observed.Label(node, observed.MaxLabel)), Name: observed.Label(name, observed.MaxLabel)}}
+		macs, _ := m["mac"].([]any)
+		for _, v := range macs {
+			if mac, _ := v.(string); len(mac) == 17 {
+				g.macs = append(g.macs, strings.ToLower(mac))
+			}
+		}
+		guests = append(guests, g)
+	}
+	sort.SliceStable(guests, func(i, j int) bool { return guests[i].id < guests[j].id })
+	for _, g := range guests {
+		for _, mac := range g.macs {
+			if _, taken := out[mac]; !taken {
+				out[mac] = g.g
+			}
+		}
+	}
+	return out
+}
+
+// connectorProduct names the software whose release a connector of a kind
+// reports as "version": it is judged for end of life and known vulnerabilities
+// like a version the scan found (ADR-0018), on the connector's device.
+var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE"}
+
 // evaluateRules runs the prevention rules over the connector's stored facts and the
 // metrics of this reading, and syncs the findings (open, still open, resolved).
 func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics map[string]float64, now time.Time) {
@@ -914,8 +965,18 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 		_ = json.Unmarshal(c.Facts, &facts)
 	}
 	found := rules.Evaluate(rules.Input{Kind: c.Kind, Facts: facts, Metrics: metrics, Pinned: c.TLSFingerprint != "", Now: now, Local: localNets(e.sites[c.SiteID])})
-	if v, _ := facts["version"].(string); v != "" && c.Kind == "fortigate" && c.DeviceID != "" {
-		fw := []rules.Service{{Proto: "connector", Product: "FortiOS", Version: v, Name: c.Kind}}
+	if c.Kind == wire.ConnectorProxmox {
+		// guests name the devices the box has seen; they never make one (ADR-0027 §6)
+		var host store.DeviceGuest
+		if node, _ := facts["node"].(string); node != "" {
+			host = store.DeviceGuest{Ref: "node/" + observed.Label(node, observed.MaxLabel), Name: observed.Label(node, observed.MaxLabel)}
+		}
+		if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, guestsOf(facts), c.DeviceID, host); err != nil {
+			e.Log.Error("device guests", "connector", c.ID, "err", err)
+		}
+	}
+	if v, _ := facts["version"].(string); v != "" && connectorProduct[c.Kind] != "" && c.DeviceID != "" {
+		fw := []rules.Service{{Proto: "connector", Product: connectorProduct[c.Kind], Version: v, Name: c.Kind}}
 		e.versionFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, fw, now)
 		e.vulnFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, fw, now)
 	}
@@ -1283,10 +1344,10 @@ func (e *Engine) reassessServices(ctx context.Context, judge func(ctx context.Co
 			var facts struct {
 				Version string `json:"version"`
 			}
-			if json.Unmarshal(c.Facts, &facts) != nil || facts.Version == "" || c.Kind != "fortigate" {
+			if json.Unmarshal(c.Facts, &facts) != nil || facts.Version == "" || connectorProduct[c.Kind] == "" {
 				continue
 			}
-			judge(ctx, c.TenantID, c.SiteID, c.DeviceID, []rules.Service{{Proto: "connector", Product: "FortiOS", Version: facts.Version, Name: c.Kind}}, now)
+			judge(ctx, c.TenantID, c.SiteID, c.DeviceID, []rules.Service{{Proto: "connector", Product: connectorProduct[c.Kind], Version: facts.Version, Name: c.Kind}}, now)
 		}
 	}
 }
