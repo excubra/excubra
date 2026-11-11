@@ -377,12 +377,18 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	box.LANIP = lanAddress()
 	box.Caps = effectiveCaps()
 	box.Canary = a.sent.Armed()
+	nb, nbOp := a.netbird.Status(ctx), a.operatorStatus(ctx)
+	joined := []string{joinedURL(nb)}
+	if nbOp != nil {
+		joined = []string{joinedURL(*nbOp), joinedURL(nb)} // the operator's stack first: it is the one every box of an installation shares
+	}
 	hb := wire.Heartbeat{
 		SentAt:          a.now().UTC(),
 		Agent:           wire.AgentInfo{Version: version.Version, UptimeS: uptimeSeconds(), BootID: bootID(), OS: runtime.GOOS, Arch: runtime.GOARCH, SealKey: a.sealPublic()},
 		Box:             box,
-		Netbird:         a.netbird.Status(ctx),
-		NetbirdOperator: a.operatorStatus(ctx),
+		Netbird:         nb,
+		NetbirdOperator: nbOp,
+		OverlayDomains:  a.overlayRecord(joined...),
 		ConfigVersion:   cfgVersion,
 		ConfigErrors:    cfgErrors,
 		Notes:           notes,
@@ -684,6 +690,19 @@ func (a *Agent) claimNetbird(ctx context.Context, nb *Netbird) {
 		return
 	}
 	if !ok {
+		return
+	}
+	// The config that announced this key is used up with it. Forget its version,
+	// so that the next heartbeat pulls the current one: otherwise a key that is
+	// issued again later — after a refusal here, after a join that failed —
+	// brings back the very version the box still holds, and is only seen when
+	// the config has aged.
+	a.cfgMu.Lock()
+	a.cfg.Version = ""
+	a.cfgMu.Unlock()
+	// the server names the stack; the box decides by its own record whether it joins (ADR-0026)
+	if err := a.mayJoin(ctx, claim.ManagementURL); err != nil {
+		a.note("netbird " + nb.Profile + ": not joined — " + err.Error())
 		return
 	}
 	if err := nb.Up(ctx, claim.ManagementURL, claim.SetupKey); err != nil {

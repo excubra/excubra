@@ -173,7 +173,7 @@ func (w *world) agent() *Agent {
 			}
 			return []byte("Connected"), nil
 		}
-		return []byte(`{"management":{"url":"https://a.vpn.example","connected":true},"netbirdIp":"100.64.0.7/16","daemonVersion":"0.30.0"}`), nil
+		return []byte(`{"management":{"url":"https://a.vpn.example.net","connected":true},"netbirdIp":"100.64.0.7/16","daemonVersion":"0.30.0"}`), nil
 	}
 	return a
 }
@@ -200,7 +200,7 @@ func TestEndToEnd(t *testing.T) {
 	must(t, w.eng.AssignBox(ctx, a.st.BoxID, "site_a", "test"))
 	must(t, w.eng.CreateHost(ctx, store.Host{ID: "host_fw", TenantID: "ten_a", SiteID: "site_a", BoxID: a.st.BoxID, Name: "fw", Address: "192.168.1.1",
 		Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: time.Now()}, "test"))
-	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: a.st.BoxID, ManagementURL: "https://a.vpn.example", SetupKey: "sk-secret", CreatedAt: time.Now()}))
+	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: a.st.BoxID, ManagementURL: "https://a.vpn.example.net", SetupKey: "sk-secret", CreatedAt: time.Now()}))
 
 	// 3. next heartbeat sees the new config version, pulls, claims netbird once
 	a.heartbeat(ctx)

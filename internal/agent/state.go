@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/seal"
 	"github.com/excubra/excubra/internal/wire"
@@ -33,6 +34,11 @@ const (
 	dirUpdate    = "update"
 	fileEnroll   = "enroll"              // key left by the image inside the state dir, deleted after use
 	enrollKeyEtc = "/etc/excubra/enroll" // read-only alternative for hand-made installs
+	// fileOverlay records the domains whose NetBird stacks this box joins
+	// (ADR-0026): written by the installer, or by the agent the first time it
+	// joins a stack. It is a record, not configuration — the server cannot
+	// change it, and that is its whole point.
+	fileOverlay = "overlay-domains"
 )
 
 // ErrNotEnrolled means the state directory holds no identity yet.
@@ -292,6 +298,33 @@ func DeleteEnrollmentKeyFile(path string) {
 	if path != "" {
 		_ = os.Remove(path)
 	}
+}
+
+// OverlayRecord returns the domains whose NetBird stacks this box joins, and
+// whether the box has a record at all. Only a file that is not there is no
+// record: one that cannot be read, or that names no domain, is a record that
+// binds the box to nothing — the agent never takes that for a blank page and
+// writes its own over what somebody with root put there.
+func (s *State) OverlayRecord() (domains []string, exists bool) {
+	b, err := os.ReadFile(s.path(fileOverlay))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false
+	}
+	if err != nil {
+		return nil, true
+	}
+	return overlay.Record(string(b)), true
+}
+
+// OverlayDomains is OverlayRecord for who only wants the names.
+func (s *State) OverlayDomains() []string {
+	d, _ := s.OverlayRecord()
+	return d
+}
+
+// SaveOverlayDomains writes the record.
+func (s *State) SaveOverlayDomains(domains []string) error {
+	return s.writeFile(fileOverlay, []byte(strings.Join(domains, "\n")+"\n"), 0o600)
 }
 
 func (s *State) path(name string) string { return filepath.Join(s.Dir, name) }

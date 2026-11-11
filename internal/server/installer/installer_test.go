@@ -90,3 +90,29 @@ func TestCommandsLoadThenRun(t *testing.T) {
 		t.Errorf("reinstall: %s", r)
 	}
 }
+
+// A box is told where it belongs by the command that makes it: the domains of
+// the stacks it may join become its own record, on both ways of making a box
+// (ADR-0026).
+func TestTheCommandCarriesTheOverlayDomains(t *testing.T) {
+	o := Options{OverlayDomains: []string{"vpn.example.net", "kunden.example.org"}}
+	if err := o.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range Commands("EX0:1:host:443:fp:secret", "ex0-muster-werk", o) {
+		if !strings.Contains(c.Cmd, " --overlay-domain vpn.example.net --overlay-domain kunden.example.org") {
+			t.Fatalf("command %d misses the domains: %s", i, c.Cmd)
+		}
+	}
+	for _, c := range Commands("EX0:1:host:443:fp:secret", "ex0-muster-werk", Options{}) {
+		if strings.Contains(c.Cmd, "--overlay-domain") {
+			t.Fatalf("no domains, no flag: %s", c.Cmd)
+		}
+	}
+	// nothing that a shell would read as more than a name
+	for _, bad := range []string{"VPN.example.net", "vpn.example.net; reboot", "vpn.example.net --ssh-key x", "'x'", "", "*.vpn.example.net", "vpn..example.net"} {
+		if err := (Options{OverlayDomains: []string{bad}}).Validate(); err == nil {
+			t.Fatalf("%q accepted as a domain", bad)
+		}
+	}
+}

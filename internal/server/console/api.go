@@ -15,6 +15,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/installer"
+	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
@@ -552,6 +553,7 @@ func (s *Server) apiKeysCreate(w http.ResponseWriter, r *http.Request) {
 		_ = s.Store.Audit(ctx, now, actor(r), "key.new", rec.ID, note+" site="+siteID)
 		secrets = append(secrets, k.String())
 		if count == 1 {
+			opts.OverlayDomains = remote.StackDomains(ctx, s.Store) // the box's record of where it belongs (ADR-0026)
 			commands = installer.Commands(k.String(), hostname, opts)
 		}
 	}

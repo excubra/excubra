@@ -13,7 +13,6 @@ func TestHost(t *testing.T) {
 		"https://api.netbird.io:443":         "api.netbird.io",
 		"https://192.0.2.10:33073":           "192.0.2.10",
 		"https://[2001:db8::1]":              "2001:db8::1",
-		"https://stack":                      "stack",
 	}
 	for in, want := range good {
 		got, err := Host(in)
@@ -28,6 +27,7 @@ func TestHost(t *testing.T) {
 		"https://kunde.vpn.example.net\nhttps://evil.example", "https://-bad.example.net", "https://bad_.example.net",
 		"https://a..example.net", "https://" + strings.Repeat("a", 64) + ".example.net", "https://ex\u00e4mple.net",
 		"https://kunde.vpn.example.net\\@evil.example", "https:kunde.vpn.example.net",
+		"https://stack", "https://localhost:443", // one label names no server from outside
 	}
 	for _, in := range bad {
 		if got, err := Host(in); err == nil {
@@ -66,6 +66,8 @@ func TestUnderAndAllowed(t *testing.T) {
 		{"kunde.vpn.example.org", "vpn.example.net", false},
 		{"192.0.2.10", "192.0.2.10", true},
 		{"192.0.2.100", "192.0.2.10", false},
+		{"10.0.2.10", "2.10", false}, // the dots of an address are no labels
+		{"10.0.2.10", "0.2.10", false},
 		{"", "vpn.example.net", false},
 		{"kunde.vpn.example.net", "", false},
 	}
@@ -87,5 +89,38 @@ func TestDomains(t *testing.T) {
 	}
 	if len(Domains("")) != 0 {
 		t.Fatal("empty list")
+	}
+}
+
+// A name of one label is no domain: as a zone it would be a whole top-level
+// domain.
+func TestDomainNeedsMoreThanOneLabel(t *testing.T) {
+	for _, in := range []string{"net", "by", "sh", "localhost", "*.com", ".de."} {
+		if d, ok := Domain(in); ok {
+			t.Errorf("Domain(%q) = %q, want it refused", in, d)
+		}
+	}
+	for in, want := range map[string]string{"example.net": "example.net", "*.VPN.example.net.": "vpn.example.net", "192.0.2.10": "192.0.2.10", "::ffff:192.0.2.10": "192.0.2.10"} {
+		if d, ok := Domain(in); !ok || d != want {
+			t.Errorf("Domain(%q) = %q, %v; want %q", in, d, ok, want)
+		}
+	}
+	if got := Domains("net, vpn.example.net by sh"); len(got) != 1 || got[0] != "vpn.example.net" {
+		t.Errorf("Domains keeps top-level domains: %q", got)
+	}
+}
+
+// The record of a box is read line by line. What stands after "#" is a remark;
+// its words are not domains — "provision-box.sh" is a name somebody can
+// register.
+func TestRecord(t *testing.T) {
+	got := Record("# written by provision-box.sh on 2026-11-11\nvpn.example.net\n\n  Kunden.Example.org.  # the customer's own\r\nvpn.example.net\nnet\ntwo.example.net three.example.net\n")
+	if strings.Join(got, "|") != "vpn.example.net|kunden.example.org" {
+		t.Fatalf("Record = %q", got)
+	}
+	for _, empty := range []string{"", "\n\n", "# nothing yet\n", "not a domain\n"} {
+		if got := Record(empty); len(got) != 0 {
+			t.Errorf("Record(%q) = %q, want nothing", empty, got)
+		}
 	}
 }

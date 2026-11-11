@@ -14,6 +14,8 @@
 #
 # Needs Docker, Go, python3 and the internet (apt, the NetBird repository, the
 # release on GitHub). It joins no overlay: the test server has no operator stack.
+# What a box does when it is handed a stack outside its domains is covered where
+# a NetBird client can be faked (internal/agent/overlay_test.go).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
@@ -79,10 +81,11 @@ mcp() {
     | python3 -c 'import sys,json; r=json.loads(sys.stdin.readline())["result"]; print(r["content"][0]["text"]); sys.exit(1 if r.get("isError") else 0)'
 }
 newkey() { mcp ex0_new_box "{\"site_id\":\"$1\"}" | python3 -c 'import sys,json,re; print(re.search(r"EX0:1:[^\x27 ]+", json.load(sys.stdin)["commands"][0]["cmd"]).group(0))'; }
-mcp ex0_create_tenant '{"slug":"test","name":"Test GmbH"}' >/dev/null
+mcp ex0_create_tenant '{"slug":"test","name":"Test GmbH","consent":"Testkunde des Box-Tests, Zustimmung liegt im Skript test/box/run.sh"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"buero","name":"Büro"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"lager","name":"Lager"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"filiale","name":"Filiale"}' >/dev/null
+mcp ex0_create_site '{"tenant_id":"ten_test","slug":"werk","name":"Werk"}' >/dev/null
 
 # fresh <name>: a new machine; pkg <name>: the package of this working tree on it
 fresh() {
@@ -171,6 +174,35 @@ if wanted T5; then
   else fail T5 "$(tail -1 "$W/T5.log")"; fi
 fi
 
+if wanted T6; then
+  echo "== T6: the box is told where it belongs — its own record of the VPN domains (ADR-0026)"
+  fresh T6; pkg T6; ok=1
+  # what is not a domain name is refused before anything is touched
+  provision T6 --enroll-key "EX0:1:x:1:x:x" --overlay-domain 'vpn.example.net; reboot' && ok=0
+  has "$W/T6.log" "--overlay-domain is a domain name" || ok=0
+  provision T6 --enroll-key "EX0:1:x:1:x:x" --overlay-domain net && ok=0   # a whole top-level domain
+  has "$W/T6.log" "--overlay-domain is a domain name in lower case, e.g. vpn.example.net: net" || ok=0
+  docker exec ex0box-T6 test -e /var/lib/excubra-agent/overlay-domains && ok=0
+  if [ "$ok" = 1 ] && provision T6 --enroll-key "$(newkey site_werk)" --hostname ex0-test-werk --overlay-domain vpn.example.net --overlay-domain kunden.example.org; then
+    REC=/var/lib/excubra-agent/overlay-domains
+    if [ "$(docker exec ex0box-T6 cat $REC | tr '\n' ' ')" != "vpn.example.net kunden.example.org " ]; then fail T6 "the record: $(docker exec ex0box-T6 cat $REC 2>&1 | tr '\n' ' ')"
+    elif [ "$(docker exec ex0box-T6 stat -c '%a %U' $REC)" != "600 excubra-agent" ]; then fail T6 "the record's owner and mode: $(docker exec ex0box-T6 stat -c '%a %U' $REC)"
+    else
+      # the box says what it is bound to, and the server shows it
+      seen=0
+      for _ in $(seq 1 45); do
+        if mcp ex0_site '{"site_id":"site_werk"}' 2>/dev/null | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("box",{}).get("overlay_domains")==["vpn.example.net","kunden.example.org"] else 1)'; then seen=1; break; fi
+        sleep 2
+      done
+      # a run without the flag leaves the record alone
+      if [ "$seen" != 1 ]; then fail T6 "the server does not show the box's domains: $(mcp ex0_site '{"site_id":"site_werk"}' | tr -d '\n' | cut -c1-300)"
+      elif ! provision T6 --hostname ex0-test-werk; then fail T6 "the second run: $(tail -1 "$W/T6.log")"
+      elif [ "$(docker exec ex0box-T6 cat $REC | tr '\n' ' ')" != "vpn.example.net kunden.example.org " ]; then fail T6 "a run without the flag changed the record"
+      else pass T6; fi
+    fi
+  else fail T6 "exit $? — $(tail -1 "$W/T6.log")"; fi
+fi
+
 # ---- ex0-box-pct.sh on a pretend Proxmox --------------------------------------------------
 # pve <name> <args…>: run this checkout's ex0-box-pct.sh with the stubs on PATH
 pve() {
@@ -242,6 +274,20 @@ if wanted P5; then
     if docker exec ex0box-P5 grep -q '^--rootfs tank:8' /etc/pve/lxc/100.args && has "$W/P5.log" "EX0-RESULT: ok ctid=100"; then pass P5
     else fail P5 "storage or result line"; fi
   else fail P5 "exit $? — $(grep EX0-RESULT "$W/P5.log" || tail -1 "$W/P5.log")"; fi
+fi
+
+if wanted P6; then
+  echo "== P6: the key from a file, the resolver and the VPN domain named — all of it reaches the container"
+  pvehost P6
+  docker exec ex0box-P6 sh -c "umask 077; printf '%s\n' '$(newkey site_filiale)' > /root/enroll.key"
+  if pve P6 --enroll-key-file /root/enroll.key --hostname ex0-test-p6 --nameserver 192.0.2.53 --searchdomain test.example --overlay-domain vpn.example.net; then
+    if ! has "$W/P6.log" "EX0-RESULT: ok ctid=100 hostname=ex0-test-p6"; then fail P6 "result line: $(grep EX0-RESULT "$W/P6.log" || true)"
+    elif ! docker exec ex0box-P6 grep -q '^--nameserver 192.0.2.53' /etc/pve/lxc/100.args || ! docker exec ex0box-P6 grep -q '^--searchdomain test.example' /etc/pve/lxc/100.args; then fail P6 "the resolver did not reach pct create: $(docker exec ex0box-P6 cat /etc/pve/lxc/100.args | tr '\n' ' ')"
+    elif [ "$(docker exec ex0box-P6 cat /var/lib/excubra-agent/overlay-domains 2>/dev/null | tr -d '[:space:]')" != "vpn.example.net" ]; then fail P6 "the VPN domain did not reach the box"
+    elif docker exec ex0box-P6 sh -c 'ps -eo args | grep -v grep | grep -q "EX0:1:"'; then fail P6 "the key shows in a process list"
+    else pass P6; fi
+  else fail P6 "exit $? — $(grep EX0-RESULT "$W/P6.log" || tail -1 "$W/P6.log")"; fi
+  pve P6 --enroll-key-file /root/gibtesnicht --hostname ex0-test-p6 && fail P6 "a key file that does not exist was accepted"
 fi
 
 echo

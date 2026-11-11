@@ -94,6 +94,26 @@ keine lokale Firewall.
 - `--netbird-url … --netbird-setup-key …` joins the customer peer by hand instead of
   through the console.
 - `--guest` forces guest mode (see below).
+- `--overlay-domain vpn.example.net` (repeatable) writes the box's own record of the
+  domains whose NetBird stacks it joins — and it joins no other, whatever the server
+  hands it (ADR-0026). The commands from the console and from `ex0_new_box` carry the
+  installation's domains. Without the flag the box records the domain of the first
+  stack it joins; a box that was joined before takes the domains of the stacks it
+  is in. The record is `/var/lib/excubra-agent/overlay-domains`, one domain per
+  line, and whoever has root on the box changes it — which is the point. To let a
+  box into a stack of another domain, append the line
+  (`echo kunden.example.org >> /var/lib/excubra-agent/overlay-domains`; append, the
+  file belongs to the agent) or run the installer again with every domain the box is
+  to have. The agent reads the record at the next hand-over, nothing is restarted.
+  A record that is there and names nothing binds the box to nothing. Removing the
+  file does not move a box that is in a stack: the next heartbeat writes that
+  stack's domain again.
+- `ex0-box-pct.sh` only: `--nameserver 192.168.10.1` and `--searchdomain kunde.local`
+  give the container a resolver of its own. Without them it inherits the host's,
+  which is wrong when the host resolves through a network the container cannot
+  reach; the box then waits for DNS and never enrolls.
+- `--enroll-key-file /root/enroll.key` instead of `--enroll-key` keeps the key out of
+  the host's process list.
 
 Run the script again for a binary update or to change an option; it is idempotent.
 The console shows the same one-liner without a key ("Installer erneut ausführen")

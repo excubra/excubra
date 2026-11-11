@@ -41,7 +41,9 @@ func Host(raw string) (string, error) {
 
 // Domain normalizes a host or domain name as somebody wrote it: lower case, no
 // trailing dot, no leading "*." or ".". It reports false for what is neither a
-// DNS name nor an IP address.
+// DNS name nor an IP address — and for a name of one label: as a host that is
+// no server anybody can name from outside, and as a zone it would be a whole
+// top-level domain ("net", "by", "sh").
 func Domain(s string) (string, bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "*"), "."), ".")
@@ -50,6 +52,9 @@ func Domain(s string) (string, bool) {
 	}
 	if a, err := netip.ParseAddr(s); err == nil {
 		return a.Unmap().String(), true
+	}
+	if !strings.Contains(s, ".") {
+		return "", false
 	}
 	for _, label := range strings.Split(s, ".") {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
@@ -80,12 +85,19 @@ func Zone(host string) string {
 	return host
 }
 
-// Under reports whether host is the zone itself or a name below it.
+// Under reports whether host is the zone itself or a name below it. An IP
+// address is under nothing but itself: its dots are no labels.
 func Under(host, zone string) bool {
 	if host == "" || zone == "" {
 		return false
 	}
-	return host == zone || strings.HasSuffix(host, "."+zone)
+	if host == zone {
+		return true
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	return strings.HasSuffix(host, "."+zone)
 }
 
 // Allowed reports whether host lies under one of the zones.
@@ -105,6 +117,23 @@ func Domains(list string) []string {
 	seen := map[string]bool{}
 	for _, f := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
 		if d, ok := Domain(f); ok && !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Record reads the record a box keeps of its domains: one per line, "#" starts
+// a comment. It is stricter than Domains on purpose — in a list a person
+// separates as they like, in the record a stray word must not become a domain
+// the box would follow.
+func Record(text string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		line, _, _ = strings.Cut(line, "#")
+		if d, ok := Domain(line); ok && !seen[d] {
 			seen[d] = true
 			out = append(out, d)
 		}

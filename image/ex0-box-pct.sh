@@ -8,6 +8,7 @@
 #       [--ctid 200] [--bridge vmbr0] [--ip dhcp | --ip 192.168.10.60/24 --gw 192.168.10.1]
 #       [--storage local-lvm] [--disk 8] [--memory 1024] [--ssh-key 'ssh-ed25519 AAAA… name']…
 #       [--nameserver 192.168.10.1[,…]] [--searchdomain kunde.local]
+#       [--overlay-domain vpn.example.net]…
 #
 # --nameserver: without it the container inherits the host's resolver. That is
 # wrong when the host resolves through a network the container cannot reach
@@ -64,7 +65,7 @@ main() {
       --memory) MEMORY="$2"; shift 2 ;;
       --nameserver) NAMESERVER="$2"; shift 2 ;;
       --searchdomain) SEARCHDOMAIN="$2"; shift 2 ;;
-      --netbird-version|--operator-lan-mode|--ssh-key) PASS+=("$1" "$2"); shift 2 ;;
+      --netbird-version|--operator-lan-mode|--ssh-key|--overlay-domain) PASS+=("$1" "$2"); shift 2 ;;
       --no-operator-peer|--ssh-lan) PASS+=("$1"); shift ;;
       *) echo "ex0-box-pct: unknown flag $1" >&2; exit 2 ;;
     esac

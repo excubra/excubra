@@ -33,7 +33,7 @@ main() {
       --version) VERSION="$2"; shift 2 ;;
       --enroll-key) ENROLL_KEY="$2"; shift 2 ;;
       --enroll-key-file) ENROLL_KEY_FILE="$2"; shift 2 ;;
-      --hostname|--netbird-version|--netbird-setup-key|--netbird-url|--operator-lan-mode|--ssh-key) PASS+=("$1" "$2"); shift 2 ;;
+      --hostname|--netbird-version|--netbird-setup-key|--netbird-url|--operator-lan-mode|--ssh-key|--overlay-domain) PASS+=("$1" "$2"); shift 2 ;;
       --ssh-lan|--no-operator-peer|--operator-peer|--guest) PASS+=("$1"); shift ;;
       *) echo "ex0-box: unknown flag $1" >&2; exit 2 ;;
     esac

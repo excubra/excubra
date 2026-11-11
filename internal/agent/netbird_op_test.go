@@ -20,7 +20,7 @@ func TestOperatorKeyGoesToTheSecondDaemon(t *testing.T) {
 	ctx := context.Background()
 	a.heartbeat(ctx)
 	must(t, w.eng.AssignBox(ctx, a.st.BoxID, "site_a", "test"))
-	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: a.st.BoxID, Profile: wire.NetbirdProfileOperator, ManagementURL: "https://viico.vpn.example", SetupKey: "sk-operator", CreatedAt: time.Now()}))
+	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: a.st.BoxID, Profile: wire.NetbirdProfileOperator, ManagementURL: "https://ops.vpn.example.net", SetupKey: "sk-operator", CreatedAt: time.Now()}))
 
 	// no operator daemon on this box: note, key untouched
 	a.heartbeat(ctx)
@@ -45,10 +45,10 @@ func TestOperatorKeyGoesToTheSecondDaemon(t *testing.T) {
 			ups = append(ups, "key="+string(b))
 			return []byte("Connected"), nil
 		}
-		return []byte(`{"management":{"url":"https://viico.vpn.example","connected":true},"netbirdIp":"100.90.0.7/16","daemonVersion":"0.78.1"}`), nil
+		return []byte(`{"management":{"url":"https://ops.vpn.example.net","connected":true},"netbirdIp":"100.90.0.7/16","daemonVersion":"0.78.1"}`), nil
 	}
 	a.heartbeat(ctx)
-	if len(ups) != 2 || !strings.Contains(ups[0], "--daemon-addr unix://"+sock+" up --management-url https://viico.vpn.example") || !strings.Contains(ups[0], "--interface-name wt1 --wireguard-port 51821") || ups[1] != "key=sk-operator" {
+	if len(ups) != 2 || !strings.Contains(ups[0], "--daemon-addr unix://"+sock+" up --management-url https://ops.vpn.example.net") || !strings.Contains(ups[0], "--interface-name wt1 --wireguard-port 51821") || ups[1] != "key=sk-operator" {
 		t.Fatalf("operator up: %v", ups)
 	}
 	if k, _ := w.st.NetbirdKeyProfile(ctx, a.st.BoxID, wire.NetbirdProfileOperator); k.ClaimedAt == nil {

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/version"
 )
 
@@ -41,6 +42,12 @@ type Options struct {
 	// person runs on the box and are never something the server hands a box
 	// later (ADR-0024).
 	SSHKeys []string
+	// OverlayDomains are the domains whose NetBird stacks the box will join
+	// (ADR-0026). In the command they become the box's own record before it has
+	// joined anything; empty, the box records the domain of the first stack it
+	// is handed. The server fills them from its own setting, never from a
+	// caller.
+	OverlayDomains []string
 }
 
 var (
@@ -99,6 +106,11 @@ func (o Options) Validate() error {
 	for _, k := range o.SSHKeys {
 		if !sshKeyRe.MatchString(k) {
 			return errors.New("ssh_keys: ein öffentlicher Schlüssel je Eintrag (Typ, Schlüssel, optional ein Name ohne Leerzeichen) — keine Optionen, kein privater Schlüssel")
+		}
+	}
+	for _, d := range o.OverlayDomains {
+		if clean, ok := overlay.Domain(d); !ok || clean != d {
+			return errors.New("overlay domain: ein Domainname in Kleinbuchstaben, z. B. vpn.example.net")
 		}
 	}
 	return nil
@@ -188,6 +200,10 @@ func Commands(key, hostname string, o Options) []Command {
 	ssh := ""
 	for _, k := range o.SSHKeys {
 		ssh += " --ssh-key '" + k + "'"
+	}
+	// both ways of making a box get the record of where it belongs
+	for _, d := range o.OverlayDomains {
+		ssh += " --overlay-domain " + d
 	}
 	pct := ""
 	if o.CTID != 0 {

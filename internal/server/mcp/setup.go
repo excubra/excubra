@@ -18,6 +18,7 @@ import (
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/geocode"
 	"github.com/excubra/excubra/internal/server/installer"
+	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -140,6 +141,8 @@ func (s *Server) newBox(ctx context.Context, siteID, note string, days int, opts
 	if err := opts.Validate(); err != nil {
 		return "", err
 	}
+	// where the box belongs is the server's knowledge, not the caller's (ADR-0026)
+	opts.OverlayDomains = remote.StackDomains(ctx, s.Store)
 	if days < 1 || days > keyDaysMax {
 		days = keyDaysDefault
 	}

@@ -39,3 +39,4 @@ Rules:
 | [0023](0023-an-application-reports-itself.md) | An application reports itself — the source: a device with its own posting-only token, events in the day files' `logs`, rules make findings |
 | [0024](0024-a-rollout-is-one-session.md) | A rollout is one session: the MCP server inside the running server, set-up tools for a session, an installer that says what happened, and a LAN outside RFC 1918 declared per site |
 | [0025](0025-what-a-session-reads-is-data.md) | What a session reads is data: text from outside made plain where it arrives, observed answers say what they are, a session that has read sets nothing up, and what a set-up tool does is checked against what the server knows |
+| [0026](0026-a-box-joins-the-stacks-of-its-domain.md) | A box joins the NetBird stacks of its domain, and no other: a record on the box (installer, first stack, or upgrade), checked before every join; the server checks first; a claimed key makes the box pull its config again |

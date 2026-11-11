@@ -51,6 +51,7 @@ OPERATOR_PEER=1
 OPERATOR_LAN_MODE=nat
 SSH_LAN=0
 SSH_KEYS=()
+OVERLAY_DOMAINS=()
 FORCE_GUEST=0
 STATE_DIR=/var/lib/excubra-agent
 BIN_DIR=/opt/excubra/bin
@@ -71,6 +72,7 @@ while [ $# -gt 0 ]; do
     --guest) FORCE_GUEST=1; shift ;;
     --ssh-lan) SSH_LAN=1; shift ;;
     --ssh-key) SSH_KEYS+=("$2"); shift 2 ;;
+    --overlay-domain) OVERLAY_DOMAINS+=("$2"); shift 2 ;;
     *) echo "provision-box: unknown flag $1" >&2; exit 2 ;;
   esac
 done
@@ -83,6 +85,13 @@ for k in ${SSH_KEYS[@]+"${SSH_KEYS[@]}"}; do
   case "$k" in *$'\n'*|*$'\r'*) echo "provision-box: --ssh-key must be one line" >&2; exit 2 ;; esac
   [[ "$k" =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\ [A-Za-z0-9+/=]{40,}(\ [A-Za-z0-9@._:+-]{1,80})?$ ]] \
     || { echo "provision-box: --ssh-key is not a public key (type, key, optional name): ${k:0:40}…" >&2; exit 2; }
+done
+
+# The domains whose NetBird stacks this box joins (ADR-0026): names, nothing else —
+# and names with a dot in them: one label alone would be a whole top-level domain.
+for d in ${OVERLAY_DOMAINS[@]+"${OVERLAY_DOMAINS[@]}"}; do
+  [[ "$d" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ && "$d" == *.* && "$d" != *..* ]] \
+    || { echo "provision-box: --overlay-domain is a domain name in lower case, e.g. vpn.example.net: ${d:0:60}" >&2; exit 2; }
 done
 
 # Guest or ours? Decided on the first run and remembered: a NetBird that was here before
@@ -209,6 +218,17 @@ id excubra-agent >/dev/null 2>&1 || useradd --system --home "$STATE_DIR" --shell
 install -d -m 0700 -o excubra-agent -g excubra-agent "$STATE_DIR"
 install -d -m 0755 /opt/excubra
 install -d -m 0755 -o excubra-agent -g excubra-agent "$BIN_DIR"   # the agent swaps its own binary here (ADR-0006)
+
+# Which NetBird stacks this box joins is recorded on the box, by whoever has root
+# here — never by the server, which only names a stack and hands a key over
+# (ADR-0026). With the flag the record is written before the box joins anything;
+# without it the agent writes it when it joins its first stack. A run without the
+# flag leaves an existing record alone.
+if [ "${#OVERLAY_DOMAINS[@]}" -gt 0 ]; then
+  echo "== overlay domains: ${OVERLAY_DOMAINS[*]}"
+  install -m 0600 -o excubra-agent -g excubra-agent /dev/null "$STATE_DIR/overlay-domains"
+  printf '%s\n' "${OVERLAY_DOMAINS[@]}" > "$STATE_DIR/overlay-domains"
+fi
 
 echo "== binary"
 install -m 0755 -o excubra-agent -g excubra-agent "$BINARY" "$BIN_DIR/excubra.new"

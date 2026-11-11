@@ -112,6 +112,7 @@ func seedPreview(t *testing.T) *fixture {
 	if _, err := f.eng.Heartbeat(ctx, kbox, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.20.0", UptimeS: 3000},
 		Box:             wire.BoxInfo{DiskTotalBytes: 8_000_000_000, DiskFreeBytes: 6_500_000_000, LANOther: []string{"192.0.2.0/24"}, LANIP: "192.0.2.79"},
 		NetbirdOperator: &wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.90.0.9"},
+		OverlayDomains:  []string{"vpn.example.net"}, // this box says where it belongs (ADR-0026); the first one has no record yet
 		Discovery:       wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: "02:00:00:11:11:6f", IP: "192.0.2.111", Vendor: "Fortinet, Inc.", LastSeen: now.Add(-30 * time.Second)}}}}); err != nil {
 		t.Fatal(err)
 	}
