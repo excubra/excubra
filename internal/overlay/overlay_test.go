@@ -38,14 +38,14 @@ func TestHost(t *testing.T) {
 
 func TestZone(t *testing.T) {
 	for host, want := range map[string]string{
-		"ops.vpn.example-cloud.de": "vpn.example-cloud.de", // four labels: the stacks of one operator share the rest
-		"a.b.c.d.example.net":      "b.c.d.example.net",
-		"nb.example.com":           "nb.example.com", // three labels: could be all there is
-		"example.co.uk":            "example.co.uk",
-		"api.netbird.io":           "api.netbird.io",
-		"stack":                    "stack",
-		"192.0.2.10":               "192.0.2.10",
-		"2001:db8::1":              "2001:db8::1",
+		"ops.vpn.example.net": "vpn.example.net", // four labels: the stacks of one operator share the rest
+		"a.b.c.d.example.net": "b.c.d.example.net",
+		"nb.example.com":      "nb.example.com", // three labels: could be all there is
+		"example.co.uk":       "example.co.uk",
+		"api.netbird.io":      "api.netbird.io",
+		"stack":               "stack",
+		"192.0.2.10":          "192.0.2.10",
+		"2001:db8::1":         "2001:db8::1",
 	} {
 		if got := Zone(host); got != want {
 			t.Errorf("Zone(%q) = %q, want %q", host, got, want)
