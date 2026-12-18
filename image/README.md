@@ -73,6 +73,48 @@ again with the same key, until it has reported once and for an hour at most
 the middle of an enrollment; a new key is needed only when the server says the key
 is used, expired or revoked.
 
+## A mini PC without a screen: the install stick
+
+A box on hardware of its own (mini PC) arrives without an operating system. The
+stick puts Debian 13 on it without a screen or a keyboard:
+
+```bash
+image/make-box-stick.sh --iso debian-13.x-amd64-netinst.iso --ssh-key ~/.ssh/id_ed25519.pub \
+    --out ex0-box-stick.iso [--hostname ex0-box] [--disk-min-gb 100 --disk-max-gb 140] \
+    [--first-boot first-boot.sh]
+```
+
+Download the netinst image from `cdimage.debian.org/debian-cd/current/amd64/iso-cd/`
+and check it against `SHA512SUMS` and its signature (Debian CD signing key,
+`DF9B 9C49 EAA9 2984 3258 9D76 DA87 E80D 6294 BE9B`) before building. Then write the
+image onto a stick (`dd` onto the raw device, or any image writer), and:
+
+1. stick into the box, network cable with DHCP and internet into any port, switch on
+2. the box installs and **switches itself off** (10–30 minutes)
+3. pull the stick, switch on
+
+What the stick does, and why it can run unattended:
+
+- it installs onto **exactly one disk: built in, empty, and of the ordered size**.
+  If there is not exactly one, the box switches itself off within a few minutes and
+  nothing has been written. A laptop the stick is put into by mistake is left alone,
+  and so is a box booted from the stick a second time — its disk is not empty any
+  more.
+- it ends switched off, not rebooted, so it never starts itself from the stick again
+- root logs in with the given SSH keys only; the root password is random, never
+  stored and locked. The box answers as `<hostname>.local` (mDNS) on its LAN.
+- every wired port gets DHCP, not only the one that had the cable during the install
+- `--first-boot` puts a script on the stick that runs once on the first start, after
+  the network is up, logging to `/var/log/ex0-first-boot.log` — for the EX0
+  installer one-liner, so the box enrolls by itself. A key without a site makes it
+  appear unassigned in the console (ADR-0017). The key stays on the stick until the
+  stick is overwritten; the first enrollment uses it up.
+
+Tested on 18.12.2026 in a VM shaped like the box (UEFI, empty 120 GB SATA disk,
+the stick on USB, two network cards): unattended through to switching off, SSH
+with the key, password refused, DHCP on the other card, and the stick put in again
+switches the box off without writing.
+
 ## From a checkout (development)
 
 `image/deploy-box.sh root@<box> …` and `image/deploy-box-pct.sh root@<proxmox> <ctid> …`
