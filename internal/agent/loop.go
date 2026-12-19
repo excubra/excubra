@@ -172,7 +172,6 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	}
 	a.sealKey = key
 	a.conn = connect.New(log, func(sealed string) ([]byte, error) { return seal.Open(key, sealed) })
-	a.conn.Seal = func(plain []byte) (string, error) { return seal.Seal(seal.Public(key), plain) }
 	a.scan = scan.New(log, func() []scan.Target {
 		addrs := a.disc.Table.Addresses()
 		out := make([]scan.Target, 0, len(addrs))

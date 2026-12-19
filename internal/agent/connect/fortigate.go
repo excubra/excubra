@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,25 +22,20 @@ type fortigate struct{}
 
 func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 	var cred struct {
-		Token         string `json:"token"`
-		AdminUser     string `json:"admin_user"`
-		AdminPassword string `json:"admin_password"`
+		Token     string `json:"token"`
+		AdminUser string `json:"admin_user"`
 	}
 	if err := json.Unmarshal(t.Secret, &cred); err != nil {
 		return Reading{}, errors.New("credential is not readable")
 	}
-	var reading Reading
 	if strings.TrimSpace(cred.Token) == "" {
-		if cred.AdminUser == "" || cred.AdminPassword == "" {
-			return Reading{}, errors.New("credential needs a token, or an admin login for the bootstrap")
+		if cred.AdminUser != "" {
+			// a document from before 0.21: the box never logs in as an administrator (ADR-0015 §6)
+			return Reading{}, errors.New("an administrator's login is refused: create a read-only REST API user on the device and give its token")
 		}
-		token, err := fortigateBootstrap(ctx, t, cred.AdminUser, cred.AdminPassword)
-		if err != nil {
-			return Reading{}, fmt.Errorf("bootstrap: %w", err)
-		}
-		cred.Token = token
-		reading.NewToken, _ = json.Marshal(map[string]string{"token": token})
+		return Reading{}, errors.New("credential needs a token")
 	}
+	var reading Reading
 	base := strings.TrimRight(t.URL, "/")
 	hdr := map[string]string{"Authorization": "Bearer " + strings.TrimSpace(cred.Token)}
 	get := func(path string, out any) error { return getJSON(ctx, t.Client, base+path, hdr, out) }

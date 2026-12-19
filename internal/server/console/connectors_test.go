@@ -122,7 +122,7 @@ func TestConnectorLifecycle(t *testing.T) {
 		t.Fatalf("overview lacks the failed connector: %s", body)
 	}
 
-	// the box bootstrapped its own token: the admin credential is replaced, audited
+	// a box before 0.21 bootstrapped its own token: the admin credential is replaced, audited
 	hb.Connectors = []wire.ConnectorReport{{ID: conID, DeviceID: dev.ID, Kind: "fortigate", OK: true, CollectedAt: now, TokenSealed: strings.Repeat("T", 100)}}
 	_, err = f.eng.Heartbeat(ctx, box, hb)
 	must(t, err)

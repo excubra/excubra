@@ -217,7 +217,7 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
       setBusy(false)
     }
   }
-  const fieldLabel: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", admin_user: "Administrator", admin_password: "Administrator-Passwort", token_id: "Token-ID (benutzer@realm!name)", secret: "Geheimnis des Tokens" }
+  const fieldLabel: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID (benutzer@realm!name)", secret: "Geheimnis des Tokens" }
   const urlHint: Record<string, string> = { starface: "https://starface.kunde.local", proxmox: "https://192.168.1.10:8006" }
   return (
     <>

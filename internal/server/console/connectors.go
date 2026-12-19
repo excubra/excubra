@@ -101,8 +101,7 @@ type kindMode struct {
 
 var kindOptions = []kindOption{
 	{Kind: wire.ConnectorFortiGate, Label: "FortiGate", Fields: []string{"token"}, Modes: []kindMode{
-		{ID: "bootstrap", Label: "Admin-Zugang, EX0 legt den API-Benutzer selbst an", Hint: "Die Box meldet sich einmal als Administrator an, legt Profil „excubra-ro“ (nur lesen) und API-Benutzer „excubra“ mit Trusted Host = Box an, erzeugt den Token und meldet ihn versiegelt zurück. Der Admin-Zugang wird danach auf dem Server gelöscht.", Fields: []string{"admin_user", "admin_password"}},
-		{ID: "token", Label: "Vorhandener API-Token", Hint: "REST-API-Admin auf der FortiGate mit Leserechten, Trusted Host = Adresse der Box.", Fields: []string{"token"}},
+		{ID: "token", Label: "API-Token, das nur lesen darf", Hint: "Auf der FortiGate unter System → Admin Profiles ein Profil »excubra-ro« anlegen, jeden Bereich auf Read. Dann unter System → Administrators → Create New → REST API Admin den Benutzer »excubra« mit diesem Profil, Trusted Host = Adresse der Box. Beim Speichern zeigt die FortiGate den Token genau einmal. EX0 meldet sich nie als Administrator an (ADR-0015 §6).", Fields: []string{"token"}},
 	}},
 	{Kind: wire.ConnectorStarface, Label: "STARFACE", Fields: []string{"user", "password"}},
 	// Proxmox VE: a token that can change nothing, and no administrator's login,

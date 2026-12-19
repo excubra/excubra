@@ -1,6 +1,6 @@
 # ADR-0015: Connectors read devices from the box; credentials are sealed to the box
 
-Status: accepted · Date: 2026-09-11
+Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6)
 
 ## Context
 
@@ -41,6 +41,17 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    a problem on the overview (acknowledgeable); transitions that should reach the
    CRM (tunnel down, licence expired) become events in the prevention step, with
    fixtures, not here.
+6. **No administrator's login, not even once** (2026-12-19). A credential document
+   holds what can read and change nothing: a FortiGate REST API user with a
+   read-only profile, a Proxmox token with PVEAuditor (ADR-0027 §2), a STARFACE
+   account for reading. Until 0.21 the FortiGate reader could take an admin login
+   once and create its own API user on the device. That was a write to the
+   customer's firewall made by the box, with a login that can do everything, and
+   an operations rule (one firewall change is made by a person who documents it)
+   said not to use it. From 0.21 the console does not offer it and the agent
+   refuses such a document before any request leaves the box. The server still
+   takes the sealed token an older agent made this way (`TokenSealed`), so the
+   admin login it held is replaced as soon as such a box reports.
 
 ## Rejected
 
@@ -51,6 +62,8 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
   unusable for an operator with a hundred customers; the sealed path is one dialog.
 - **A generic HTTP connector** ("call this URL with this header"): the box would
   execute operator-supplied requests against the customer network. Kinds are code.
+- **The box creates its own API user with an admin login** (the FortiGate
+  bootstrap until 0.20). See §6.
 - **Storing readings as full documents per interval**: facts change rarely, so the
   row keeps the latest and the day databases keep the numbers.
 

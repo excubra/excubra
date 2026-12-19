@@ -524,9 +524,11 @@ type ConnectorReport struct {
 	Facts          json.RawMessage    `json:"facts,omitempty"`
 	Metrics        map[string]float64 `json:"metrics,omitempty"`
 	TLSFingerprint string             `json:"tls_fingerprint,omitempty"` // what the device presented
-	// TokenSealed is set once when the box turned an admin login into an API token of
-	// its own (FortiGate bootstrap): the token sealed to the box's own key, for the
-	// server to store in place of the admin credential. The server never sees the token.
+	// TokenSealed came from agents before 0.21, which turned a FortiGate admin login
+	// into an API token of their own: the token sealed to the box's own key, for the
+	// server to store in place of the admin login. Agents from 0.21 on never log in as
+	// an administrator and never send it (ADR-0015 §6); the server still takes it, so
+	// a box that is not yet updated does not keep a stored admin login.
 	TokenSealed string `json:"token_sealed,omitempty"`
 }
 

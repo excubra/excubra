@@ -244,3 +244,33 @@ func TestRunnerApplyStartsStopsAndForgets(t *testing.T) {
 		t.Fatal("nothing should be reported after removal")
 	}
 }
+
+// The box never logs in to a FortiGate as an administrator (ADR-0015 §6): a
+// credential document with an admin login is refused before any request leaves
+// the box, and so is one without a token.
+func TestFortiGateRefusesAnAdministratorsLogin(t *testing.T) {
+	var calls int
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer srv.Close()
+	for name, doc := range map[string]string{
+		"admin login": `{"admin_user":"admin","admin_password":"pw"}`,
+		"no token":    `{"token":"  "}`,
+	} {
+		r := testRunner()
+		cfg := wire.ConnectorConfig{ID: "con_a", DeviceID: "dev_a", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: doc, Version: "v1"}
+		r.ReadOnce(context.Background(), cfg)
+		rep, ok := r.Latest("con_a")
+		if !ok || rep.OK || rep.TokenSealed != "" {
+			t.Fatalf("%s: %+v", name, rep)
+		}
+		if name == "admin login" && !strings.Contains(rep.Error, "administrator's login is refused") {
+			t.Fatalf("%s: error does not say why: %q", name, rep.Error)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("the box talked to the device %d times", calls)
+	}
+}

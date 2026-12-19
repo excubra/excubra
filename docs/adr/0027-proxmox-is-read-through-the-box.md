@@ -51,8 +51,7 @@ pveum user token add ex0@pve ex0 --privsep 0
 
 The last one prints the secret once. There is **no bootstrap**: EX0 is never
 given an administrator's login to a hypervisor, not even to turn it into a
-token (the FortiGate reader may do that; a FortiGate admin can break a
-firewall, a Proxmox admin can delete the company).
+token. Since 0.21 the FortiGate reader does not either (ADR-0015 §6).
 
 ### 3. What is read, and how often
 
@@ -167,7 +166,7 @@ whoever administers it, and a task log quotes it.
 
 ## Rejected
 
-- **An administrator's login and a bootstrap**, as for the FortiGate. See §2.
+- **An administrator's login and a bootstrap**, as the FortiGate had until 0.20. See §2.
 - **SSH to the node** and `pvesh`, `zpool status`, `smartctl`. Root on the
   hypervisor, on a box in the LAN, for answers the API gives to an auditor.
 - **Backups from the storage's content.** See §5.
