@@ -7,6 +7,10 @@
 # ex0-status.timer runs it every minute, the first-boot step after every try. It
 # writes /etc/issue.d/ex0.issue only when something changed and then asks the
 # gettys to show it again. Read-only otherwise: it changes nothing on the box.
+#
+# The file starts by clearing the screen: Debian's getty does not (--noclear), and
+# every reload printed the new state below the old ones, so the top of the screen
+# showed what was long over (19.12.2026, first box in a VM).
 set -u
 OUT=${EX0_STATUS_ISSUE:-/etc/issue.d/ex0.issue}
 STATE=${EX0_FIRST_BOOT_STATE:-/var/lib/ex0-first-boot/state}
@@ -23,7 +27,7 @@ row() { printf '  %-11s %s\n' "$1" "$(clean "$2")"; }
 text() { printf '%s' "$1" | tr -d '\000-\037\\' | cut -c1-256 | fold -s -w 64 | head -4 | sed "s/^/$PAD/"; }
 
 render() {
-	echo
+	printf '\033[H\033[2J'
 	echo "EX0 box $(clean "$(hostname 2>/dev/null)" 40)"
 
 	# the real network ports: not the tunnels, not the link into the namespace
@@ -60,6 +64,7 @@ render() {
 		next=$(sed -n 3p "$STATE" | tr -cd '0-9:')
 		msg=$(sed -n 4p "$STATE")
 		case "$word" in
+		network) row "first start" "waiting for the network (cable? DHCP?)" ;;
 		running) row "first start" "running, try $try" ;;
 		waiting)
 			row "first start" "installed, waiting for the enrollment"

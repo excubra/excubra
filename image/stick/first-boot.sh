@@ -15,6 +15,10 @@
 #   - anything else (no cable, no DHCP, no internet, GitHub down): try again after
 #     2, 4 and 8 minutes, then every 15 minutes, without end. A restart tries at once.
 #
+# Before a try it waits up to two minutes for a default route. network-online.target
+# does not wait for a port the installer set up as allow-hotplug: on the first box
+# in a VM the first try came a second before DHCP had an address (19.12.2026).
+#
 # Output goes to /var/log/ex0-first-boot.log (the unit appends it).
 set -u
 umask 077
@@ -39,9 +43,21 @@ state() {
 }
 
 enrolled() { [ -s "$AGENT_DIR/box.id" ]; }
+# an address and a way out
+online() { ip -4 route show default 2>/dev/null | grep -q '^default'; }
 # the agent deletes a key the server refused, and keeps one it could not use yet
 agent_waits() { [ -x "$AGENT_BIN" ] && [ -f "$AGENT_DIR/enroll" ]; }
-agent_said() { journalctl -u excubra-agent --no-pager -n 60 -o cat 2>/dev/null | grep -iE 'enroll' | tail -1; }
+# What the agent last said about its enrollment: its err without the log's own
+# fields, and the end of it, where the cause is (connection refused, timeout,
+# certificate). The whole line filled the screen with a timestamp and cut off the
+# cause (19.12.2026, first box in a VM).
+agent_said() {
+	l=$(journalctl -u excubra-agent --no-pager -n 60 -o cat 2>/dev/null | grep -iE 'enroll' | tail -1)
+	e=$(printf '%s' "$l" | sed -n 's/.* err="\(.*\)"$/\1/p' | sed 's/\\"/"/g')
+	[ -n "$e" ] || e=$(printf '%s' "$l" | sed 's/^time=[^ ]* level=[^ ]* //')
+	if [ "${#e}" -gt 150 ]; then e="...$(printf '%s' "$e" | tail -c 150)"; fi
+	printf '%s' "$e"
+}
 switch_off() { systemctl disable ex0-first-boot.service >/dev/null 2>&1 || true; }
 
 latest() {
@@ -51,6 +67,10 @@ latest() {
 
 # One run of the installer. Prints its EX0-RESULT line, or why there is none.
 install_once() {
+	if ! online; then
+		echo "no network: no gateway (cable? DHCP?)"
+		return
+	fi
 	v=${VERSION:-$(latest)}
 	if [ -z "$v" ]; then
 		echo "no answer from GitHub about the latest release (internet? DNS?)"
@@ -84,7 +104,7 @@ while :; do
 		exit 0
 	fi
 	if agent_waits; then
-		said="EX0 is installed and enrolls by itself. Agent: $(agent_said)"
+		said="the agent keeps trying: $(agent_said)"
 		# only what changed goes to the screen and the log, not every 30 seconds
 		[ "$said" = "${last:-}" ] || state waiting "$try" "" "$said"
 		last=$said
@@ -97,6 +117,14 @@ while :; do
 		exit 0
 	fi
 
+	if ! online; then
+		state network "$try" "" "no gateway yet (cable? DHCP?)"
+		n=0
+		while ! online && [ "$n" -lt 24 ]; do
+			sleep 5
+			n=$((n + 1))
+		done
+	fi
 	try=$((try + 1))
 	state running "$try" "" "installing EX0 ${VERSION:-(latest release)}"
 	res=$(install_once)

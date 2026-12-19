@@ -38,6 +38,10 @@ install -m 0755 /cdrom/ex0/status.sh /target/usr/local/sbin/ex0-status
 install -m 0644 /cdrom/ex0/ex0-status.service /target/etc/systemd/system/ex0-status.service
 install -m 0644 /cdrom/ex0/ex0-status.timer /target/etc/systemd/system/ex0-status.timer
 in-target systemctl enable ex0-status.timer
+# Only emergencies on the console, so that nothing covers the state: errors like
+# a systemd generator that finds no vsock filled the login screen (19.12.2026, VM).
+mkdir -p /target/etc/sysctl.d
+echo "kernel.printk = 3 4 1 3" > /target/etc/sysctl.d/20-ex0-console.conf
 
 # With an enrollment key on the stick the box installs EX0 and enrolls on its first
 # start, and keeps trying until it is enrolled (ex0-first-boot).
