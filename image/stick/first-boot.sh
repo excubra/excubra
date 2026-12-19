@@ -57,7 +57,9 @@ install_once() {
 		return
 	fi
 	w=$(mktemp -d) || { echo "mktemp failed"; return; }
-	if ! curl -fsSL --max-time 120 -o "$w/ex0-box.sh" "https://raw.githubusercontent.com/$REPO/v$v/image/ex0-box.sh" 2>"$w/err"; then
+	# EX0_RAW_BASE: the box test serves a checkout (test/box/run.sh), as for ex0-box.sh
+	raw=${EX0_RAW_BASE:-https://raw.githubusercontent.com/$REPO/v$v}
+	if ! curl -fsSL --max-time 120 -o "$w/ex0-box.sh" "$raw/image/ex0-box.sh" 2>"$w/err"; then
 		echo "could not download the installer of v$v: $(tail -1 "$w/err")"
 		rm -rf "$w"
 		return

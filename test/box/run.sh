@@ -11,6 +11,11 @@
 #   P…  ex0-box-pct.sh end to end on a pretend Proxmox (pve-stubs: the "container"
 #       is the machine itself), with ex0-box.sh downloading the latest signed
 #       release and the scripts of this checkout (EX0_RAW_BASE)
+#   S…  the install stick's first start (image/stick) on a machine as the stick
+#       leaves it: it installs and enrolls, or says on the login screen why not.
+#       The Debian installer itself needs a VM and is not part of this.
+#
+# Runs on Linux (the pve guest dev-excubra) and with Docker Desktop.
 #
 # Needs Docker, Go, python3 and the internet (apt, the NetBird repository, the
 # release on GitHub). It joins no overlay: the test server has no operator stack.
@@ -51,13 +56,20 @@ ARCH="$(docker info --format '{{.Architecture}}' | sed 's/aarch64/arm64/; s/x86_
 go build -o "$W/excubra" ./cmd/excubra
 CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -o "$W/excubra_linux_$ARCH" ./cmd/excubra
 docker build -q -t "$IMAGE" test/box >/dev/null
+# Where the boxes find this machine (host.docker.internal): Docker Desktop forwards
+# it to the host's loopback; on Linux it is the bridge's gateway, and the server and
+# the file server have to listen there.
+BIND=127.0.0.1
+if [ "$(uname -s)" = Linux ]; then
+  BIND="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+fi
 
 echo "== server"
 mkdir -p "$W/data"
 openssl rand -base64 32 > "$W/secret.key"
 cat > "$W/server.env" <<EOF
 EXCUBRA_DATA_DIR=$W/data
-EXCUBRA_INGEST_LISTEN=127.0.0.1:$PORT_INGEST
+EXCUBRA_INGEST_LISTEN=$BIND:$PORT_INGEST
 EXCUBRA_INGEST_PUBLIC_HOST=host.docker.internal:$PORT_INGEST
 EXCUBRA_OVERLAY_LISTEN=127.0.0.1:$PORT_CONSOLE
 EXCUBRA_SECRET_KEY_FILE=$W/secret.key
@@ -69,7 +81,7 @@ EXCUBRA_BLOCKLIST=off
 EOF
 "$W/excubra" server run --env-file "$W/server.env" > "$W/server.log" 2>&1 &
 SERVER_PID=$!
-python3 -m http.server "$PORT_FILES" --bind 127.0.0.1 --directory "$ROOT" > "$W/files.log" 2>&1 &
+python3 -m http.server "$PORT_FILES" --bind "$BIND" --directory "$ROOT" > "$W/files.log" 2>&1 &
 FILES_PID=$!
 for _ in $(seq 1 50); do [ -S "$W/data/mcp.sock" ] && break; sleep 0.2; done
 [ -S "$W/data/mcp.sock" ] || { echo "the server did not come up:"; tail -5 "$W/server.log"; exit 1; }
@@ -87,13 +99,22 @@ mcp ex0_create_site '{"tenant_id":"ten_test","slug":"lager","name":"Lager"}' >/d
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"filiale","name":"Filiale"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"werk","name":"Werk"}' >/dev/null
 mcp ex0_create_site '{"tenant_id":"ten_test","slug":"anbau","name":"Anbau"}' >/dev/null
+mcp ex0_create_site '{"tenant_id":"ten_test","slug":"stick","name":"Stick"}' >/dev/null
 
 # fresh <name>: a new machine; pkg <name>: the package of this working tree on it
 fresh() {
   docker rm -f "ex0box-$1" >/dev/null 2>&1 || true
-  docker run -d --name "ex0box-$1" --hostname "ex0box-$1" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+  docker run -d --name "ex0box-$1" --hostname "ex0box-$1" --add-host host.docker.internal:host-gateway \
+    --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
     --tmpfs /run --tmpfs /run/lock --tmpfs /tmp "$IMAGE" >/dev/null
-  for _ in $(seq 1 40); do docker exec "ex0box-$1" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && return 0; sleep 0.5; done
+  # "degraded" answers with exit status 1, and under pipefail a pipe into grep
+  # failed with it: in a container on Linux one mount always fails
+  local st
+  for _ in $(seq 1 40); do
+    st="$(docker exec "ex0box-$1" systemctl is-system-running 2>/dev/null || true)"
+    case "$st" in running|degraded) return 0 ;; esac
+    sleep 0.5
+  done
   echo "systemd did not come up in ex0box-$1" >&2; return 1
 }
 pkg() {
@@ -225,6 +246,73 @@ if wanted T7; then
     elif ! has "$W/T7.log" "key_invalid"; then fail T7 "the stranger was not told the key is used: $(tail -1 "$W/T7.log")"
     else pass T7; fi
   fi
+fi
+
+# ---- the install stick's first start ------------------------------------------------------
+# stick <name> <key> <version or ""> [<Environment=…>…]: a machine as the stick leaves it
+# (image/stick/late.sh: the login-screen status, the first-boot step and its key),
+# then its first start, with the scripts of this checkout.
+stick() {
+  local n="$1" key="$2" version="$3"; shift 3
+  fresh "$n"
+  docker cp -q image/stick/status.sh "ex0box-$n:/usr/local/sbin/ex0-status"
+  docker cp -q image/stick/first-boot.sh "ex0box-$n:/usr/local/sbin/ex0-first-boot"
+  local u; for u in ex0-status.service ex0-status.timer ex0-first-boot.service; do docker cp -q "image/stick/$u" "ex0box-$n:/etc/systemd/system/$u"; done
+  docker exec "ex0box-$n" sh -c 'chmod 755 /usr/local/sbin/ex0-status /usr/local/sbin/ex0-first-boot; mkdir -p /etc/excubra /etc/issue.d /etc/systemd/system/ex0-first-boot.service.d; touch /etc/issue'
+  docker exec "ex0box-$n" sh -c "umask 077; printf '%s\n' '$key' > /etc/excubra/first-boot.key"
+  [ -z "$version" ] || docker exec "ex0box-$n" sh -c "printf 'VERSION=%s\n' '$version' > /etc/excubra/first-boot.env"
+  { echo "[Service]"; echo "Environment=EX0_RAW_BASE=http://host.docker.internal:$PORT_FILES"; local e; for e in "$@"; do echo "Environment=$e"; done; } \
+    | docker exec -i "ex0box-$n" sh -c 'cat > /etc/systemd/system/ex0-first-boot.service.d/test.conf'
+  docker exec "ex0box-$n" sh -c 'systemctl daemon-reload && systemctl enable -q ex0-status.timer ex0-first-boot.service && systemctl start ex0-status.timer && systemctl start --no-block ex0-first-boot.service'
+}
+# fbstate <name> <word> <seconds>: wait until the first start says <word>
+fbstate() { local i; for i in $(seq 1 "$3"); do [ "$(docker exec "ex0box-$1" sed -n 1p /var/lib/ex0-first-boot/state 2>/dev/null)" = "$2" ] && return 0; sleep 1; done; return 1; }
+fbwhy() { docker exec "ex0box-$1" sh -c 'cat /var/lib/ex0-first-boot/state 2>/dev/null; tail -3 /var/log/ex0-first-boot.log 2>/dev/null' | tr '\n' ' ' | cut -c1-400; }
+# screen <name>: what a monitor on the box shows below the login prompt
+screen() { docker exec "ex0box-$1" cat /etc/issue.d/ex0.issue 2>/dev/null; }
+
+if wanted S1; then
+  echo "== S1: the stick's first start — EX0 installs, the box enrolls, the screen says so"
+  stick S1 "$(newkey site_stick)" ""
+  if ! fbstate S1 done 600; then fail S1 "the first start did not finish: $(fbwhy S1)"
+  else
+    B="$(boxid S1)"
+    if [ -z "$B" ] || ! screen S1 | grep -qF "enrolled as $B"; then fail S1 "the screen: $(screen S1 | tr '\n' '|')"
+    elif ! screen S1 | grep -qE '^  gateway +[0-9]'; then fail S1 "no gateway on the screen: $(screen S1 | tr '\n' '|')"
+    elif docker exec ex0box-S1 test -e /etc/excubra/first-boot.key; then fail S1 "the key file was left on the box"
+    elif [ "$(docker exec ex0box-S1 systemctl is-enabled ex0-first-boot.service 2>/dev/null)" != disabled ]; then fail S1 "the first-boot step did not switch itself off"
+    elif ! mcp ex0_site '{"site_id":"site_stick"}' | grep -qF "$B"; then fail S1 "the server does not have the box at its site"
+    else pass S1; fi
+  fi
+fi
+
+if wanted S2; then
+  echo "== S2: a key the server does not know — the first start stops, the screen says why"
+  stick S2 "$(newkey site_stick | sed -E 's/:[0-9a-hjkmnp-tv-z]{32}$/:abcdefghjkmnpqrstvwxyz0123456789/')" ""
+  if ! fbstate S2 refused 600; then fail S2 "not refused: $(fbwhy S2)"
+  elif ! screen S2 | grep -q 'first start STOPPED' || ! screen S2 | grep -q 'refused'; then fail S2 "the screen: $(screen S2 | tr '\n' '|')"
+  elif docker exec ex0box-S2 test -e /etc/excubra/first-boot.key; then fail S2 "a refused key was left on the box"
+  elif [ "$(docker exec ex0box-S2 systemctl is-enabled ex0-first-boot.service 2>/dev/null)" != disabled ]; then fail S2 "it goes on trying a refused key"
+  else pass S2; fi
+fi
+
+if wanted S3; then
+  echo "== S3: the server cannot be reached — EX0 is installed, the agent keeps trying, the screen says so"
+  stick S3 "$(newkey site_stick | sed -E "s/:$PORT_INGEST:/:1:/")" "" EX0_ENROLL_WAIT=10
+  if ! fbstate S3 waiting 600; then fail S3 "not waiting: $(fbwhy S3)"
+  elif ! screen S3 | grep -q 'waiting for the enrollment'; then fail S3 "the screen: $(screen S3 | tr '\n' '|')"
+  elif ! docker exec ex0box-S3 test -e /var/lib/excubra-agent/enroll; then fail S3 "the agent does not hold the key any more"
+  else pass S3; fi
+fi
+
+if wanted S4; then
+  echo "== S4: the installer cannot be downloaded — failed, the next try and the reason on the screen"
+  stick S4 "$(newkey site_stick)" 0.0.1 "EX0_RAW_BASE=http://host.docker.internal:1/nothing"
+  if ! fbstate S4 failed 120; then fail S4 "not failed: $(fbwhy S4)"
+  elif ! screen S4 | grep -q 'FAILED (try 1), next try' || ! screen S4 | grep -q 'could not download the installer'; then fail S4 "the screen: $(screen S4 | tr '\n' '|')"
+  elif ! docker exec ex0box-S4 test -e /etc/excubra/first-boot.key; then fail S4 "the key is gone though nothing was installed"
+  elif [ "$(docker exec ex0box-S4 systemctl is-active ex0-first-boot.service)" != active ]; then fail S4 "it does not go on trying"
+  else pass S4; fi
 fi
 
 # ---- ex0-box-pct.sh on a pretend Proxmox --------------------------------------------------
