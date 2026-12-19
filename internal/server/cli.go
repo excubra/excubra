@@ -27,6 +27,7 @@ import (
 	"github.com/excubra/excubra/internal/server/maptiles"
 	"github.com/excubra/excubra/internal/server/mcp"
 	"github.com/excubra/excubra/internal/server/remote"
+	"github.com/excubra/excubra/internal/server/report"
 	"github.com/excubra/excubra/internal/server/selfupdate"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/version"
@@ -1040,12 +1041,65 @@ func remoteCmd(args []string) error {
 			fmt.Println("(no site has remote access)")
 			return nil
 		}
+		nets, _ := st.RemoteNets(ctx, "")
 		for _, r := range rows {
 			fmt.Printf("%s\t%s\tenabled=%v\tstate=%s\tpeer=%s\t%s\n", r.SiteID, r.CIDR, r.Enabled, r.State, orDash(r.PeerIP), r.Detail)
+			for _, n := range nets {
+				if n.SiteID == r.SiteID {
+					fmt.Printf("  + %s\t%s\tresource=%s\n", n.CIDR, orDash(n.Note), orDash(n.ResourceID))
+				}
+			}
 		}
 		return nil
+	case len(rest) >= 4 && rest[0] == "net" && rest[1] == "add":
+		// a further network or host beside the box's LAN (ADR-0016 §5)
+		n, err := svc.AddNet(ctx, rest[2], rest[3], strings.Join(rest[4:], " "), "cli")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\t+ %s\t%s\tresource=%s\n", n.SiteID, n.CIDR, orDash(n.Note), orDash(n.ResourceID))
+		return nil
+	case len(rest) == 4 && rest[0] == "net" && rest[1] == "remove":
+		if err := svc.RemoveNet(ctx, rest[2], rest[3], "cli"); err != nil {
+			return err
+		}
+		fmt.Printf("%s\t- %s\n", rest[2], rest[3])
+		return nil
 	}
-	return fmt.Errorf("usage: excubra server remote test | status | peers | reconcile | enable <site_id> <cidr> | disable <site_id>")
+	return fmt.Errorf("usage: excubra server remote test | status | peers | reconcile | enable <site_id> <cidr> | disable <site_id> | net add <site_id> <cidr> [note] | net remove <site_id> <cidr>")
+}
+
+// reportCmd prints a customer's monthly report as Markdown (default: last month).
+func reportCmd(args []string) error {
+	fs := flag.NewFlagSet("excubra server report", flag.ContinueOnError)
+	envFile := fs.String("env-file", "", "server env file")
+	rest, flags := cliArgs(args)
+	if err := fs.Parse(flags); err != nil {
+		return err
+	}
+	if len(rest) < 1 || len(rest) > 2 {
+		return fmt.Errorf("usage: excubra server report <tenant_id> [YYYY-MM]")
+	}
+	st, cfg, err := cliStore(*envFile)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+	loc, err := time.LoadLocation(cfg.Timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	now := time.Now().In(loc)
+	month := now.AddDate(0, 0, -now.Day()).Format("2006-01")
+	if len(rest) == 2 {
+		month = rest[1]
+	}
+	r, err := report.Build(context.Background(), st, rest[0], month, loc, time.Now())
+	if err != nil {
+		return err
+	}
+	fmt.Print(r.Markdown())
+	return nil
 }
 
 // aiCmd runs an assessment from the shell, or checks the provider.

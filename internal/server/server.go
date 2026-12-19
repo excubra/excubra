@@ -18,6 +18,8 @@ const usage = `usage: excubra server <command> [flags]
   tenant add <slug> <name> | list
   site   add <tenant_id> <slug> <name> | list
   box    list | assign <box_id> <site_id> | unassign <box_id>
+  remote status | enable <site_id> <cidr> | net add <site_id> <cidr> [note] | net remove <site_id> <cidr>
+  report <tenant_id> [YYYY-MM]   (the monthly report as Markdown, default last month)
   backup <dir>
   prune  --keep <days>
 
@@ -64,6 +66,8 @@ func Main(args []string) error {
 		return remoteCmd(args)
 	case "ai":
 		return aiCmd(args)
+	case "report":
+		return reportCmd(args)
 	case "mcp":
 		return mcpCmd(args)
 	case "backup":

@@ -14,6 +14,7 @@ import OverviewPage from "@/pages/overview"
 import TenantsPage from "@/pages/tenants"
 import SitesPage from "@/pages/sites"
 import TenantPage from "@/pages/tenant"
+import ReportPage from "@/pages/report"
 import SitePage from "@/pages/site"
 import DevicePage from "@/pages/device"
 import HostPage from "@/pages/host"
@@ -56,19 +57,20 @@ export default function App() {
     <TooltipProvider>
     <SidebarProvider>
       <AppSidebar me={me.data} onSearch={() => setOpen(true)} />
-      <SidebarInset className="@container/main h-svh overflow-hidden">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
+      <SidebarInset className="@container/main h-svh overflow-hidden print:h-auto print:overflow-visible">
+        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4 print:hidden">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4 sm:mr-2" />
           <div id="crumbs" className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" />
           <div className="hidden sm:block"><Clock /></div>
         </header>
-        <main id="main" className="flex-1 overflow-y-auto">
+        <main id="main" className="flex-1 overflow-y-auto print:overflow-visible">
           <div className="flex flex-col gap-6 p-4 md:p-6">
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/tenants" element={<TenantsPage />} />
               <Route path="/tenants/:id" element={<TenantPage />} />
+              <Route path="/tenants/:id/report" element={<ReportPage />} />
               <Route path="/sites" element={<SitesPage />} />
               <Route path="/sites/:id" element={<SitePage />} />
               <Route path="/devices/:id" element={<DevicePage />} />

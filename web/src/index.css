@@ -181,3 +181,12 @@ html { color-scheme: dark; }
 
 /* A light console (someone switched the theme) wants the tiles as they are. */
 html[data-theme="light"] .ex0-map .leaflet-tile-pane, .light .ex0-map .leaflet-tile-pane { filter: none; }
+
+/* The monthly report prints on paper: no sidebar, no frame, black on white. */
+@media print {
+  @page { margin: 16mm 14mm; }
+  [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sonner-toaster] { display: none !important; }
+  html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
+  .ex0-report, .ex0-report * { color: #000 !important; border-color: #bbb !important; }
+  .ex0-report { max-width: none; }
+}

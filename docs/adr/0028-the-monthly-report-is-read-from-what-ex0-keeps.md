@@ -1,0 +1,63 @@
+# ADR-0028: The monthly report is read from what EX0 keeps
+
+Status: accepted · Date: 2026-12-19
+
+## Context
+
+Support contracts for small infrastructures ask the service provider for a
+report once a month: which systems were watched, how available they were, which
+outages there were and for how long, what the security monitoring noticed and
+what is still open. Without it in EX0 the report is written by hand from the
+console, every month, for every customer, and an auditor finds a document whose
+numbers nobody can trace.
+
+Everything the report needs is already stored: the state transitions in the
+tenant's day files (ADR-0005) with box time and server time, the findings with
+first sighting and resolution, the hosts with the day they were added, the
+maintenance windows as events.
+
+## Decision
+
+1. **One report per customer and calendar month**, in the house's time zone
+   (`EXCUBRA_TIMEZONE`), built on request by `internal/server/report` from the stored
+   data. Nothing new is recorded for it and nothing is stored about it: asked
+   again, it says the same, because its sources do not change after the fact.
+2. **What it holds.** Per site: the boxes with their version, each watched host
+   with availability, number of outages and downtime, the outages with start and
+   end, the stretches in which a box could not report, the maintenance windows
+   and the new devices. For the customer: the security alerts of the month, the
+   findings that opened and were resolved, the findings still open, worst first.
+3. **How it counts.** An outage runs from the first failed check of the down
+   transition (`since`) to the first success of the up transition. One that
+   began before the month starts at the month's first moment; one still going on
+   ends at the report's end and is marked as lasting. Availability is the share
+   of the watched time a host was up; a host added during the month is watched
+   from that moment. Maintenance windows suppress transitions (ADR-0004), so
+   they never count as outages. While a box is silent its hosts are frozen: the
+   report shows the silence on its own, with the note that outages in it could
+   not be seen, and does not guess.
+4. **Where.** Console: Kunde → Monatsbericht, a page that prints (the browser's
+   print to paper or PDF) and a Markdown download, audited as `report.download`.
+   CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at
+   the moment of the request and says so. The Markdown is German and has a
+   golden file (`fixtures/report/monthly.md`).
+
+## Rejected
+
+- **A report generator with templates or PDF rendering on the server.** A
+  dependency (ADR-0008) for what the browser's print does.
+- **Storing monthly figures.** A second truth beside the events that drifts from
+  them the first time a host is renamed.
+- **Sending it by mail on the first of the month.** The server sends nothing to
+  customers; a person looks at the report before it leaves. A schedule can come
+  later, through the webhook, when a CRM asks for it.
+- **Counting the silence of a box as downtime of its hosts.** That would be a
+  guess in a document an auditor reads.
+
+## Consequences
+
+- Hosts deleted during the month are not in the report: their events remain,
+  the host does not. A person who removes a host before the report is made
+  removes it from the report.
+- The report is as good as the transitions: a host watched with the wrong check
+  is reported as available.

@@ -1878,6 +1878,13 @@ func (s *Store) OpenFindings(ctx context.Context, tenantID string) ([]Finding, e
 	return s.findings(ctx, `SELECT `+findingCols+` FROM findings WHERE resolved_at IS NULL AND tenant_id = ?`+order, tenantID)
 }
 
+// FindingsDuring returns a tenant's findings that were open at some moment in
+// [from, to): opened before to and not resolved before from.
+func (s *Store) FindingsDuring(ctx context.Context, tenantID string, from, to time.Time) ([]Finding, error) {
+	return s.findings(ctx, `SELECT `+findingCols+` FROM findings WHERE tenant_id = ? AND first_seen < ? AND (resolved_at IS NULL OR resolved_at >= ?)
+		ORDER BY first_seen, id`, tenantID, ts(to), ts(from))
+}
+
 // FindingsForDevice returns the open findings of a device plus those resolved since.
 func (s *Store) FindingsForDevice(ctx context.Context, deviceID string, resolvedSince time.Time) ([]Finding, error) {
 	return s.findings(ctx, `SELECT `+findingCols+` FROM findings WHERE device_id = ? AND (resolved_at IS NULL OR resolved_at >= ?)

@@ -1,0 +1,195 @@
+package report
+
+import (
+	"context"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/wire"
+)
+
+var update = flag.Bool("update", false, "rewrite fixtures/report from the code")
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// month builds a November with everything a report shows: an outage that began
+// in October, one inside the month, one still going on at its end, a host that
+// joined on the 20th, a box that was silent, a maintenance window, a new device,
+// an alert, and findings that opened, were resolved, and are still open.
+func month(t *testing.T) (*store.Store, *time.Location) {
+	t.Helper()
+	loc, err := time.LoadLocation("Europe/Berlin")
+	must(t, err)
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	ctx := context.Background()
+	at := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
+		must(t, err)
+		return v.UTC()
+	}
+	t0 := at("2026-09-01 08:00")
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_m", Name: "Muster GmbH", CreatedAt: t0}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_w", TenantID: "ten_m", Name: "Werk", CreatedAt: t0}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_l", TenantID: "ten_m", Name: "Lager", CreatedAt: t0}))
+	must(t, st.CreateBox(ctx, store.Box{ID: "box_w", SiteID: "site_w", Name: "muster-box", HWID: "hw", CertSerial: "1", CertNotAfter: t0.Add(1000 * time.Hour), EnrolledAt: t0}))
+	must(t, st.UpdateBoxHeartbeat(ctx, "box_w", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
+	for _, h := range []store.Host{
+		{ID: "hst_fs", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "fileserver", Address: "192.0.2.10", CreatedAt: t0},
+		{ID: "hst_fw", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "firewall", Address: "192.0.2.1", CreatedAt: t0},
+		{ID: "hst_nas", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "nas", Address: "192.0.2.20", CreatedAt: t0},
+		{ID: "hst_new", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "drucker", Address: "192.0.2.30", CreatedAt: at("2026-11-20 00:00")},
+	} {
+		must(t, st.CreateHost(ctx, h))
+	}
+	n := 0
+	put := func(e event.Event) {
+		n++
+		e.ID = "evt_" + e.OccurredAt.Format("20060102150405") + string(rune('a'+n))
+		e.TenantID, e.SiteID = "ten_m", "site_w"
+		must(t, st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+	}
+	host := func(tp event.Type, hostID, name, occurred, since string, downFor int64) {
+		e := event.New(tp, at(occurred))
+		s := at(since)
+		e.Since, e.HostID, e.BoxID, e.Host = &s, hostID, "box_w", &event.HostRef{Name: name}
+		if tp == event.HostUp {
+			e.Details = map[string]any{"down_for_s": downFor}
+		}
+		put(e)
+	}
+	// fileserver: down since 31.10. 23:00, back 01.11. 01:30 (the up run began 01:28)
+	host(event.HostDown, "hst_fs", "fileserver", "2026-10-31 23:03", "2026-10-31 23:00", 0)
+	host(event.HostUp, "hst_fs", "fileserver", "2026-11-01 01:30", "2026-11-01 01:28", 8880)
+	// fileserver again inside the month: 45 minutes
+	host(event.HostDown, "hst_fs", "fileserver", "2026-11-03 08:15", "2026-11-03 08:12", 0)
+	host(event.HostUp, "hst_fs", "fileserver", "2026-11-03 08:59", "2026-11-03 08:57", 2700)
+	// nas: down on the last evening and not back
+	host(event.HostDown, "hst_nas", "nas", "2026-11-30 22:03", "2026-11-30 22:00", 0)
+	// the box was silent for 25 minutes
+	sil := event.New(event.BoxSilent, at("2026-11-12 14:05"))
+	s1 := at("2026-11-12 14:00")
+	sil.Since, sil.BoxID = &s1, "box_w"
+	put(sil)
+	back := event.New(event.BoxBack, at("2026-11-12 14:25"))
+	back.Since, back.BoxID = &s1, "box_w"
+	put(back)
+	put(event.New(event.MaintenanceStarted, at("2026-11-07 06:00")))
+	dn := event.New(event.DeviceNew, at("2026-11-09 10:00"))
+	dn.Device = &event.DeviceRef{IP: "192.0.2.77", MAC: "02:00:00:00:00:77"}
+	put(dn)
+	al := event.New(event.SecurityAlert, at("2026-11-18 03:12"))
+	al.Severity = event.Critical
+	al.Device = &event.DeviceRef{IP: "192.0.2.66", Hostname: "pc-17"}
+	al.Details = map[string]any{"title": "Zugriff auf einen Köder-Port"}
+	put(al)
+	// an October event and a December event stay out
+	put(event.New(event.DeviceNew, at("2026-10-15 10:00")))
+	put(event.New(event.DeviceNew, at("2026-12-01 00:00")))
+
+	dev, _, _, err := st.UpsertSighting(ctx, "ten_m", "site_w", wire.Sighting{IP: "192.0.2.10", MAC: "02:00:00:00:00:10", Hostname: "fileserver"}, t0)
+	must(t, err)
+	f := func(id, rule, sev, title string) store.Finding {
+		return store.Finding{ID: id, TenantID: "ten_m", SiteID: "site_w", DeviceID: dev.ID, ConnectorID: "scan", Rule: rule, Key: "k", Severity: sev, Title: title}
+	}
+	// open since October, still open; opened in November and resolved; opened in November, open
+	must(t, st.UpsertFinding(ctx, f("fnd_1", "scan.smb1", "high", "SMB 1 ist an"), at("2026-10-20 09:00")))
+	must(t, st.UpsertFinding(ctx, f("fnd_2", "scan.telnet", "high", "Telnet offen"), at("2026-11-05 09:00")))
+	must(t, st.UpsertFinding(ctx, f("fnd_3", "scan.cert", "medium", "Zertifikat läuft ab"), at("2026-11-10 09:00")))
+	_, err = st.SyncFindings(ctx, "scan", []store.Finding{f("fnd_1", "scan.smb1", "high", "SMB 1 ist an"), f("fnd_3", "scan.cert", "medium", "Zertifikat läuft ab")}, at("2026-11-21 09:00"))
+	must(t, err)
+	// resolved in October: not part of November
+	must(t, st.UpsertFinding(ctx, store.Finding{ID: "fnd_4", TenantID: "ten_m", SiteID: "site_w", DeviceID: dev.ID, ConnectorID: "old", Rule: "old.rule", Key: "k", Severity: "low", Title: "alt"}, at("2026-10-01 09:00")))
+	_, err = st.SyncFindings(ctx, "old", nil, at("2026-10-02 09:00"))
+	must(t, err)
+	return st, loc
+}
+
+func TestMonthlyReport(t *testing.T) {
+	st, loc := month(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC)
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, now)
+	must(t, err)
+	if r.Partial || len(r.Sites) != 2 {
+		t.Fatalf("report: partial=%v sites=%d", r.Partial, len(r.Sites))
+	}
+	var w Site
+	for _, s := range r.Sites {
+		if s.ID == "site_w" {
+			w = s
+		}
+	}
+	hosts := map[string]Host{}
+	for _, h := range w.Hosts {
+		hosts[h.Name] = h
+	}
+	// 1 h 28 min from the start of the month plus 45 min
+	if fs := hosts["fileserver"]; fs.Outages != 2 || fs.Down.Std() != 88*time.Minute+45*time.Minute {
+		t.Fatalf("fileserver: %+v", fs)
+	}
+	// 22:00 to the end of the month, open
+	if nas := hosts["nas"]; nas.Outages != 1 || nas.Down.Std() != 2*time.Hour {
+		t.Fatalf("nas: %+v", nas)
+	}
+	if fw := hosts["firewall"]; fw.Outages != 0 || fw.Uptime != 100 {
+		t.Fatalf("firewall: %+v", fw)
+	}
+	// watched from the 20th
+	if d := hosts["drucker"]; d.Watched.Std() != 11*24*time.Hour || d.SinceDay != "20.11." {
+		t.Fatalf("new host: %+v", d)
+	}
+	if len(w.Silences) != 1 || w.SilentTotal.Std() != 25*time.Minute || w.Maintenance != 1 || w.NewDevices != 1 {
+		t.Fatalf("site: silences=%+v maint=%d new=%d", w.Silences, w.Maintenance, w.NewDevices)
+	}
+	if sec := r.Security; len(sec.Alerts) != 1 || sec.Opened != 2 || sec.Resolved != 1 || len(sec.Open) != 2 || sec.OpenCount["high"] != 1 || sec.OpenCount["medium"] != 1 {
+		t.Fatalf("security: %+v", sec)
+	}
+
+	got := r.Markdown()
+	path := filepath.Join("..", "..", "..", "fixtures", "report", "monthly.md")
+	if *update {
+		must(t, os.WriteFile(path, []byte(got), 0o644))
+	}
+	want, err := os.ReadFile(path)
+	must(t, err)
+	if got != string(want) {
+		t.Fatalf("markdown differs from %s (go test ./internal/server/report -update):\n%s", path, got)
+	}
+}
+
+// A month that runs is cut at the moment of the report; one that has not begun is refused.
+func TestMonthlyReportWhileTheMonthRuns(t *testing.T) {
+	st, loc := month(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, now)
+	must(t, err)
+	if !r.Partial || !r.To.Equal(now) {
+		t.Fatalf("partial: %v to=%v", r.Partial, r.To)
+	}
+	for _, s := range r.Sites {
+		for _, o := range s.Outages {
+			if o.Name == "nas" {
+				t.Fatal("an outage of the 30th in a report of the 15th")
+			}
+		}
+	}
+	if _, err := Build(ctx, st, "ten_m", "2026-12", loc, now); err == nil {
+		t.Fatal("a month that has not begun")
+	}
+	if _, err := Build(ctx, st, "ten_m", "11/2026", loc, now); err == nil {
+		t.Fatal("a month in the wrong form")
+	}
+}
