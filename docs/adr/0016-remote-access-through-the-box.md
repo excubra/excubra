@@ -1,6 +1,6 @@
 # ADR-0016: Remote access through the box — the customer LAN in the operator's overlay
 
-Status: accepted · Date: 2026-09-12 · Amended 2026-09-12 (the box image is one package) · ADR-0024 §4 adds a LAN outside RFC 1918, declared per site
+Status: accepted · Date: 2026-09-12 · Amended 2026-09-12 (the box image is one package) · ADR-0024 §4 adds a LAN outside RFC 1918, declared per site · §5 further networks per site added 2026-12-19
 
 ## Context
 
@@ -60,6 +60,20 @@ opened at the customer.
 4. **Overlapping LANs are refused**, not remapped. Two sites with 192.168.0.0/24
    cannot both be on; the console says which one is in the way. Address translation
    on the box (NETMAP) is a later step and gets its own decision.
+5. **A site may give more than the box's LAN** (2026-12-19). Beside the LAN the
+   box sits in, a person adds further networks or single hosts in the console
+   (Standort → Technik → Fernzugriff → Weitere Netze), each with a short name.
+   Each is one more resource in the site's network, routed by the same box: the
+   box masquerades, so a server network behind the customer's router is reached
+   when that router lets the box through. A customer who allows the
+   technicians its management network and two servers, and nothing else, gets
+   exactly that, where before the only choice was one network, the box's own.
+   The rules are the LAN's: private or declared (ADR-0024 §4), no overlap with
+   the site's own networks, another site's, the overlay or a hand-built route.
+   A host may be a /32, a LAN may not. Switched off and on with the LAN, deleted
+   with its network (the rows stay and return with it), taken away on its own;
+   audit `remote.net_add` and `remote.net_remove`. Narrowing by port or protocol
+   is not part of it: the policy is still "technicians → LANs, all protocols".
 
 ## Rejected
 

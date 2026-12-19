@@ -215,7 +215,8 @@ export interface RemoteAccessRow { SiteID: string; TenantID: string; BoxID: stri
 /** other: networks outside RFC 1918 the box sits in; declared: those an operator
  *  said are this site's own LAN. One in other and not in declared takes that
  *  statement before it can be switched on. */
-export interface SiteRemote { configured: boolean; access: RemoteAccessRow | null; suggested: string; boxOperator: string; boxOpIp: string; labels: Record<string, string>; other: string[] | null; declared: string[] | null }
+export interface RemoteNet { SiteID: string; CIDR: string; Note: string; ResourceID: string; AddedBy: string; AddedAt: string }
+export interface SiteRemote { configured: boolean; access: RemoteAccessRow | null; suggested: string; boxOperator: string; boxOpIp: string; labels: Record<string, string>; other: string[] | null; declared: string[] | null; nets: RemoteNet[] | null }
 export interface NetbirdSettings { url: string; hasToken: boolean; techGroup: string; lanGroup: string; boxGroup: string }
 export interface AISettings { provider: string; url: string; model: string; hasKey: boolean }
 export interface AIPriority { title: string; why: string; action: string; device_id?: string; severity: string }

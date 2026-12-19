@@ -535,6 +535,52 @@ func (s *Store) RemoteAccess(ctx context.Context, siteID string) (RemoteAccess, 
 	return r, wrap("remote access", err)
 }
 
+// RemoteNets returns a site's further networks, every site's for "".
+func (s *Store) RemoteNets(ctx context.Context, siteID string) ([]RemoteNet, error) {
+	rows, err := s.main.QueryContext(ctx, `SELECT site_id, cidr, note, resource_id, added_by, added_at FROM remote_nets
+		WHERE ? = '' OR site_id = ? ORDER BY site_id, added_at, cidr`, siteID, siteID)
+	if err != nil {
+		return nil, wrap("remote nets", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []RemoteNet
+	for rows.Next() {
+		var n RemoteNet
+		var added string
+		if err := rows.Scan(&n.SiteID, &n.CIDR, &n.Note, &n.ResourceID, &n.AddedBy, &added); err != nil {
+			return nil, wrap("remote nets", err)
+		}
+		n.AddedAt = parseTS(added)
+		out = append(out, n)
+	}
+	return out, wrap("remote nets", rows.Err())
+}
+
+// SetRemoteNet inserts or replaces one of a site's further networks.
+func (s *Store) SetRemoteNet(ctx context.Context, n RemoteNet) error {
+	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO remote_nets (site_id, cidr, note, resource_id, added_by, added_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		n.SiteID, n.CIDR, n.Note, n.ResourceID, n.AddedBy, ts(n.AddedAt))
+	return wrap("set remote net", err)
+}
+
+// SetRemoteNetResource records the resource a further network got in the
+// stack; ErrNotFound when the network was taken away meanwhile.
+func (s *Store) SetRemoteNetResource(ctx context.Context, siteID, cidr, resourceID string) error {
+	return s.exec1(ctx, "set remote net resource", `UPDATE remote_nets SET resource_id = ? WHERE site_id = ? AND cidr = ?`, resourceID, siteID, cidr)
+}
+
+// ClearRemoteNetResources forgets a site's resources after its network in the
+// stack was deleted; the further networks stay and come back with the network.
+func (s *Store) ClearRemoteNetResources(ctx context.Context, siteID string) error {
+	_, err := s.main.ExecContext(ctx, `UPDATE remote_nets SET resource_id = '' WHERE site_id = ?`, siteID)
+	return wrap("clear remote net resources", err)
+}
+
+// DeleteRemoteNet removes one of a site's further networks.
+func (s *Store) DeleteRemoteNet(ctx context.Context, siteID, cidr string) error {
+	return s.exec1(ctx, "delete remote net", `DELETE FROM remote_nets WHERE site_id = ? AND cidr = ?`, siteID, cidr)
+}
+
 // RemoteAccesses returns every row.
 func (s *Store) RemoteAccesses(ctx context.Context) ([]RemoteAccess, error) {
 	rows, err := s.main.QueryContext(ctx, `SELECT `+remoteCols+` FROM remote_access ORDER BY tenant_id, site_id`)

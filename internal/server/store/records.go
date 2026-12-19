@@ -189,6 +189,18 @@ type RemoteAccess struct {
 	UpdatedAt    time.Time
 }
 
+// RemoteNet is a further network or host a site gives the technicians beside
+// the LAN its box sits in: another resource in the site's network, routed
+// through the same box (ADR-0016 §7).
+type RemoteNet struct {
+	SiteID     string
+	CIDR       string
+	Note       string
+	ResourceID string
+	AddedBy    string
+	AddedAt    time.Time
+}
+
 // Remote access states.
 const (
 	RemoteKey     = "key"     // setup key created, the box has not fetched it yet

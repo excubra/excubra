@@ -105,6 +105,15 @@ func (f *Fake) Handler() http.Handler {
 				}
 			}
 			w.WriteHeader(200)
+		case len(parts) == 4 && parts[0] == "networks" && parts[2] == "resources" && r.Method == "DELETE":
+			var keep []Resource
+			for _, res := range f.Res[parts[1]] {
+				if res.ID != parts[3] {
+					keep = append(keep, res)
+				}
+			}
+			f.Res[parts[1]] = keep
+			w.WriteHeader(200)
 		case len(parts) == 3 && parts[0] == "networks" && parts[2] == "routers" && r.Method == "POST":
 			rt := Router{ID: f.id("rtr"), Peer: body["peer"].(string), Masquerade: body["masquerade"].(bool), Enabled: true}
 			f.Routers[parts[1]] = append(f.Routers[parts[1]], rt)

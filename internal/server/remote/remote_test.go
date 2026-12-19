@@ -466,3 +466,131 @@ func TestALANOutsideRFC1918NeedsADeclaration(t *testing.T) {
 		t.Fatalf("a private network is not written into the declarations: %v", site.LocalNets)
 	}
 }
+
+// A site may give the technicians more than the LAN its box sits in (ADR-0016
+// §7): a server network the box reaches through the customer's router, or one
+// server in it. Each is a resource in the site's network, routed by the same box,
+// switched off and on with the LAN, gone with it, and taken away on its own.
+func TestFurtherNetworksRideOnTheSitesLAN(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	must(t, w.svc.SaveSettings(ctx, w.srv.URL, "tok", "", "", ""))
+
+	// nothing before the site's LAN is set up
+	if _, err := w.svc.AddNet(ctx, "site_a", "10.20.0.0/24", "Server", "jeremia"); !errors.Is(err, ErrNoAccess) {
+		t.Fatalf("before the LAN: %v", err)
+	}
+	_, err := w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+	must(t, err)
+
+	// added while the box is not yet in the stack: stored, the wiring brings it
+	n, err := w.svc.AddNet(ctx, "site_a", "10.20.0.0/24", "Server", "jeremia")
+	must(t, err)
+	if n.CIDR != "10.20.0.0/24" || n.ResourceID != "" || n.AddedBy != "jeremia" {
+		t.Fatalf("added early: %+v", n)
+	}
+	// one host, written without a mask
+	n, err = w.svc.AddNet(ctx, "site_a", " 10.30.0.5 ", "", "jeremia")
+	must(t, err)
+	if n.CIDR != "10.30.0.5/32" {
+		t.Fatalf("a host: %+v", n)
+	}
+	for _, c := range []struct {
+		cidr, note string
+		want       error
+	}{
+		{"192.168.10.64/26", "", ErrOverlap}, // inside the box's LAN
+		{"10.20.0.128/25", "", ErrOverlap},   // inside a network the site has
+		{"8.8.8.8", "", ErrNotDeclared},      // public and nobody's LAN
+		{"127.0.0.1", "", ErrBadCIDR},        // never a network of hosts
+		{"10.40.0.0/24", "Server\nDROP", ErrBadNote},
+		{"10.40.0.0/24", strings.Repeat("x", 41), ErrBadNote},
+	} {
+		if _, err := w.svc.AddNet(ctx, "site_a", c.cidr, c.note, "jeremia"); !errors.Is(err, c.want) {
+			t.Fatalf("%q %q: %v, want %v", c.cidr, c.note, err, c.want)
+		}
+	}
+
+	// the box joins: LAN and both further networks in one network, one router
+	w.report(t, "box_a", wire.NetbirdConnected, "100.90.0.7")
+	w.fake.Peers = []netbird.Peer{{ID: "peer_box_a", Hostname: "muster-box", IP: "100.90.0.7", Connected: true}}
+	w.svc.Reconcile(ctx)
+	ra, _ := w.st.RemoteAccess(ctx, "site_a")
+	if ra.State != store.RemoteActive {
+		t.Fatalf("wiring: %+v", ra)
+	}
+	res := w.fake.Res[ra.NetworkID]
+	got := map[string]string{}
+	for _, r := range res {
+		if !r.Enabled {
+			t.Fatalf("resource off after wiring: %+v", r)
+		}
+		got[r.Address] = r.Name
+	}
+	if len(res) != 3 || got["192.168.10.0/24"] != "Muster GmbH · Werk" || got["10.20.0.0/24"] != "Muster GmbH · Werk · Server" || got["10.30.0.5/32"] != "Muster GmbH · Werk · 10.30.0.5/32" || len(w.fake.Routers[ra.NetworkID]) != 1 {
+		t.Fatalf("resources: %+v routers=%d", res, len(w.fake.Routers[ra.NetworkID]))
+	}
+	// another site cannot take a network this site routes
+	_, err = w.svc.Enable(ctx, "site_b", "10.20.0.0/16", "jeremia")
+	if !errors.Is(err, ErrOverlap) || !strings.Contains(err.Error(), "10.20.0.0/24") {
+		t.Fatalf("a further network was not in the way: %v", err)
+	}
+
+	// added while the LAN is active: in the stack at once
+	n, err = w.svc.AddNet(ctx, "site_a", "172.16.5.0/24", "Drucker", "jeremia")
+	must(t, err)
+	if n.ResourceID == "" || len(w.fake.Res[ra.NetworkID]) != 4 {
+		t.Fatalf("added late: %+v res=%d", n, len(w.fake.Res[ra.NetworkID]))
+	}
+
+	// off with the LAN, and on again with it
+	_, err = w.svc.Disable(ctx, "site_a", "jeremia")
+	must(t, err)
+	for _, r := range w.fake.Res[ra.NetworkID] {
+		if r.Enabled {
+			t.Fatalf("still on after disable: %+v", r)
+		}
+	}
+	_, err = w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+	must(t, err)
+	for _, r := range w.fake.Res[ra.NetworkID] {
+		if !r.Enabled {
+			t.Fatalf("still off after enable: %+v", r)
+		}
+	}
+
+	// taken away on its own: the resource leaves, the rest stays
+	must(t, w.svc.RemoveNet(ctx, "site_a", "10.30.0.5", "jeremia"))
+	if len(w.fake.Res[ra.NetworkID]) != 3 {
+		t.Fatalf("after removing a host: %+v", w.fake.Res[ra.NetworkID])
+	}
+	if err := w.svc.RemoveNet(ctx, "site_a", "10.30.0.5/32", "jeremia"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("removed twice: %v", err)
+	}
+
+	// remove deletes the network; the further networks stay and return with it
+	must(t, w.svc.Remove(ctx, "site_a", "jeremia"))
+	nets, _ := w.st.RemoteNets(ctx, "site_a")
+	if len(nets) != 2 || nets[0].ResourceID != "" || nets[1].ResourceID != "" {
+		t.Fatalf("after remove: %+v", nets)
+	}
+	ra, err = w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+	must(t, err)
+	if len(w.fake.Res[ra.NetworkID]) != 3 {
+		t.Fatalf("not back with the LAN: %+v", w.fake.Res[ra.NetworkID])
+	}
+
+	entries, _ := w.st.AuditEntries(ctx, 50, 0)
+	var adds, removes int
+	for _, e := range entries {
+		switch e.Action {
+		case "remote.net_add":
+			adds++
+		case "remote.net_remove":
+			removes++
+		}
+	}
+	if adds != 3 || removes != 1 {
+		t.Fatalf("audit: %d adds, %d removes", adds, removes)
+	}
+}

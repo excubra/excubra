@@ -223,6 +223,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/sites/{id}/remote/enable", s.auth(s.remoteEnable))
 	mux.Handle("POST /api/sites/{id}/remote/disable", s.auth(s.remoteDisable))
 	mux.Handle("POST /api/sites/{id}/remote/remove", s.auth(s.remoteRemove))
+	mux.Handle("POST /api/sites/{id}/remote/nets", s.auth(s.remoteNetAdd))
+	mux.Handle("POST /api/sites/{id}/remote/nets/remove", s.auth(s.remoteNetRemove))
 	mux.Handle("GET /api/settings/netbird", s.auth(s.apiRemoteSettings))
 	mux.Handle("POST /api/settings/netbird", s.auth(s.remoteSettingsSave))
 	mux.Handle("POST /api/settings/netbird/test", s.auth(s.remoteSettingsTest))

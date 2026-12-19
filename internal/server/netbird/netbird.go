@@ -171,6 +171,11 @@ func (c *Client) Resources(ctx context.Context, networkID string) ([]Resource, e
 	return out, c.do(ctx, http.MethodGet, "/api/networks/"+networkID+"/resources", nil, &out)
 }
 
+// DeleteResource removes one resource from a network.
+func (c *Client) DeleteResource(ctx context.Context, networkID, resourceID string) error {
+	return c.do(ctx, http.MethodDelete, "/api/networks/"+networkID+"/resources/"+resourceID, nil, nil)
+}
+
 // SetResourceEnabled switches a resource on or off without touching the rest.
 func (c *Client) SetResourceEnabled(ctx context.Context, networkID, resourceID, name, cidr string, groups []string, enabled bool) error {
 	body := map[string]any{"name": name, "address": cidr, "enabled": enabled, "groups": groups}

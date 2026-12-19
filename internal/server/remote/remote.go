@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/excubra/excubra/internal/server/netbird"
 	"github.com/excubra/excubra/internal/server/store"
@@ -61,6 +63,10 @@ var (
 	ErrNotDeclared = errors.New("remote: the network is outside RFC 1918 and was not declared the site's LAN")
 	// ErrNotAttached: a network can only be declared when the site's box sits in it.
 	ErrNotAttached = errors.New("remote: the site's box does not report this network")
+	// ErrNoAccess: a further network needs the site's LAN switched on first.
+	ErrNoAccess = errors.New("remote: remote access to the site's LAN is not set up")
+	// ErrBadNote: what a further network is called must fit on one line of a client.
+	ErrBadNote = errors.New("remote: the note is at most 40 characters on one line")
 )
 
 // Service runs remote access for all sites.
@@ -174,14 +180,15 @@ func (s *Service) Enable(ctx context.Context, siteID, cidr, actor string) (store
 	if err != nil {
 		return store.RemoteAccess{}, err
 	}
-	rows, err := s.Store.RemoteAccesses(ctx)
-	if err != nil {
+	if other, err := s.taken(ctx, siteID, prefix); err != nil {
 		return store.RemoteAccess{}, err
+	} else if other != "" {
+		return store.RemoteAccess{}, fmt.Errorf("%w: %s", ErrOverlap, other)
 	}
-	for _, r := range rows {
-		if r.SiteID != siteID && r.Enabled && r.State != store.RemoteError {
-			if other, err := netip.ParsePrefix(r.CIDR); err == nil && other.Overlaps(prefix) {
-				return store.RemoteAccess{}, fmt.Errorf("%w: %s (Standort %s)", ErrOverlap, r.CIDR, r.SiteID)
+	if nets, err := s.Store.RemoteNets(ctx, siteID); err == nil {
+		for _, n := range nets {
+			if p, err := netip.ParsePrefix(n.CIDR); err == nil && p.Overlaps(prefix) {
+				return store.RemoteAccess{}, fmt.Errorf("%w: %s ist an diesem Standort schon als weiteres Netz freigegeben", ErrOverlap, n.CIDR)
 			}
 		}
 	}
@@ -309,6 +316,9 @@ func (s *Service) Disable(ctx context.Context, siteID, actor string) (store.Remo
 		if err := c.SetResourceEnabled(ctx, ra.NetworkID, ra.ResourceID, s.resourceLabel(ctx, ra), ra.CIDR, []string{lan.ID}, false); err != nil {
 			return s.failed(ctx, ra, "Ressource abschalten: "+err.Error())
 		}
+		if err := s.ensureNets(ctx, c, ra, lan.ID, false, true); err != nil {
+			return s.failed(ctx, ra, "weitere Netze abschalten: "+err.Error())
+		}
 	}
 	ra.Enabled, ra.State, ra.Detail, ra.UpdatedAt = false, store.RemoteOff, "abgeschaltet von "+actor, s.Now()
 	_ = s.Store.Audit(ctx, s.Now(), actor, "remote.disable", siteID, ra.CIDR)
@@ -329,6 +339,9 @@ func (s *Service) Remove(ctx context.Context, siteID, actor string) error {
 			return err
 		}
 		if err := c.DeleteNetwork(ctx, ra.NetworkID); err != nil && !strings.Contains(err.Error(), "404") {
+			return err
+		}
+		if err := s.Store.ClearRemoteNetResources(ctx, siteID); err != nil {
 			return err
 		}
 	}
@@ -594,6 +607,23 @@ func (s *Service) step(ctx context.Context, ra store.RemoteAccess) {
 					ra.ResourceName = label
 					_ = s.Store.SetRemoteAccess(ctx, ra)
 				}
+				if err := s.ensureNets(ctx, c, ra, lan.ID, true, true); err != nil {
+					s.Log.Warn("remote nets", "site", ra.SiteID, "err", err)
+				}
+			}
+		}
+		if nets, err := s.Store.RemoteNets(ctx, ra.SiteID); err == nil && ra.NetworkID != "" {
+			for _, n := range nets {
+				if n.ResourceID != "" {
+					continue
+				}
+				// a network added while the box was rejoining, or one the stack refused before
+				if lan, err := c.EnsureGroup(ctx, s.setting(ctx, SettingLANGroup, DefaultLANGroup)); err == nil {
+					if err := s.ensureNets(ctx, c, ra, lan.ID, true, false); err != nil {
+						s.Log.Warn("remote nets", "site", ra.SiteID, "err", err)
+					}
+				}
+				break
 			}
 		}
 		peers, err := c.Peers(ctx)
@@ -661,6 +691,9 @@ func (s *Service) wire(ctx context.Context, c *netbird.Client, ra store.RemoteAc
 	} else {
 		ra.ResourceName = label
 	}
+	if err := s.ensureNets(ctx, c, ra, lan.ID, true, true); err != nil {
+		return s.failed(ctx, ra, "weitere Netze: "+err.Error())
+	}
 	if ra.RouterID == "" {
 		rt, err := c.CreateRouter(ctx, ra.NetworkID, peer.ID, true, 100)
 		if err != nil {
@@ -671,6 +704,210 @@ func (s *Service) wire(ctx context.Context, c *netbird.Client, ra store.RemoteAc
 	ra.State, ra.Detail, ra.UpdatedAt = store.RemoteActive, "Peer verbunden", s.Now()
 	_ = s.Store.Audit(ctx, s.Now(), "server", "remote.active", ra.SiteID, ra.CIDR+" via "+peer.IP)
 	return ra, s.Store.SetRemoteAccess(ctx, ra)
+}
+
+// ---- further networks: more resources in the site's network (ADR-0016 §7) ----------------
+
+// AddNet gives the technicians a further network or host at a site, routed
+// through the same box as its LAN: a server network the box reaches through the
+// customer's router, or one server in it. The site's LAN must be set up first.
+// The network must be private or declared, must not run into the site's own
+// networks, another site's or the overlay, and nobody may route it by hand.
+func (s *Service) AddNet(ctx context.Context, siteID, cidr, note, actor string) (store.RemoteNet, error) {
+	prefix, private, err := parseNet(cidr)
+	if err != nil {
+		return store.RemoteNet{}, err
+	}
+	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > 40 || strings.ContainsFunc(note, unicode.IsControl) {
+		return store.RemoteNet{}, ErrBadNote
+	}
+	ra, err := s.Store.RemoteAccess(ctx, siteID)
+	if errors.Is(err, store.ErrNotFound) {
+		return store.RemoteNet{}, ErrNoAccess
+	} else if err != nil {
+		return store.RemoteNet{}, err
+	}
+	site, err := s.Store.Site(ctx, siteID)
+	if err != nil {
+		return store.RemoteNet{}, err
+	}
+	if !private && !declared(site, prefix) {
+		return store.RemoteNet{}, fmt.Errorf("%w: %s", ErrNotDeclared, prefix)
+	}
+	if lan, err := netip.ParsePrefix(ra.CIDR); err == nil && lan.Overlaps(prefix) {
+		return store.RemoteNet{}, fmt.Errorf("%w: %s liegt im LAN der Box (%s), das schon dazugehört", ErrOverlap, prefix, lan)
+	}
+	own, err := s.Store.RemoteNets(ctx, siteID)
+	if err != nil {
+		return store.RemoteNet{}, err
+	}
+	for _, n := range own {
+		if p, err := netip.ParsePrefix(n.CIDR); err == nil && p.Overlaps(prefix) {
+			return store.RemoteNet{}, fmt.Errorf("%w: %s überschneidet sich mit %s an diesem Standort", ErrOverlap, prefix, n.CIDR)
+		}
+	}
+	if other, err := s.taken(ctx, siteID, prefix); err != nil {
+		return store.RemoteNet{}, err
+	} else if other != "" {
+		return store.RemoteNet{}, fmt.Errorf("%w: %s", ErrOverlap, other)
+	}
+	if box, err := s.siteBox(ctx, siteID); err == nil {
+		if op, err := netip.ParseAddr(box.NetbirdOpIP); err == nil {
+			if overlay, err := op.Prefix(16); err == nil && overlay.Overlaps(prefix) {
+				return store.RemoteNet{}, fmt.Errorf("%w: %s liegt im Adressbereich des Techniker-Overlays (%s)", ErrOverlap, prefix, overlay)
+			}
+		}
+	}
+	c, err := s.client(ctx)
+	if err != nil {
+		return store.RemoteNet{}, err
+	}
+	if foreign, err := s.foreignRoute(ctx, c, prefix, ra.NetworkID); err != nil {
+		return store.RemoteNet{}, err
+	} else if foreign != "" {
+		return store.RemoteNet{}, fmt.Errorf("%w: im Techniker-Stack routet bereits das Netzwerk „%s“ dieses Netz", ErrOverlap, foreign)
+	}
+	n := store.RemoteNet{SiteID: siteID, CIDR: prefix.String(), Note: note, AddedBy: actor, AddedAt: s.Now()}
+	if err := s.Store.SetRemoteNet(ctx, n); err != nil {
+		return n, err
+	}
+	_ = s.Store.Audit(ctx, n.AddedAt, actor, "remote.net_add", siteID, strings.TrimSpace(n.CIDR+" "+note))
+	// the LAN is wired already: the resource now; otherwise the wiring brings it.
+	// While a reconcile works on the site, it is left to the next one, so the
+	// two never make a resource each.
+	s.mu.Lock()
+	mine := !s.busy[siteID]
+	if mine {
+		s.busy[siteID] = true
+	}
+	s.mu.Unlock()
+	if mine {
+		defer func() {
+			s.mu.Lock()
+			delete(s.busy, siteID)
+			s.mu.Unlock()
+		}()
+	}
+	if mine && ra.Enabled && ra.State == store.RemoteActive && ra.NetworkID != "" {
+		lan, err := c.EnsureGroup(ctx, s.setting(ctx, SettingLANGroup, DefaultLANGroup))
+		if err == nil {
+			err = s.ensureNets(ctx, c, ra, lan.ID, true, false)
+		}
+		if err != nil {
+			return n, fmt.Errorf("eingetragen, aber noch nicht im Techniker-Stack (EX0 versucht es weiter): %w", err)
+		}
+		if nets, err := s.Store.RemoteNets(ctx, siteID); err == nil {
+			for _, x := range nets {
+				if x.CIDR == n.CIDR {
+					n = x
+				}
+			}
+		}
+	}
+	return n, nil
+}
+
+// RemoveNet takes a further network away from the technicians: its resource
+// leaves the stack, the row goes. The site's LAN stays as it is.
+func (s *Service) RemoveNet(ctx context.Context, siteID, cidr, actor string) error {
+	prefix, _, err := parseNet(cidr)
+	if err != nil {
+		return err
+	}
+	nets, err := s.Store.RemoteNets(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	var n *store.RemoteNet
+	for i := range nets {
+		if nets[i].CIDR == prefix.String() {
+			n = &nets[i]
+		}
+	}
+	if n == nil {
+		return store.ErrNotFound
+	}
+	if n.ResourceID != "" {
+		if ra, err := s.Store.RemoteAccess(ctx, siteID); err == nil && ra.NetworkID != "" {
+			c, err := s.client(ctx)
+			if err != nil {
+				return err
+			}
+			if err := c.DeleteResource(ctx, ra.NetworkID, n.ResourceID); err != nil && !strings.Contains(err.Error(), "404") {
+				return err
+			}
+		}
+	}
+	if err := s.Store.DeleteRemoteNet(ctx, siteID, n.CIDR); err != nil {
+		return err
+	}
+	_ = s.Store.Audit(ctx, s.Now(), actor, "remote.net_remove", siteID, n.CIDR)
+	return nil
+}
+
+// ensureNets brings a site's further networks into its network in the stack:
+// with on, a missing resource is created; with all, the existing ones are set
+// to on as well (after the wiring, a new name, or on=false to switch them off).
+func (s *Service) ensureNets(ctx context.Context, c *netbird.Client, ra store.RemoteAccess, lanGroup string, on, all bool) error {
+	nets, err := s.Store.RemoteNets(ctx, ra.SiteID)
+	if err != nil {
+		return err
+	}
+	for _, n := range nets {
+		label := s.resourceLabel(ctx, ra) + " · " + firstNonEmpty(n.Note, n.CIDR)
+		switch {
+		case n.ResourceID == "" && on:
+			r, err := c.CreateResource(ctx, ra.NetworkID, label, n.CIDR, []string{lanGroup}, true)
+			if err != nil {
+				return fmt.Errorf("Ressource %s: %w", n.CIDR, err)
+			}
+			if err := s.Store.SetRemoteNetResource(ctx, n.SiteID, n.CIDR, r.ID); errors.Is(err, store.ErrNotFound) {
+				// taken away while the resource was made: do not leave it behind
+				_ = c.DeleteResource(ctx, ra.NetworkID, r.ID)
+			} else if err != nil {
+				return err
+			}
+		case n.ResourceID != "" && all:
+			if err := c.SetResourceEnabled(ctx, ra.NetworkID, n.ResourceID, label, n.CIDR, []string{lanGroup}, on); err != nil {
+				return fmt.Errorf("Ressource %s: %w", n.CIDR, err)
+			}
+		}
+	}
+	return nil
+}
+
+// taken names what another site already routes in our stack that overlaps
+// prefix, its LAN or one of its further networks; "" when nothing does. A
+// site that is switched off or failed holds nothing.
+func (s *Service) taken(ctx context.Context, siteID string, prefix netip.Prefix) (string, error) {
+	rows, err := s.Store.RemoteAccesses(ctx)
+	if err != nil {
+		return "", err
+	}
+	holds := map[string]bool{}
+	for _, r := range rows {
+		if r.SiteID == siteID || !r.Enabled || r.State == store.RemoteError {
+			continue
+		}
+		holds[r.SiteID] = true
+		if other, err := netip.ParsePrefix(r.CIDR); err == nil && other.Overlaps(prefix) {
+			return fmt.Sprintf("%s (Standort %s)", r.CIDR, r.SiteID), nil
+		}
+	}
+	nets, err := s.Store.RemoteNets(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	for _, n := range nets {
+		if !holds[n.SiteID] {
+			continue
+		}
+		if other, err := netip.ParsePrefix(n.CIDR); err == nil && other.Overlaps(prefix) {
+			return fmt.Sprintf("%s (Standort %s)", n.CIDR, n.SiteID), nil
+		}
+	}
+	return "", nil
 }
 
 func (s *Service) failed(ctx context.Context, ra store.RemoteAccess, detail string) (store.RemoteAccess, error) {
@@ -735,8 +972,23 @@ func (s *Service) resourceLabel(ctx context.Context, ra store.RemoteAccess) stri
 // it is RFC 1918. What is never a LAN — loopback, link-local, multicast, the
 // zero network — is refused like a typo.
 func parseLAN(cidr string) (prefix netip.Prefix, private bool, err error) {
+	return parseNetwork(cidr, 30)
+}
+
+// parseNet is parseLAN for a further network, which may also be one host: a
+// customer may give the technicians one server and not the network around it.
+// A bare address means that host.
+func parseNet(cidr string) (prefix netip.Prefix, private bool, err error) {
+	cidr = strings.TrimSpace(cidr)
+	if a, err := netip.ParseAddr(cidr); err == nil && a.Is4() {
+		cidr = a.String() + "/32"
+	}
+	return parseNetwork(cidr, 32)
+}
+
+func parseNetwork(cidr string, maxBits int) (prefix netip.Prefix, private bool, err error) {
 	p, perr := netip.ParsePrefix(strings.TrimSpace(cidr))
-	if perr != nil || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > 30 {
+	if perr != nil || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > maxBits {
 		return netip.Prefix{}, false, ErrBadCIDR
 	}
 	p = p.Masked()

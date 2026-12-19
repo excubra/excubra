@@ -22,6 +22,8 @@ export function RemoteAccessCard({ siteId }: { siteId: string }) {
   const d = q.data
   const [cidr, setCidr] = useState("")
   const [declare, setDeclare] = useState(false)
+  const [netCidr, setNetCidr] = useState("")
+  const [netNote, setNetNote] = useState("")
   const refresh = () => qc.invalidateQueries({ queryKey: ["site-remote", siteId] })
   const m = useMutation({
     mutationFn: ({ path, form }: { path: string; form?: Record<string, string> }) => post(path, form),
@@ -64,6 +66,24 @@ export function RemoteAccessCard({ siteId }: { siteId: string }) {
             <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Netz</span><span className="font-mono">{a.CIDR}</span></div>
             <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Stand</span><span className={a.State === "error" ? "text-destructive" : ""}>{a.Detail || "–"} <span className="text-muted-foreground">· <Ago t={a.UpdatedAt} /></span></span></div>
             {a.PeerIP && <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Peer der Box</span><span className="font-mono">{a.PeerIP}</span></div>}
+          </div>
+        )}
+        {a && (
+          <div className="grid gap-2 border-t pt-3 text-sm">
+            <div className="font-medium">Weitere Netze</div>
+            <p className="text-muted-foreground">Was die Techniker außer dem LAN der Box erreichen, etwa das Server-Netz oder einzelne Server. Die Box leitet es weiter, der Router des Kunden muss es ihr erlauben. Nur eintragen, was der Kunde freigegeben hat.</p>
+            {(d.nets ?? []).map((n) => (
+              <div key={n.CIDR} className="grid grid-cols-[140px_1fr_auto] items-center gap-3">
+                <span className="font-mono">{n.CIDR}</span>
+                <span>{n.Note || "–"} <span className="text-muted-foreground">· {n.ResourceID ? "im Techniker-Stack" : "wartet auf den Fernzugriff"} · {n.AddedBy}, <Ago t={n.AddedAt} /></span></span>
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => m.mutate({ path: `/api/sites/${siteId}/remote/nets/remove`, form: { cidr: n.CIDR } })} disabled={m.isPending}><Trash2 />Entfernen</Button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="grid gap-1"><Label htmlFor="ra-net">Netz oder Adresse</Label><Input id="ra-net" value={netCidr} onChange={(e) => setNetCidr(e.target.value)} placeholder="10.0.20.0/24" className="w-48 font-mono" /></div>
+              <div className="grid gap-1"><Label htmlFor="ra-note">Bezeichnung</Label><Input id="ra-note" value={netNote} onChange={(e) => setNetNote(e.target.value)} placeholder="Server" maxLength={40} className="w-40" /></div>
+              <Button size="sm" variant="outline" onClick={() => m.mutate({ path: `/api/sites/${siteId}/remote/nets`, form: { cidr: netCidr, note: netNote } }, { onSuccess: () => { setNetCidr(""); setNetNote("") } })} disabled={m.isPending || !netCidr.trim()}><Power />Freigeben</Button>
+            </div>
           </div>
         )}
         {(!a || !a.Enabled || a.State === "error") && (

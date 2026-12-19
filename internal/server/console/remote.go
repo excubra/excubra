@@ -28,6 +28,8 @@ type remoteView struct {
 	// that is not declared needs the declaration before it can be switched on.
 	Other    []string `json:"other"`
 	Declared []string `json:"declared"`
+	// Nets are the further networks and hosts beside the LAN (ADR-0016 §7).
+	Nets []store.RemoteNet `json:"nets"`
 }
 
 var remoteLabels = map[string]string{
@@ -49,6 +51,9 @@ func (s *Server) apiSiteRemote(w http.ResponseWriter, r *http.Request) {
 	}
 	if ra, err := s.Store.RemoteAccess(ctx, siteID); err == nil {
 		v.Access = &ra
+	}
+	if nets, err := s.Store.RemoteNets(ctx, siteID); err == nil {
+		v.Nets = nets
 	}
 	if box, err := s.siteBox(ctx, siteID); err == nil && box != nil {
 		v.BoxOperator, v.BoxOpIP = box.NetbirdOpStatus, box.NetbirdOpIP
@@ -133,6 +138,55 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.flash(w, r, "Fernzugriff wird eingeschaltet. Sobald die Box im Techniker-Stack ist, legt EX0 das Netzwerk an. Dauert zwei bis drei Minuten.", back)
 	}
+}
+
+// remoteNetAdd gives the technicians a further network or host at the site.
+func (s *Server) remoteNetAdd(w http.ResponseWriter, r *http.Request) {
+	siteID := r.PathValue("id")
+	back := "/sites/" + siteID + "?tab=technik"
+	if s.Remote == nil {
+		s.flashErr(w, r, "Fernzugriff ist auf diesem Server nicht aktiv.", back)
+		return
+	}
+	n, err := s.Remote.AddNet(r.Context(), siteID, r.PostForm.Get("cidr"), r.PostForm.Get("note"), actor(r))
+	switch {
+	case errors.Is(err, remote.ErrNoAccess):
+		s.flashErr(w, r, "Erst den Fernzugriff für das LAN der Box einschalten, dann weitere Netze dazunehmen.", back)
+	case errors.Is(err, remote.ErrNotConfigured):
+		s.flashErr(w, r, "Erst den Techniker-Stack unter Verwaltung → Einstellungen eintragen (Management-URL und API-Token).", back)
+	case errors.Is(err, remote.ErrBadCIDR):
+		s.flashErr(w, r, "Ein IPv4-Netz in CIDR-Schreibweise (10.0.20.0/24) oder eine einzelne Adresse (10.0.20.5).", back)
+	case errors.Is(err, remote.ErrBadNote):
+		s.flashErr(w, r, "Die Bezeichnung hat höchstens 40 Zeichen in einer Zeile.", back)
+	case errors.Is(err, remote.ErrNotDeclared):
+		s.flashErr(w, r, "Dieses Netz ist kein privater Adressbereich (RFC 1918) und für diesen Standort nicht erklärt.", back)
+	case errors.Is(err, remote.ErrOverlap):
+		s.flashErr(w, r, "Nicht freigegeben: "+err.Error(), back)
+	case err != nil && n.CIDR != "":
+		s.flashErr(w, r, n.CIDR+" ist "+err.Error(), back)
+	case err != nil:
+		s.flashErr(w, r, "Nicht freigegeben: "+err.Error(), back)
+	case n.ResourceID != "":
+		s.flash(w, r, n.CIDR+" ist für die Techniker erreichbar, über dieselbe Box. Die Box muss das Netz über den Router des Kunden erreichen.", back)
+	default:
+		s.flash(w, r, n.CIDR+" ist eingetragen und kommt in den Techniker-Stack, sobald der Fernzugriff aktiv ist.", back)
+	}
+}
+
+// remoteNetRemove takes a further network away from the technicians.
+func (s *Server) remoteNetRemove(w http.ResponseWriter, r *http.Request) {
+	siteID := r.PathValue("id")
+	back := "/sites/" + siteID + "?tab=technik"
+	if s.Remote == nil {
+		s.flashErr(w, r, "Fernzugriff ist auf diesem Server nicht aktiv.", back)
+		return
+	}
+	cidr := r.PostForm.Get("cidr")
+	if err := s.Remote.RemoveNet(r.Context(), siteID, cidr, actor(r)); err != nil {
+		s.flashErr(w, r, "Nicht entfernt: "+err.Error(), back)
+		return
+	}
+	s.flash(w, r, cidr+" ist für die Techniker nicht mehr erreichbar. Das LAN der Box bleibt freigegeben.", back)
 }
 
 func (s *Server) remoteDisable(w http.ResponseWriter, r *http.Request) {
