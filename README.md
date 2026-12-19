@@ -1,14 +1,20 @@
 # excubra — EX0 (Excubra Zero)
 
-**Status: pre-alpha, Phase 1 in development.** Nothing here is ready to run in a customer
-network yet.
+**Status: 0.x, in use.** Boxes have run in customer networks since September 2026.
+The contract between server and CRM is versioned (v1) and only ever grows; everything
+else may still change between minor versions. An independent security review of a
+tagged version is still to come.
 
 EX0 is open-source monitoring and attack detection for small infrastructures — the
-twenty-server business, not the enterprise. A small box (Raspberry Pi with SSD) sits in
-the customer's LAN, opens only outbound connections, reports every minute that it is
-alive, checks that the systems in the LAN are reachable, knows every device in the
-network, and the server turns that into state transitions delivered to a CRM by
-webhook. Phase 2 adds log collection, Sigma-style rules and a daily report.
+twenty-server business, not the enterprise. A small box (a mini-PC, a Raspberry Pi with
+SSD, or a container on the customer's hypervisor) sits in the customer's LAN and opens
+only outbound connections. It reports every minute that it is alive, checks that the
+systems in the LAN are reachable, knows every device in the network, and the server
+turns that into state transitions delivered to a CRM by webhook. On top of that, each
+switched per site: a throttled service scan inside and a look at the public address
+from outside, decoy ports that report who knocks, a DNS sensor, read-only connectors
+for firewalls, hypervisors and phone systems, remote access for the provider's
+technicians through the box, and a monthly report per customer.
 
 The name: *excubiae* is Latin for the night watch. The zero is the promise — zero open
 ports at the customer, zero customer credentials in the centre, zero unsigned updates.
