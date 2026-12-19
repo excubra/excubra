@@ -15,7 +15,7 @@
 #       leaves it: it installs and enrolls, or says on the login screen why not.
 #       The Debian installer itself needs a VM and is not part of this.
 #
-# Runs on Linux (the pve guest dev-excubra) and with Docker Desktop.
+# Runs on a Linux Docker host and with Docker Desktop.
 #
 # Needs Docker, Go, python3 and the internet (apt, the NetBird repository, the
 # release on GitHub). It joins no overlay: the test server has no operator stack.
