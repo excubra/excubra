@@ -1,0 +1,7 @@
+# EX0 box: the state on the login screen (image/stick/status.sh).
+[Unit]
+Description=EX0 box: state on the login screen
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ex0-status

@@ -1,0 +1,19 @@
+# EX0 box: installs EX0 with the enrollment key from the install stick and stays
+# until the box is enrolled (image/stick/first-boot.sh). It switches itself off
+# when it is done, or when the server refused the key.
+[Unit]
+Description=EX0 box: first start, install EX0 and enroll
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/usr/local/sbin/ex0-first-boot
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ex0-first-boot
+StandardOutput=append:/var/log/ex0-first-boot.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

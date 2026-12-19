@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs inside the Debian installer after the system is in place
 # (preseed/late_command). Root logs in with the keys on the stick and nothing
-# else; an optional first-boot step on the stick runs once on the new system.
+# else; the login screen shows the box's state; with an enrollment key on the
+# stick the first start installs EX0 and enrolls.
 set -e
 mkdir -p /target/root/.ssh
 cp /cdrom/ex0/authorized_keys /target/root/.ssh/authorized_keys
@@ -30,22 +31,24 @@ echo "installed by the EX0 box stick, $(date -u +%Y-%m-%dT%H:%M:%SZ)" > /target/
 	done
 } > /target/etc/network/interfaces
 
-if [ -f /cdrom/ex0/first-boot.sh ]; then
-	install -m 0700 /cdrom/ex0/first-boot.sh /target/usr/local/sbin/ex0-first-boot.sh
-	cat > /target/etc/systemd/system/ex0-first-boot.service <<'UNIT'
-[Unit]
-Description=EX0 box: first-boot step from the installer stick, once
-Wants=network-online.target
-After=network-online.target
-ConditionPathExists=/usr/local/sbin/ex0-first-boot.sh
+# The box's state on the login screen from the first start on: ports, addresses,
+# gateway, EX0 and the first start with its last error (ex0-status).
+mkdir -p /target/etc/issue.d
+install -m 0755 /cdrom/ex0/status.sh /target/usr/local/sbin/ex0-status
+install -m 0644 /cdrom/ex0/ex0-status.service /target/etc/systemd/system/ex0-status.service
+install -m 0644 /cdrom/ex0/ex0-status.timer /target/etc/systemd/system/ex0-status.timer
+in-target systemctl enable ex0-status.timer
 
-[Service]
-Type=oneshot
-ExecStart=/bin/sh -c '/usr/local/sbin/ex0-first-boot.sh >>/var/log/ex0-first-boot.log 2>&1 && rm -f /usr/local/sbin/ex0-first-boot.sh'
-TimeoutStartSec=30min
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+# With an enrollment key on the stick the box installs EX0 and enrolls on its first
+# start, and keeps trying until it is enrolled (ex0-first-boot).
+if [ -f /cdrom/ex0/enroll.key ]; then
+	mkdir -p /target/etc/excubra
+	chmod 755 /target/etc/excubra
+	install -m 0600 /cdrom/ex0/enroll.key /target/etc/excubra/first-boot.key
+	if [ -f /cdrom/ex0/first-boot.env ]; then
+		install -m 0644 /cdrom/ex0/first-boot.env /target/etc/excubra/first-boot.env
+	fi
+	install -m 0755 /cdrom/ex0/first-boot.sh /target/usr/local/sbin/ex0-first-boot
+	install -m 0644 /cdrom/ex0/ex0-first-boot.service /target/etc/systemd/system/ex0-first-boot.service
 	in-target systemctl enable ex0-first-boot.service
 fi

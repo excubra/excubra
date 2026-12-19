@@ -24,6 +24,8 @@
 # keys come with the command a person runs on the box — never from the server,
 # which must not be able to open a door at a customer (ADR-0024).
 #
+# --check only checks the arguments and touches nothing (no root needed).
+#
 # The last line says what happened, for a person and for a program alike:
 #   EX0-RESULT: ok box=box_… version=…      or      EX0-RESULT: failed — and why
 # and the exit status says the same.
@@ -53,6 +55,7 @@ SSH_LAN=0
 SSH_KEYS=()
 OVERLAY_DOMAINS=()
 FORCE_GUEST=0
+CHECK_ONLY=0
 STATE_DIR=/var/lib/excubra-agent
 BIN_DIR=/opt/excubra/bin
 PROV_ENV=/etc/excubra/provision.env
@@ -73,12 +76,18 @@ while [ $# -gt 0 ]; do
     --ssh-lan) SSH_LAN=1; shift ;;
     --ssh-key) SSH_KEYS+=("$2"); shift 2 ;;
     --overlay-domain) OVERLAY_DOMAINS+=("$2"); shift 2 ;;
+    --check) CHECK_ONLY=1; shift ;;
     *) echo "provision-box: unknown flag $1" >&2; exit 2 ;;
   esac
 done
-[ "$(id -u)" = 0 ] || { echo "provision-box: run as root" >&2; exit 1; }
-[ -n "$BINARY" ] && [ -x "$BINARY" ] || { echo "provision-box: --binary <excubra_linux_*> required" >&2; exit 2; }
 case "$OPERATOR_LAN_MODE" in nat|macvlan) ;; *) echo "provision-box: --operator-lan-mode nat|macvlan" >&2; exit 2 ;; esac
+# A key copied out of a file or a chat brings a space or a line end with it. That
+# is not part of the key: cut it off before the check, not after. A key refused for
+# a trailing space kept a box from enrolling on 19.12.2026.
+trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
+KEYS_TRIMMED=()
+for k in ${SSH_KEYS[@]+"${SSH_KEYS[@]}"}; do KEYS_TRIMMED+=("$(trim "$k")"); done
+SSH_KEYS=(${KEYS_TRIMMED[@]+"${KEYS_TRIMMED[@]}"})
 # A public key is one line: type, base64, an optional name. Nothing else gets into
 # authorized_keys — no options, no second line.
 for k in ${SSH_KEYS[@]+"${SSH_KEYS[@]}"}; do
@@ -93,6 +102,22 @@ for d in ${OVERLAY_DOMAINS[@]+"${OVERLAY_DOMAINS[@]}"}; do
   [[ "$d" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ && "$d" == *.* && "$d" != *..* ]] \
     || { echo "provision-box: --overlay-domain is a domain name in lower case, e.g. vpn.example.net: ${d:0:60}" >&2; exit 2; }
 done
+
+# A hostname is one DNS label: what the box answers to as <name>.local.
+if [ -n "$HOSTNAME_WANT" ]; then
+  [[ "$HOSTNAME_WANT" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] \
+    || { echo "provision-box: --hostname is a-z, 0-9 and dashes inside, at most 63: ${HOSTNAME_WANT:0:70}" >&2; exit 2; }
+fi
+
+# --check stops here: the arguments are fine, nothing was touched. make-box-stick.sh
+# asks this before it writes a stick, so a key the box would refuse is refused at the
+# desk, not at the customer (19.12.2026).
+if [ "$CHECK_ONLY" = 1 ]; then
+  echo "provision-box: the arguments are fine"
+  exit 0
+fi
+[ "$(id -u)" = 0 ] || { echo "provision-box: run as root" >&2; exit 1; }
+[ -n "$BINARY" ] && [ -x "$BINARY" ] || { echo "provision-box: --binary <excubra_linux_*> required" >&2; exit 2; }
 
 # Guest or ours? Decided on the first run and remembered: a NetBird that was here before
 # us belongs to whoever built this machine (routing peer, exit node), and a firewall or

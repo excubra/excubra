@@ -81,13 +81,24 @@ stick puts Debian 13 on it without a screen or a keyboard:
 ```bash
 image/make-box-stick.sh --iso debian-13.x-amd64-netinst.iso --ssh-key ~/.ssh/id_ed25519.pub \
     --out ex0-box-stick.iso [--hostname ex0-box] [--disk-min-gb 100 --disk-max-gb 140] \
-    [--first-boot first-boot.sh]
+    [--enroll-key-file key.txt [--version 0.21.0]] [--serial]
 ```
+
+Everything the box will be given is checked when the stick is built, with the box's
+own check (`provision-box.sh --check`): a key the box would refuse is refused at the
+desk. Spaces and line ends around a key are cut off, a key without a name is fine.
+`--serial` adds the serial console for tests in a VM; a real box does not get it,
+or its monitor may stay black during the install.
 
 Download the netinst image from `cdimage.debian.org/debian-cd/current/amd64/iso-cd/`
 and check it against `SHA512SUMS` and its signature (Debian CD signing key,
 `DF9B 9C49 EAA9 2984 3258 9D76 DA87 E80D 6294 BE9B`) before building. Then write the
-image onto a stick (`dd` onto the raw device, or any image writer), and:
+image onto a stick (`dd` onto the raw device, or any image writer).
+
+In the box's BIOS first: network boot (PXE) off, the built-in disk first. The empty
+disk does not start, so the box starts from the stick; afterwards it starts from
+its disk, even with the stick still in. A Thomas-Krenn Edge 4L came with PXE first,
+tried it four times and stopped (19.12.2026). Then:
 
 1. stick into the box, network cable with DHCP and internet into any port, switch on
 2. the box installs and **switches itself off** (10–30 minutes)
@@ -104,11 +115,19 @@ What the stick does, and why it can run unattended:
 - root logs in with the given SSH keys only; the root password is random, never
   stored and locked. The box answers as `<hostname>.local` (mDNS) on its LAN.
 - every wired port gets DHCP, not only the one that had the cable during the install
-- `--first-boot` puts a script on the stick that runs once on the first start, after
-  the network is up, logging to `/var/log/ex0-first-boot.log` — for the EX0
-  installer one-liner, so the box enrolls by itself. A key without a site makes it
-  appear unassigned in the console (ADR-0017). The key stays on the stick until the
-  stick is overwritten; the first enrollment uses it up.
+- the login screen shows the box's state, refreshed every minute: every network
+  port with its address (or "no cable", "no address"), the gateway, EX0 (enrolled
+  as which box) and the first start with its last error. A monitor is enough to
+  see why a box does not come up (`ex0-status`, `/etc/issue.d/ex0.issue`).
+- with `--enroll-key-file` the first start installs EX0 (`--version`, or the latest
+  release) and enrolls the box, logging to `/var/log/ex0-first-boot.log`. It keeps
+  trying until the box is enrolled: after 2, 4 and 8 minutes, then every 15
+  minutes, and at once after a restart. Once EX0 is installed the agent enrolls by
+  itself, and the screen shows what it says (server not reachable, TLS inspection).
+  A key the server refused (used, expired, revoked) ends it, with the reason on the
+  screen: that box needs a new key and a new stick. A key without a site makes the
+  box appear unassigned in the console (ADR-0017). The key stays on the stick until
+  the stick is overwritten; the first enrollment uses it up.
 
 Tested on 18.12.2026 in a VM shaped like the box (UEFI, empty 120 GB SATA disk,
 the stick on USB, two network cards): unattended through to switching off, SSH
