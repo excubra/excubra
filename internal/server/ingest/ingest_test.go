@@ -1178,3 +1178,63 @@ func TestAskingAgainNeedsAnEnrollment(t *testing.T) {
 		t.Fatal("a refused key must not leave a box behind")
 	}
 }
+
+// The outside view has a switch of its own (ADR-0018 §5): a site whose LAN may
+// not be scanned still gets its public address looked at from outside, and a
+// site can have the scan on and the outside view off.
+func TestOutsideViewDoesNotWaitForTheScan(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	if site, _ := f.st.Site(ctx, "site_a"); site.ScanEnabled || !site.OutsideEnabled {
+		t.Fatalf("a new site: scan=%v outside=%v, want off and on", site.ScanEnabled, site.OutsideEnabled)
+	}
+	f.now = f.now.Add(time.Minute)
+	if status, _ := f.do(boxClient, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.3.2", OS: "linux", Arch: "amd64"}}, nil); status != 200 {
+		t.Fatalf("heartbeat: %d", status)
+	}
+	k2, _ := pki.NewEnrollmentKey(f.host, 443, f.ca.Fingerprint())
+	must(t, f.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_out", SecretHash: k2.SecretHash(), SiteID: "site_b", CreatedAt: f.now, ExpiresAt: f.now.Add(24 * time.Hour)}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_b", TenantID: "ten_a", Name: "Außenposten", CreatedAt: f.now}, "test"))
+	outID, outClient, status := f.enroll(k2.String())
+	if status != 200 {
+		t.Fatalf("outpost enroll: %d", status)
+	}
+	must(t, f.st.SetBoxRole(ctx, outID, store.RoleOutpost))
+	targets := func() []string {
+		_, body := f.do(outClient, "GET", "/v1/config", nil, nil)
+		var cfg wire.Config
+		_ = json.Unmarshal(body, &cfg)
+		var out []string
+		for _, x := range cfg.Scan.External {
+			out = append(out, x.SiteID)
+		}
+		return out
+	}
+	// the scan inside is off, the outside view is on: the outpost looks
+	if got := targets(); len(got) != 1 || got[0] != "site_a" {
+		t.Fatalf("scan off, outside on: targets %v", got)
+	}
+	// the box itself gets no scan from this
+	_, body := f.do(boxClient, "GET", "/v1/config", nil, nil)
+	var boxCfg wire.Config
+	_ = json.Unmarshal(body, &boxCfg)
+	if boxCfg.Scan.Enabled {
+		t.Fatalf("the box scans its LAN though the scan is off: %+v", boxCfg.Scan)
+	}
+	// scan on, outside view off: the outpost does not look
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	must(t, f.eng.SetSiteOutside(ctx, "site_a", false, "test"))
+	if got := targets(); len(got) != 0 {
+		t.Fatalf("outside off: targets %v", got)
+	}
+	entries, _ := f.st.AuditEntries(ctx, 20, 0)
+	audited := false
+	for _, e := range entries {
+		audited = audited || e.Action == "site.outside"
+	}
+	if !audited {
+		t.Fatalf("switch not audited: %v", entries)
+	}
+}

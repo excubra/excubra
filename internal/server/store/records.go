@@ -48,6 +48,8 @@ type Site struct {
 	Name        string
 	CreatedAt   time.Time
 	ScanEnabled bool // the service scan runs on this site (ADR-0018)
+	// OutsideEnabled lets the outpost look at the site's public address (ADR-0018 §5).
+	OutsideEnabled bool
 	// CanaryEnabled switches the box's decoy ports and live signals (ADR-0018 §7);
 	// on by default.
 	CanaryEnabled bool

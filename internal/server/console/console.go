@@ -239,6 +239,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/tenants/{id}/ai", s.auth(s.tenantAISet))
 	mux.Handle("GET /api/sites/{id}/scan", s.auth(s.apiSiteScan))
 	mux.Handle("POST /api/sites/{id}/scan", s.auth(s.siteScanSet))
+	mux.Handle("POST /api/sites/{id}/outside", s.auth(s.siteOutsideSet))
 	mux.Handle("POST /api/sites/{id}/canary", s.auth(s.siteCanarySet))
 	mux.Handle("GET /api/sites/{id}/dns", s.auth(s.apiSiteDNS))
 	mux.Handle("POST /api/sites/{id}/dns", s.auth(s.siteDNSSet))

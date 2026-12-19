@@ -47,6 +47,7 @@ func (s *Server) deviceServices(ctx context.Context, deviceID string) []serviceV
 // and the outside (an outpost at the site's public address).
 type scanView struct {
 	Enabled  bool              `json:"enabled"`
+	Outside  bool              `json:"outside"` // the outpost looks at the public address (ADR-0018 §5)
 	HasBox   bool              `json:"hasBox"`
 	Canary   bool              `json:"canary"`  // the live detection switch (ADR-0018 §7)
 	Armed    []int             `json:"armed"`   // decoy ports the box reports as listening
@@ -76,7 +77,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, statusFor(err))
 		return
 	}
-	v := scanView{Enabled: site.ScanEnabled, Canary: site.CanaryEnabled, Armed: []int{}}
+	v := scanView{Enabled: site.ScanEnabled, Outside: site.OutsideEnabled, Canary: site.CanaryEnabled, Armed: []int{}}
 	if box, err := s.siteBox(ctx, siteID); err == nil && box != nil {
 		v.HasBox = true
 		if box.Canary != nil {
@@ -161,6 +162,21 @@ func (s *Server) siteScanSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, "Schwachstellen-Scan abgeschaltet. Gefundene Dienste und Findings bleiben stehen, bis eine neue Runde läuft.", back)
+}
+
+func (s *Server) siteOutsideSet(w http.ResponseWriter, r *http.Request) {
+	siteID := r.PathValue("id")
+	back := "/sites/" + siteID + "?tab=technik"
+	enabled := r.PostForm.Get("enabled") == "1"
+	if err := s.Engine.SetSiteOutside(r.Context(), siteID, enabled, actor(r)); err != nil {
+		s.fail(w, r, err, statusFor(err))
+		return
+	}
+	if enabled {
+		s.flash(w, r, "Außenansicht eingeschaltet. Der Außenposten prüft die öffentliche Adresse dieses Standorts ab der nächsten Stunde, unabhängig vom Scan im Netz.", back)
+		return
+	}
+	s.flash(w, r, "Außenansicht abgeschaltet. Was von außen offen war, bleibt stehen, bis der Außenposten wieder schaut.", back)
 }
 
 func (s *Server) siteCanarySet(w http.ResponseWriter, r *http.Request) {

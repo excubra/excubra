@@ -485,6 +485,11 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 	} else {
 		add("scan", "optional", "aus", "nur mit Einwilligung des Kunden: ex0_site_scan mit consent")
 	}
+	if site.OutsideEnabled {
+		add("outside_view", "ok", "der Außenposten prüft die öffentliche Adresse stündlich", "")
+	} else {
+		add("outside_view", "optional", "aus", "in der Konsole: Standort → Technik → Außenansicht")
+	}
 	if site.CanaryEnabled {
 		add("live_detection", "ok", "Köder-Ports an (Standard)", "")
 	} else {

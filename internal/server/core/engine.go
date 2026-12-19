@@ -1373,6 +1373,27 @@ func (e *Engine) SetSiteScan(ctx context.Context, siteID string, enabled bool, a
 	return e.audit(ctx, actor, "site.scan", siteID, state)
 }
 
+// SetSiteOutside switches the outpost's look at a site's public address; the
+// outpost picks it up with its next config pull (ADR-0018 §5).
+func (e *Engine) SetSiteOutside(ctx context.Context, siteID string, enabled bool, actor string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	site, ok := e.sites[siteID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	if err := e.Store.SetSiteOutside(ctx, siteID, enabled); err != nil {
+		return err
+	}
+	site.OutsideEnabled = enabled
+	e.sites[siteID] = site
+	state := "off"
+	if enabled {
+		state = "on"
+	}
+	return e.audit(ctx, actor, "site.outside", siteID, state)
+}
+
 // SetSiteLocalNets declares which networks outside RFC 1918 are the site's own
 // LAN (ADR-0024): a network somebody once numbered with public addresses.
 // Remote access, the rules and the DNS sensor treat a declared network like a

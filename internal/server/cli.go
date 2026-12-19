@@ -417,9 +417,12 @@ func siteCmd(args []string) error {
 			return err
 		}
 		for _, s := range ss {
-			scan, canary, dns := "scan=off", "canary=off", "dns=off"
+			scan, outside, canary, dns := "scan=off", "outside=off", "canary=off", "dns=off"
 			if s.ScanEnabled {
 				scan = "scan=on"
+			}
+			if s.OutsideEnabled {
+				outside = "outside=on"
 			}
 			if s.CanaryEnabled {
 				canary = "canary=on"
@@ -430,7 +433,7 @@ func siteCmd(args []string) error {
 			case s.DNSEnabled:
 				dns = "dns=report"
 			}
-			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.TenantID, s.Name, scan, canary, dns)
+			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.TenantID, s.Name, scan, outside, canary, dns)
 		}
 		return nil
 	case len(rest) == 3 && rest[0] == "scan" && (rest[2] == "on" || rest[2] == "off"):
@@ -443,6 +446,17 @@ func siteCmd(args []string) error {
 		}
 		_ = st.Audit(ctx, time.Now(), "cli", "site.scan", rest[1], rest[2])
 		fmt.Printf("scan %s for %s; the box picks it up with its next config pull\n", rest[2], rest[1])
+		return nil
+	case len(rest) == 3 && rest[0] == "outside" && (rest[2] == "on" || rest[2] == "off"):
+		// the outpost's look at the public address (ADR-0018 §5), a switch apart from the scan
+		if _, err := st.Site(ctx, rest[1]); err != nil {
+			return err
+		}
+		if err := st.SetSiteOutside(ctx, rest[1], rest[2] == "on"); err != nil {
+			return err
+		}
+		_ = st.Audit(ctx, time.Now(), "cli", "site.outside", rest[1], rest[2])
+		fmt.Printf("outside view %s for %s; the outpost picks it up with its next config pull\n", rest[2], rest[1])
 		return nil
 	case len(rest) == 3 && rest[0] == "dns" && (rest[2] == "on" || rest[2] == "off" || rest[2] == "block" || rest[2] == "report"):
 		// the DNS sensor (ADR-0020): on = reporting, block = reporting and blocking
@@ -472,7 +486,7 @@ func siteCmd(args []string) error {
 		fmt.Printf("canary %s for %s; the box picks it up with its next config pull\n", rest[2], rest[1])
 		return nil
 	}
-	return fmt.Errorf("usage: excubra server site add <tenant_id> <slug> <name> | list | scan <site_id> on|off | canary <site_id> on|off | dns <site_id> on|off|block|report")
+	return fmt.Errorf("usage: excubra server site add <tenant_id> <slug> <name> | list | scan <site_id> on|off | outside <site_id> on|off | canary <site_id> on|off | dns <site_id> on|off|block|report")
 }
 
 // boxCmd: excubra server box list | assign <box_id> <site_id> | unassign <box_id>

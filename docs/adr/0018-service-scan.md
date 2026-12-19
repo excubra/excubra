@@ -1,6 +1,6 @@
 # ADR-0018: The continuous service scan — inside from the box, outside from an outpost
 
-Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22)
+Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19
 
 ## Context
 
@@ -42,7 +42,7 @@ wants. The tool is now the product: open, announced, with the customer's consent
    public address from where its box's heartbeats arrive (`boxes.public_ip`). A
    box with `role = outpost` — the agent on our own server, enrolled like any box,
    made an outpost on the CLI — gets those addresses as its targets (every site
-   with the scan switched on), scans them hourly with the external port list, and
+   with the outside view switched on, see below), scans them hourly with the external port list, and
    leaves the network it stands in alone (no hosts, no sweep). The server accepts
    an outside report only from an outpost and only for an address the site's own
    box reported. What it sees hangs on one device per site that stands for the
@@ -52,6 +52,14 @@ wants. The tool is now the product: open, announced, with the customer's consent
    urgent, self-signed certificates one grade worse than inside). Version and
    end-of-life matching against a feed the server keeps, and the AI's evaluation
    (E21), build on the same tables.
+   *Amended 2026-12-19:* the outside view has a switch of its own,
+   `sites.outside_enabled`. Until then the outpost looked only at sites with the
+   scan on, so a customer who did not want the LAN scanned had no outside view
+   either, though "nothing for remote control is open to the internet" is what an
+   audit asks to see, every quarter. A look at the public address is what anyone
+   on the internet can do, so a new site starts with it on; sites that existed
+   kept the scan's value. Console (Standort → Technik), CLI
+   `excubra server site outside <site> on|off`, audit `site.outside`.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in

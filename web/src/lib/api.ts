@@ -156,7 +156,7 @@ export interface DNSDay { SiteID: string; Day: string; Queries: number; Blocked:
 /** The DNS blocklist: size and age, and — when the sources did not answer — since when, why, and whether the abuse.ch Auth-Key is what is missing. */
 export interface BlocklistStatus { version: string; domains: number; fetchedAt: string; sources: Record<string, number>; triedAt: string; lastError: string; needsKey: boolean; stale: boolean }
 export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]; hasBox: boolean; boxIp: string; report: DNSReport | null; reportAt: string | null; days: DNSDay[]; findings: number; list: BlocklistStatus; listOff: boolean; reinstall?: string; boxSsh?: string }
-export interface SiteScan { enabled: boolean; hasBox: boolean; canary: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null }
+export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null }
 export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null }
 /** An application that reports itself (ADR-0023): no box watches it, so its state is whether it still talks. */
 export interface SourceCard { tokenId: string; lastContact: string; silent: boolean; silentAfterMin: number; openFindings: number }

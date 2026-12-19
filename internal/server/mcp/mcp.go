@@ -230,7 +230,7 @@ func tools() []tool {
 				"uplink":    map[string]any{"type": "boolean", "description": "nur die Markierung »Uplink« in der Konsole; behind setzt sie am anderen Gerät von selbst"},
 			}, "required": []string{"device_id"}}},
 		}, "site_id")},
-		{Name: "ex0_site_scan", Description: "Schaltet den Schwachstellen-Scan eines Standorts (innen durch die Box, außen durch den Außenposten). Einschalten braucht die Einwilligung des Kunden (E20): consent sagt in einem Satz, wer wann zugestimmt hat und wo es steht — er kommt ins Audit-Log. Ohne Einwilligung bleibt der Scan aus.", InputSchema: schema(map[string]any{
+		{Name: "ex0_site_scan", Description: "Schaltet den Schwachstellen-Scan eines Standorts im Netz (durch die Box). Die Außenansicht der öffentlichen Adresse durch den Außenposten ist ein eigener Schalter in der Konsole und an neuen Standorten an. Einschalten braucht die Einwilligung des Kunden (E20): consent sagt in einem Satz, wer wann zugestimmt hat und wo es steht — er kommt ins Audit-Log. Ohne Einwilligung bleibt der Scan aus.", InputSchema: schema(map[string]any{
 			"site_id": str("Standort-Kennung"),
 			"on":      map[string]any{"type": "boolean", "description": "an oder aus"},
 			"consent": str("beim Einschalten Pflicht: wer hat wann eingewilligt, wo steht es"),

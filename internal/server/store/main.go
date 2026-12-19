@@ -65,18 +65,19 @@ func (s *Store) RenameTenant(ctx context.Context, tenantID, name string) error {
 
 // ---- sites -----------------------------------------------------------------------
 
-const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets`
+const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled`
 
 func scanSite(sc interface{ Scan(...any) error }) (Site, error) {
 	var st Site
 	var created, ups, local string
-	var scan, canary, dnsOn, dnsBlock int
+	var scan, canary, dnsOn, dnsBlock, outside int
 	var lat, lon sql.NullFloat64
-	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local); err != nil {
+	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside); err != nil {
 		return Site{}, err
 	}
 	_ = json.Unmarshal([]byte(local), &st.LocalNets)
 	st.CreatedAt, st.ScanEnabled, st.CanaryEnabled, st.DNSEnabled, st.DNSBlock = parseTS(created), scan != 0, canary != 0, dnsOn != 0, dnsBlock != 0
+	st.OutsideEnabled = outside != 0
 	// Both or neither: half a coordinate pair places a marker in the wrong place.
 	st.Located = lat.Valid && lon.Valid
 	st.Lat, st.Lon = lat.Float64, lon.Float64
@@ -2031,6 +2032,11 @@ func (s *Store) SetSiteScan(ctx context.Context, siteID string, enabled bool) er
 	return s.exec1(ctx, "set site scan", `UPDATE sites SET scan_enabled = ? WHERE id = ?`, boolInt(enabled), siteID)
 }
 
+// SetSiteOutside switches the outpost's look at a site's public address (ADR-0018 §5).
+func (s *Store) SetSiteOutside(ctx context.Context, siteID string, enabled bool) error {
+	return s.exec1(ctx, "set site outside", `UPDATE sites SET outside_enabled = ? WHERE id = ?`, boolInt(enabled), siteID)
+}
+
 // SetSiteCanary switches a site's decoy ports and live signals (ADR-0018 §7).
 func (s *Store) SetSiteCanary(ctx context.Context, siteID string, enabled bool) error {
 	return s.exec1(ctx, "set site canary", `UPDATE sites SET canary_enabled = ? WHERE id = ?`, boolInt(enabled), siteID)
@@ -2202,10 +2208,11 @@ func (s *Store) SetBoxRole(ctx context.Context, boxID, role string) error {
 }
 
 // ScanTargets lists the public addresses the outposts scan: every site with the
-// scan switched on whose box reported one.
+// outside view switched on whose box reported one. The service scan inside is a
+// switch of its own (ADR-0018 §5).
 func (s *Store) ScanTargets(ctx context.Context) ([]ScanTarget, error) {
 	rows, err := s.main.QueryContext(ctx, `SELECT DISTINCT s.id, s.tenant_id, b.public_ip FROM sites s JOIN boxes b ON b.site_id = s.id
-		WHERE s.scan_enabled = 1 AND b.revoked_at IS NULL AND b.public_ip <> '' AND b.role = ? ORDER BY s.id, b.public_ip`, RoleBox)
+		WHERE s.outside_enabled = 1 AND b.revoked_at IS NULL AND b.public_ip <> '' AND b.role = ? ORDER BY s.id, b.public_ip`, RoleBox)
 	if err != nil {
 		return nil, wrap("scan targets", err)
 	}
