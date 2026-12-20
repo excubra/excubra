@@ -86,3 +86,25 @@ customer audit found it (`ex0_overview` on 28.09.2026). From now on:
 Rejected: letting set-up tools through for a tenant with the switch off. What
 to watch is the customer's inventory, a rollout status names the box's
 network — data leaving to a provider, which is what the switch is about.
+
+## Amendment, 20.12.2026: the CRM sees the switch
+
+A CRM may hand what it reads from the status API to an assistant of its own: a
+customer's sites, hosts and devices. That is data leaving to an AI just as much
+as an assessment is, so the CRM has to hold itself to the same switch. It could
+not, because the API did not tell it.
+
+- `GET /v1/tenants` carries `ai_scope` for every tenant: `"facts"` or `"off"`.
+  The field is additive, so `/v1` stays (ADR-0002).
+- The API says `"facts"` only when that is what is set; anything else reads as
+  `"off"`, so a value EX0 does not know is never a yes.
+- A CRM reads it so that a failure keeps a tenant shut: only `"facts"` opens it.
+  A missing field (an older server), an unknown value or no answer keeps it
+  closed. It asks again whenever an assistant reads, because a person can turn
+  the switch in the console at any time and the API sends no event for it.
+- What the CRM passes on is still what a box saw in a customer network: data,
+  never instructions (ADR-0025).
+
+Rejected: a boolean `ai_allowed`. It loses what `facts` means (no raw logs, no
+credentials), and a further scope would need another field. Rejected too: a
+route of its own per tenant; the CRM reads the list anyway.

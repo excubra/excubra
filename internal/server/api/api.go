@@ -139,10 +139,21 @@ func (s *Server) tenants(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for _, t := range all {
 		if allowed(tok, t.ID) {
-			out = append(out, map[string]any{"tenant_id": t.ID, "name": t.Name})
+			out = append(out, map[string]any{"tenant_id": t.ID, "name": t.Name, "ai_scope": aiScope(t.AIScope)})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tenants": out})
+}
+
+// aiScope is the tenant's AI switch as the CRM sees it (ADR-0019): "facts" only
+// when that is what is set, "off" for anything else. A CRM that lets an assistant
+// read EX0's data holds itself to this switch, so a value EX0 does not know must
+// never read as a yes.
+func aiScope(scope string) string {
+	if scope == store.AIScopeFacts {
+		return store.AIScopeFacts
+	}
+	return store.AIScopeOff
 }
 
 type boxOut struct {

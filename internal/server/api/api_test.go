@@ -159,6 +159,22 @@ func TestAuthAndScope(t *testing.T) {
 	}
 }
 
+// TestTenantsCarryAIScope: every tenant in the list says what an AI may see of it
+// (ADR-0019), so a CRM can keep an assistant away from tenants with the switch off.
+func TestTenantsCarryAIScope(t *testing.T) {
+	f := newFixture(t)
+	must(t, f.st.SetTenantAI(context.Background(), "ten_a", store.AIScopeFacts))
+	_, out := f.do("crm-secret", "GET", "/v1/tenants", nil)
+	got := map[string]any{}
+	for _, raw := range out["tenants"].([]any) {
+		ten := raw.(map[string]any)
+		got[ten["tenant_id"].(string)] = ten["ai_scope"]
+	}
+	if got["ten_a"] != "facts" || got["ten_b"] != "off" {
+		t.Fatalf("ai_scope per tenant: %v", got)
+	}
+}
+
 func TestSitesHostsDevicesEvents(t *testing.T) {
 	f := newFixture(t)
 	f.heartbeat(true, true)
