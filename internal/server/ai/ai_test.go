@@ -217,3 +217,52 @@ func TestAnAssessmentIsStoredPlain(t *testing.T) {
 		t.Fatalf("priorities and findings: %+v %+v", r.Priorities, r.Findings)
 	}
 }
+
+// The Anthropic request carries no sampling parameter (the current models reject
+// one with HTTP 400), and an answer that was declined or cut off is an error
+// that says so, not an empty text or a parse failure further down.
+func TestAnthropicRequestAndStopReasons(t *testing.T) {
+	cases := []struct {
+		name, answer, wantErr, wantText string
+	}{
+		{"text", `{"content":[{"type":"thinking","thinking":""},{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":40}}`, "", "OK"},
+		{"refusal", `{"content":[],"stop_reason":"refusal","stop_details":{"type":"refusal","category":"cyber","explanation":"declined"},"usage":{"input_tokens":20,"output_tokens":0}}`, "declined to answer (cyber declined)", ""},
+		{"refusal without details", `{"content":[],"stop_reason":"refusal","usage":{"input_tokens":20,"output_tokens":0}}`, "declined to answer (no reason given)", ""},
+		{"cut off", `{"content":[{"type":"thinking","thinking":""}],"stop_reason":"max_tokens","usage":{"input_tokens":20,"output_tokens":1024}}`, "cut off after 1024 output tokens", ""},
+		{"api error", `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`, "bad", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var body map[string]any
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				_ = json.Unmarshal(raw, &body)
+				if r.URL.Path != "/v1/messages" || r.Header.Get("x-api-key") != "k" || r.Header.Get("anthropic-version") == "" {
+					w.WriteHeader(404)
+					return
+				}
+				_, _ = w.Write([]byte(c.answer))
+			}))
+			defer fake.Close()
+			a := &Anthropic{URL: fake.URL + "/", Key: "k", Mdl: "claude-test"}
+			res, err := a.Complete(context.Background(), Request{System: "s", User: "u", MaxTokens: 1024})
+			for _, k := range []string{"temperature", "top_p", "top_k"} {
+				if _, ok := body[k]; ok {
+					t.Fatalf("request carries %s: %v", k, body)
+				}
+			}
+			if body["model"] != "claude-test" || body["max_tokens"] != float64(1024) || body["system"] != "s" {
+				t.Fatalf("request: %v", body)
+			}
+			if c.wantErr == "" {
+				if err != nil || res.Text != c.wantText || res.OutputTokens != 40 {
+					t.Fatalf("got %+v, %v", res, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Fatalf("want error %q, got %v (%+v)", c.wantErr, err, res)
+			}
+		})
+	}
+}

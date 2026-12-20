@@ -36,7 +36,7 @@ const (
 	DefaultAnthropicURL   = "https://api.anthropic.com"
 	DefaultAnthropicModel = "claude-fable-5-1"
 	DefaultOpenAIURL      = "http://127.0.0.1:11434" // a local Ollama
-	maxTokens             = 4000
+	maxTokens             = 16000                    // the answer plus the thinking before it
 	keepBriefs            = 30
 	nightlyHour           = 5
 )
@@ -71,7 +71,7 @@ func New(st *store.Store, log *slog.Logger, loc *time.Location) *Service {
 	if loc == nil {
 		loc = time.Local
 	}
-	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: 3 * time.Minute}, busy: map[string]bool{}}
+	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: 5 * time.Minute}, busy: map[string]bool{}}
 	s.NewProvider = func(provider, url, model, key string) Provider {
 		switch provider {
 		case "anthropic":
@@ -156,7 +156,7 @@ func (s *Service) Test(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	res, err := p.Complete(ctx, Request{System: "Antworte mit genau einem Wort.", User: "Sag OK.", MaxTokens: 10})
+	res, err := p.Complete(ctx, Request{System: "Antworte mit genau einem Wort.", User: "Sag OK.", MaxTokens: 1024})
 	if err != nil {
 		return "", err
 	}

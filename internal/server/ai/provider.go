@@ -46,7 +46,10 @@ func (a *Anthropic) Name() string  { return "anthropic" }
 func (a *Anthropic) Model() string { return a.Mdl }
 
 func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error) {
-	body := map[string]any{"model": a.Mdl, "max_tokens": req.MaxTokens, "system": req.System, "temperature": 0.2,
+	// No temperature, top_p or top_k: the current Claude models (Fable 5.x, Opus
+	// 5.x, Sonnet 5.5) answer a sampling parameter with HTTP 400. They also think
+	// before they answer, and that thinking counts against max_tokens.
+	body := map[string]any{"model": a.Mdl, "max_tokens": req.MaxTokens, "system": req.System,
 		"messages": []map[string]any{{"role": "user", "content": req.User}}}
 	var out struct {
 		Content []struct {
@@ -57,6 +60,11 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 			In  int `json:"input_tokens"`
 			Out int `json:"output_tokens"`
 		} `json:"usage"`
+		StopReason  string `json:"stop_reason"`
+		StopDetails *struct {
+			Category    string `json:"category"`
+			Explanation string `json:"explanation"`
+		} `json:"stop_details"`
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
@@ -67,13 +75,25 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 	if out.Error != nil {
 		return Response{}, errors.New(out.Error.Message)
 	}
+	usage := Response{InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
+	switch out.StopReason {
+	case "refusal": // HTTP 200, but the model declined: say so instead of parsing nothing
+		why := "no reason given"
+		if d := out.StopDetails; d != nil && (d.Category != "" || d.Explanation != "") {
+			why = strings.TrimSpace(d.Category + " " + d.Explanation)
+		}
+		return usage, fmt.Errorf("the model declined to answer (%s)", why)
+	case "max_tokens":
+		return usage, fmt.Errorf("the answer was cut off after %d output tokens (max_tokens %d)", out.Usage.Out, req.MaxTokens)
+	}
 	var text strings.Builder
 	for _, c := range out.Content {
 		if c.Type == "text" {
 			text.WriteString(c.Text)
 		}
 	}
-	return Response{Text: text.String(), InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}, nil
+	usage.Text = text.String()
+	return usage, nil
 }
 
 // OpenAI speaks the chat completions API, which Ollama, OpenAI and most others
