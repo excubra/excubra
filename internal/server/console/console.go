@@ -263,6 +263,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/devices/{id}/patch", s.auth(s.apiDevicePatch))
 	mux.Handle("GET /api/sites/{id}/watch/suggestion", s.auth(s.apiSiteWatchSuggestion))
 	mux.Handle("POST /api/sites/{id}/watch/suggested", s.auth(s.siteWatchSuggested))
+	mux.Handle("GET /api/settings/outside", s.auth(s.apiOutsideSettings))
+	mux.Handle("POST /api/settings/outside", s.auth(s.outsideSettingsSave))
 	mux.Handle("GET /api/settings/dns", s.auth(s.apiDNSSettings))
 	mux.Handle("POST /api/settings/dns", s.auth(s.dnsSettingsSave))
 	mux.Handle("GET /api/devices/{id}/connectors", s.auth(s.apiDeviceConnectors))

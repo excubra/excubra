@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,5 +61,42 @@ func TestAPlainWebsiteIsNoAdminLogin(t *testing.T) {
 		if got != admin {
 			t.Errorf("%q: admin login=%v, want %v", title, got, admin)
 		}
+	}
+}
+
+// A forwarding puts a service on any free port. The outpost recognises it there, and
+// it is judged as what it is, one finding per door, with the port in the title.
+func TestExternalRulesJudgeAServiceNotItsPort(t *testing.T) {
+	got := EvaluateExternal(ScanInput{Now: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC), Services: []Service{
+		{Port: 3389, Proto: "tcp", Name: "rdp"},
+		{Port: 33891, Proto: "tcp", Name: "rdp", Banner: "NLA required"},
+		{Port: 33892, Proto: "tcp", Name: "rdp", Banner: "NLA not required"},
+		{Port: 2222, Proto: "tcp", Name: "ssh"},
+		{Port: 33060, Proto: "tcp", Name: "mysql"},
+		{Port: 5901, Proto: "tcp", Name: "vnc"},
+		{Port: 4711, Proto: "tcp", Name: "tls", TLS: &TLS{Subject: "CN=vpn", Issuer: "CN=R3", NotAfter: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC), Version: "1.3"}},
+	}})
+	byKey := map[string]Finding{}
+	for _, f := range got {
+		byKey[f.Key] = f
+	}
+	for key, want := range map[string][3]string{
+		"tcp/3389":  {"wan.rdp", High, "Remotedesktop aus dem Internet erreichbar"},
+		"tcp/33891": {"wan.rdp", High, "Remotedesktop aus dem Internet erreichbar (Port 33891)"},
+		"tcp/33892": {"wan.rdp", High, "Remotedesktop aus dem Internet erreichbar (Port 33892)"},
+		"tcp/2222":  {"wan.ssh", Medium, "SSH aus dem Internet erreichbar (Port 2222)"},
+		"tcp/33060": {"wan.database", High, "Datenbank aus dem Internet erreichbar (Port 33060)"},
+		"tcp/5901":  {"wan.exposed", High, "VNC aus dem Internet erreichbar (Port 5901)"},
+		"tcp/4711":  {"wan.open", Low, "Verschlüsselter Dienst auf Port 4711 aus dem Internet erreichbar"},
+	} {
+		if f := byKey[key]; f.Rule != want[0] || f.Severity != want[1] || f.Title != want[2] {
+			t.Errorf("%s: %s %s %q", key, f.Rule, f.Severity, f.Title)
+		}
+	}
+	if len(got) != 7 {
+		t.Fatalf("%d findings: %+v", len(got), got)
+	}
+	if !strings.Contains(byKey["tcp/33891"].Detail, "verlangt immerhin die Anmeldung vorab") || !strings.Contains(byKey["tcp/33892"].Detail, "verlangt keine Anmeldung vorab") {
+		t.Fatalf("NLA is not said: %q / %q", byKey["tcp/33891"].Detail, byKey["tcp/33892"].Detail)
 	}
 }

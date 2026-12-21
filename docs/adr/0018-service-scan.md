@@ -1,6 +1,6 @@
 # ADR-0018: The continuous service scan — inside from the box, outside from an outpost
 
-Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19 · §7 a box's own decoys are no findings 2026-12-22
+Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19, every port 2026-12-21 · §7 a box's own decoys are no findings 2026-12-22
 
 ## Context
 
@@ -99,6 +99,41 @@ wants. The tool is now the product: open, announced, with the customer's consent
    *Amended 2026-12-22:* an outpost checks the hosts a person watches there, like any
    box. It got none, while the console offered "Beobachten" for the devices it sees and
    said they were checked every minute; nobody ever asked them. It still sweeps nothing.
+   *Amended 2026-12-21:* **every TCP port, once a day.** The port list has 57
+   entries. One public address has one port 3389; whoever forwards a second desktop
+   puts it on a port no list contains, and the outside view did not show it. The
+   console even said the outpost sees what anybody on the internet sees. Now:
+   - Once a day the outpost asks all 65,535 TCP ports of each address, one address
+     after the other, in random order, at the hard cap of 50 connections per
+     second: about 22 minutes for one address. First only whether a port accepts,
+     then what stands behind the ones that do. The hourly round stays, and asks
+     what is known to be open along with the list; the server hands those ports
+     back in the config (`scan.external[].ports`).
+   - **A port nobody asked is not closed.** A report says what it asked (`asked`,
+     or `full`), and only an asked port can be taken as gone. Otherwise every
+     hourly round would close what the daily one found, and take the operator's
+     acknowledgements with it. A known port that does not answer is asked again
+     twenty seconds later, and an address where nothing answers counts only while
+     the site's box is heard from: a line that is down has not shut its doors.
+   - **A service is judged by what it is, not by its port.** Behind a port the list
+     does not know, the outpost waits for a greeting (SSH, FTP, SMTP, VNC, MySQL),
+     then opens RDP, TLS and HTTP in turn, each no further than the first message.
+     For RDP it offers TLS alone, so the server says whether it insists on
+     network-level authentication. No credential, no login. Ports 9100–9107 are
+     only connected to: a printer prints whatever arrives there.
+   - An address that accepts on more than 256 ports answers for everything, as a
+     firewall that completes every handshake does. That round is marked `blanket`:
+     it teaches nothing and takes nothing back.
+   - A round stops when the address is no longer the site's. A dialled-up line gets
+     a new address at night, and the old one is somebody else's.
+   - It is one switch for the installation, `outside.all_ports`, **off** until an
+     operator decides (console → Einstellungen, audit `settings.outside`). Many
+     hosters forbid scanning addresses that are not the customer's own and lock the
+     server that does. An outpost on the EX0 server puts every customer's
+     monitoring behind that risk; it belongs on a host of its own, at a provider
+     that allows it.
+   The console and the assessment say what was covered. UDP is not asked, and
+   neither is a second public address of the same customer.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in
@@ -223,6 +258,13 @@ wants. The tool is now the product: open, announced, with the customer's consent
   device that refuses connections and one that drops them).
 - **Any change lifts an acknowledgement.** A Debian machine collects unrated CVEs
   every week; a finding that comes back each time teaches people to ignore it.
+
+- **Every port every hour** (§5): over a million and a half connections a day to
+  every customer, for a door that is found a few hours earlier.
+- **A longer port list instead**: a forwarding uses whatever port was free. Any
+  list is a guess, and the console would again claim more than was looked at.
+- **One finding for all remote desktops of an address**: a new one
+  would hide behind the ones somebody has acknowledged.
 
 ## Consequences
 

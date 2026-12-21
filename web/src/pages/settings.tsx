@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Bot, Bug, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
+import { Bot, Bug, ExternalLink, Globe, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { CardHead } from "@/components/card-head"
@@ -16,6 +16,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
@@ -30,6 +31,7 @@ export default function SettingsPage() {
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
+  const qo = useQuery({ queryKey: ["settings-outside"], queryFn: () => get<{ allPorts: boolean }>("/api/settings/outside") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
   const d = q.data, a = qa.data, v = qv.data, dn = qd.data
   if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
@@ -40,6 +42,7 @@ export default function SettingsPage() {
         {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
         {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={saved("settings-dns")} />}
         {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
+        {qo.data && <OutsideCard allPorts={qo.data.allPorts} onSaved={saved("settings-outside")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
         {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
       </div>
@@ -151,6 +154,24 @@ function AISettingsCard({ s, onSaved }: { s: AISettings; onSaved: () => void }) 
           </FormDialog>
         </>} />
       {on && s.model && <CardContent className="font-mono text-sm text-muted-foreground">{s.model}</CardContent>}
+    </Card>
+  )
+}
+
+// Every port, or the usual ones (ADR-0018 §5). Off until somebody has asked the
+// hoster the outpost stands at.
+function OutsideCard({ allPorts, onSaved }: { allPorts: boolean; onSaved: () => void }) {
+  const m = useMutation({
+    mutationFn: (on: boolean) => post("/api/settings/outside", { all_ports: on ? "1" : "0" }),
+    onSuccess: (r) => { toast.success(r.message); onSaved() },
+    onError: (e) => toast.error(e.message),
+  })
+  return (
+    <Card>
+      <CardHead icon={Globe} title="Außenansicht: alle Ports" hint="Einmal am Tag alle 65.535 TCP-Ports jeder öffentlichen Adresse, nicht nur die üblichen. So fällt auch ein Remotedesktop auf Port 33891 auf."
+        action={allPorts ? <Switch checked aria-label="Alle Ports prüfen" disabled={m.isPending} onCheckedChange={() => m.mutate(false)} />
+          : <Confirm danger={false} title="Alle Ports prüfen?" action="Hoster erlaubt es, einschalten" onConfirm={() => m.mutate(true)} trigger={<Switch checked={false} aria-label="Alle Ports prüfen" disabled={m.isPending} />}>Viele Hoster verbieten, fremde Adressen zu scannen, und sperren den Server. Vorher klären, ob der Außenposten dort stehen darf, wo er steht.</Confirm>} />
+      <CardContent className="text-sm text-muted-foreground">{allPorts ? "Alle 65.535 TCP-Ports, einmal am Tag." : "Nur die üblichen Ports, jede Stunde."}</CardContent>
     </Card>
   )
 }

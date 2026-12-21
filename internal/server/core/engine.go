@@ -796,8 +796,11 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 			// an outpost looks at the sites' public addresses every hour
 			if targets, err := e.Store.ScanTargets(ctx); err == nil {
 				cfg.Scan = wire.ScanConfig{Enabled: len(targets) > 0, IntervalS: 3600, MaxPPS: 20}
+				if all, err := e.Store.Setting(ctx, store.SettingAllPorts); err == nil && all == "on" {
+					cfg.Scan.FullIntervalS = 24 * 3600
+				}
 				for _, t := range targets {
-					cfg.Scan.External = append(cfg.Scan.External, wire.ScanTarget{SiteID: t.SiteID, IP: t.IP})
+					cfg.Scan.External = append(cfg.Scan.External, wire.ScanTarget{SiteID: t.SiteID, IP: t.IP, Ports: e.openOutside(ctx, t.SiteID)})
 				}
 			}
 		}
@@ -859,6 +862,26 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 	}
 	cfg.Version = configVersion(cfg)
 	return cfg, nil
+}
+
+// openOutside lists the ports known to be open on a site's public address. The
+// outpost asks them every hour, whether or not they are in its list.
+func (e *Engine) openOutside(ctx context.Context, siteID string) []int {
+	dev, err := e.Store.ExternalDevice(ctx, siteID)
+	if err != nil {
+		return nil
+	}
+	svcs, err := e.Store.ServicesForDevice(ctx, dev.ID)
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, sv := range svcs {
+		if sv.GoneAt == nil && sv.Port > 0 && len(out) < wire.MaxOutsideServices {
+			out = append(out, sv.Port)
+		}
+	}
+	return out
 }
 
 // configVersion hashes the canonical document without its version field.
@@ -1376,7 +1399,7 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 			e.Log.Info("scan: device was not there", "site", site.ID, "device", dev.ID, "last_seen", dev.LastSeen)
 			continue
 		}
-		svcs, facts := scanServices(dev.ID, withoutDecoys(h.Services, decoys[h.IP]))
+		svcs, facts := scanServices(dev.ID, withoutDecoys(h.Services, decoys[h.IP]), wire.MaxScanServices)
 		added, gone, err := e.Store.UpsertServices(ctx, dev.ID, svcs, now)
 		if err != nil {
 			e.Log.Error("scan: services", "device", dev.ID, "err", err)
@@ -1601,11 +1624,11 @@ func signalInfo(sg wire.Signal) string {
 }
 
 // scanServices converts a report's services for the store and for the rules.
-func scanServices(deviceID string, in []wire.ScanService) ([]store.Service, []rules.Service) {
+func scanServices(deviceID string, in []wire.ScanService, limit int) ([]store.Service, []rules.Service) {
 	svcs := make([]store.Service, 0, len(in))
 	facts := make([]rules.Service, 0, len(in))
 	for i, sv := range in {
-		if i >= wire.MaxScanServices {
+		if i >= limit {
 			break
 		}
 		sv.Version = wire.ServiceVersion(sv.Product, sv.Version, sv.Banner) // boxes on older versions report the greeting as it came
@@ -1624,6 +1647,23 @@ func scanServices(deviceID string, in []wire.ScanService) ([]store.Service, []ru
 // siteOffline is how long a site's box may be silent before the outside view stops
 // taking an address without an open port for one that closed them.
 const siteOffline = 5 * time.Minute
+
+// storedFacts turns a device's open services into what the rules see.
+func storedFacts(svcs []store.Service) []rules.Service {
+	var out []rules.Service
+	for _, sv := range svcs {
+		if sv.GoneAt != nil {
+			continue
+		}
+		f := rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Version: sv.Version, Banner: sv.Banner, Title: sv.Title}
+		var t wire.TLSInfo
+		if len(sv.TLS) > 0 && json.Unmarshal(sv.TLS, &t) == nil {
+			f.TLS = &rules.TLS{Subject: t.Subject, Issuer: t.Issuer, NotAfter: t.NotAfter, SelfSigned: t.SelfSigned, Version: t.Version}
+		}
+		out = append(out, f)
+	}
+	return out
+}
 
 // absorbExternal stores what an outpost saw on a site's public address: the
 // outside view. Only an outpost may report it, only for an address the site's own
@@ -1653,17 +1693,43 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 		e.Log.Info("scan: outside view, site is offline", "site", h.SiteID, "ip", h.IP)
 		return
 	}
+	fin := now
+	round := store.ScanRound{ID: rep.Round + ":" + h.SiteID, BoxID: outpost.ID, SiteID: h.SiteID, StartedAt: rep.StartedAt, FinishedAt: &fin, Hosts: 1, External: true, Ports: len(h.Asked), Blanket: h.Blanket}
+	if h.Full {
+		round.Ports = wire.AllPorts
+	}
+	if h.Blanket {
+		// it accepts everywhere: nothing to learn, and nothing to take back either
+		if err := e.Store.SetScanRound(ctx, round); err != nil {
+			e.Log.Error("scan: outside round", "site", h.SiteID, "err", err)
+		}
+		return
+	}
 	dev, err := e.Store.EnsureExternalDevice(ctx, target.TenantID, target.ID, h.IP, now)
 	if err != nil {
 		e.Log.Error("scan: outside view device", "site", h.SiteID, "err", err)
 		return
 	}
-	svcs, facts := scanServices(dev.ID, h.Services)
-	added, gone, err := e.Store.UpsertServices(ctx, dev.ID, svcs, now)
+	svcs, _ := scanServices(dev.ID, h.Services, wire.MaxOutsideServices)
+	var asked map[int]bool
+	if !h.Full && len(h.Asked) > 0 {
+		asked = make(map[int]bool, len(h.Asked))
+		for _, p := range h.Asked {
+			asked[p] = true
+		}
+	}
+	added, gone, err := e.Store.UpsertServicesAsked(ctx, dev.ID, svcs, asked, now)
 	if err != nil {
 		e.Log.Error("scan: outside services", "site", h.SiteID, "err", err)
 		return
 	}
+	// judged is everything open there, also what this round did not ask
+	open, err := e.Store.ServicesForDevice(ctx, dev.ID)
+	if err != nil {
+		e.Log.Error("scan: outside services", "site", h.SiteID, "err", err)
+		return
+	}
+	facts := storedFacts(open)
 	if len(added) > 0 || len(gone) > 0 {
 		e.Log.Info("scan: outside view changed", "site", h.SiteID, "ip", h.IP, "appeared", len(added), "gone", len(gone))
 	}
@@ -1683,8 +1749,8 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 	}
 	e.versionFindings(ctx, target.TenantID, target.ID, dev.ID, facts, now)
 	e.vulnFindings(ctx, target.TenantID, target.ID, dev.ID, facts, now)
-	fin := now
-	if err := e.Store.SetScanRound(ctx, store.ScanRound{ID: rep.Round + ":" + h.SiteID, BoxID: outpost.ID, SiteID: h.SiteID, StartedAt: rep.StartedAt, FinishedAt: &fin, Hosts: 1, Services: len(svcs), External: true}); err != nil {
+	round.Services = len(facts)
+	if err := e.Store.SetScanRound(ctx, round); err != nil {
 		e.Log.Error("scan: outside round", "site", h.SiteID, "err", err)
 	}
 }

@@ -348,3 +348,51 @@ func TestTheCustomerListCountsOnlyWhatABoxSees(t *testing.T) {
 		t.Errorf("behind a silent box: %+v", r)
 	}
 }
+
+// The outside view says what it covers: the usual ports until somebody switches
+// every port on, and then when that was last done (ADR-0018 §5).
+func TestOutsideViewSaysWhatItCovers(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_x", Name: "X GmbH", CreatedAt: now}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_x", TenantID: "ten_x", Name: "Werk", CreatedAt: now}, "test"))
+	type view struct {
+		WAN struct {
+			AllPorts bool             `json:"allPorts"`
+			LastFull *store.ScanRound `json:"lastFull"`
+		} `json:"wan"`
+	}
+	look := func() (v view) {
+		t.Helper()
+		status, _, body := f.getJSON("/api/sites/site_x/scan")
+		if status != 200 || json.Unmarshal([]byte(body), &v) != nil {
+			t.Fatalf("scan view: %d %s", status, body)
+		}
+		return v
+	}
+	if v := look(); v.WAN.AllPorts || v.WAN.LastFull != nil {
+		t.Fatalf("before the switch: %+v", v)
+	}
+	if status, _ := f.postJSON("/api/settings/outside", url.Values{"all_ports": {"1"}}, "wrong"); status == 200 {
+		t.Fatal("switched without a CSRF token")
+	}
+	if status, body := f.postJSON("/api/settings/outside", url.Values{"all_ports": {"1"}}, f.csrf); status != 200 || !strings.Contains(body, "alle 65.535 TCP-Ports") {
+		t.Fatalf("switch on: %d %s", status, body)
+	}
+	if _, _, body := f.getJSON("/api/settings/outside"); !strings.Contains(body, `"allPorts":true`) {
+		t.Fatalf("setting: %s", body)
+	}
+	at := time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC)
+	for i, r := range []store.ScanRound{{ID: "full", Ports: wire.AllPorts}, {ID: "hourly", Ports: 59}} {
+		r.BoxID, r.SiteID, r.External, r.StartedAt = "box_out", "site_x", true, at.Add(time.Duration(i)*time.Hour)
+		must(t, f.st.SetScanRound(ctx, r))
+	}
+	if v := look(); !v.WAN.AllPorts || v.WAN.LastFull == nil || v.WAN.LastFull.ID != "full" || !v.WAN.LastFull.StartedAt.Equal(at) {
+		t.Fatalf("after a full round: %+v", v.WAN)
+	}
+	if status, body := f.postJSON("/api/settings/outside", url.Values{"all_ports": {"0"}}, f.csrf); status != 200 || !strings.Contains(body, "nur noch die üblichen Ports") {
+		t.Fatalf("switch off: %d %s", status, body)
+	}
+}

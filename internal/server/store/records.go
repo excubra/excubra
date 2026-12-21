@@ -258,6 +258,11 @@ type ScanTarget struct {
 	IP       string
 }
 
+// SettingAllPorts lets the outposts ask every TCP port of the public addresses once
+// a day ("on"), not only the port list. Off until somebody decides it: many hosters
+// forbid scanning addresses that are not theirs, and the outpost stands at one.
+const SettingAllPorts = "outside.all_ports"
+
 // Service is one listening service the scan found on a device (ADR-0018).
 type Service struct {
 	DeviceID  string
@@ -285,6 +290,8 @@ type ScanRound struct {
 	Services   int
 	Errors     int
 	External   bool // an outpost's look at the site's public address
+	Ports      int  // how many TCP ports an outside round asked; 0: not reported
+	Blanket    bool // the address accepts on every port; the round says nothing
 }
 
 // Host is a monitored system, checked by its box.

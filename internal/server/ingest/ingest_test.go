@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1655,5 +1656,133 @@ func TestOutsideViewDoesNotWaitForTheScan(t *testing.T) {
 	}
 	if !audited {
 		t.Fatalf("switch not audited: %v", entries)
+	}
+}
+
+// A full round finds a service on an unusual port; the hourly rounds then ask that
+// port too, and only a port that was asked can be taken as gone (ADR-0018 §5).
+func TestOutsideRoundsCloseOnlyWhatTheyAsked(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteOutside(ctx, "site_a", true, "test"))
+	k2, _ := pki.NewEnrollmentKey(f.host, 443, f.ca.Fingerprint())
+	must(t, f.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_out", SecretHash: k2.SecretHash(), SiteID: "site_b", CreatedAt: f.now, ExpiresAt: f.now.Add(24 * time.Hour)}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_b", TenantID: "ten_a", Name: "Außenposten", CreatedAt: f.now}, "test"))
+	outID, outClient, _ := f.enroll(k2.String())
+	must(t, f.st.SetBoxRole(ctx, outID, store.RoleOutpost))
+	beat := func(c *http.Client, scan *wire.ScanReport) {
+		t.Helper()
+		f.now = f.now.Add(time.Minute)
+		hb := wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Scan: scan}
+		if status, body := f.do(c, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	n := 0
+	report := func(h wire.ScanHost) {
+		t.Helper()
+		n++
+		h.IP, h.SiteID = "127.0.0.1", "site_a"
+		beat(outClient, &wire.ScanReport{Round: fmt.Sprintf("r%d", n), StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{h}})
+	}
+	scan := func() wire.ScanConfig {
+		t.Helper()
+		_, body := f.do(outClient, "GET", "/v1/config", nil, nil)
+		var cfg wire.Config
+		must(t, json.Unmarshal(body, &cfg))
+		return cfg.Scan
+	}
+	openPorts := func() string {
+		t.Helper()
+		ext, err := f.st.ExternalDevice(ctx, "site_a")
+		must(t, err)
+		svcs, _ := f.st.ServicesForDevice(ctx, ext.ID)
+		var open []string
+		for _, sv := range svcs {
+			if sv.GoneAt == nil {
+				open = append(open, strconv.Itoa(sv.Port))
+			}
+		}
+		return strings.Join(open, " ")
+	}
+	rdp := func() (ids []string) {
+		t.Helper()
+		all, _ := f.st.OpenFindings(ctx, "ten_a")
+		for _, fd := range all {
+			if fd.Rule == "wan.rdp" {
+				ids = append(ids, fd.ID)
+			}
+		}
+		return ids
+	}
+
+	beat(boxClient, nil)
+	if c := scan(); c.FullIntervalS != 0 {
+		t.Fatalf("every port without anybody deciding it: %+v", c)
+	}
+	must(t, f.st.SetSetting(ctx, store.SettingAllPorts, "on"))
+	if c := scan(); c.FullIntervalS != 86400 || len(c.External) != 1 || len(c.External[0].Ports) != 0 {
+		t.Fatalf("outpost config: %+v", c)
+	}
+
+	https := wire.ScanService{Port: 443, Proto: "tcp", Name: "https"}
+	desk := func(p int) wire.ScanService {
+		return wire.ScanService{Port: p, Proto: "tcp", Name: "rdp", Banner: "NLA required"}
+	}
+	report(wire.ScanHost{Full: true, Services: []wire.ScanService{https, desk(33891), desk(33892)}})
+	if got := openPorts(); got != "443 33891 33892" {
+		t.Fatalf("after the full round: %s", got)
+	}
+	if c := scan(); len(c.External[0].Ports) != 3 {
+		t.Fatalf("the known ports are not handed back: %+v", c.External)
+	}
+	first := rdp()
+	if len(first) != 2 {
+		t.Fatalf("rdp findings: %v", first)
+	}
+	must(t, f.st.SetAck(ctx, store.Ack{Kind: "finding", TargetID: first[0], Since: f.now, Actor: "test", At: f.now, Note: "bekannt"}))
+
+	// an hourly round that did not know them yet leaves them, their findings and the
+	// acknowledgement alone
+	report(wire.ScanHost{Asked: []int{22, 443, 3389}, Services: []wire.ScanService{https}})
+	if got := openPorts(); got != "443 33891 33892" {
+		t.Fatalf("a port nobody asked was closed: %s", got)
+	}
+	if again := rdp(); len(again) != 2 || again[0] != first[0] || again[1] != first[1] {
+		t.Fatalf("findings changed: %v, were %v", again, first)
+	}
+	if acks, _ := f.st.Acks(ctx); len(acks) != 1 {
+		t.Fatalf("the acknowledgement is lost: %v", acks)
+	}
+	rounds, _ := f.st.ScanRounds(ctx, "site_a", 5)
+	if len(rounds) != 2 || rounds[0].Ports != 3 || rounds[0].Services != 3 || rounds[1].Ports != wire.AllPorts {
+		t.Fatalf("rounds: %+v", rounds)
+	}
+	// one that asked and got no answer closes the door
+	report(wire.ScanHost{Asked: []int{22, 443, 3389, 33891, 33892}, Services: []wire.ScanService{https, desk(33891)}})
+	if got := openPorts(); got != "443 33891" || len(rdp()) != 1 {
+		t.Fatalf("after 33892 closed: %s, %d findings", got, len(rdp()))
+	}
+	// an address that accepts everywhere teaches nothing and takes nothing back
+	report(wire.ScanHost{Blanket: true, Services: []wire.ScanService{}})
+	if got := openPorts(); got != "443 33891" {
+		t.Fatalf("after a blanket answer: %s", got)
+	}
+	if last, err := f.st.LastFullRound(ctx, "site_a"); err != nil || !last.Blanket {
+		t.Fatalf("last full round: %+v %v", last, err)
+	}
+	// nothing answers and the box is silent as well: the line is down, not the doors shut
+	f.now = f.now.Add(10 * time.Minute)
+	report(wire.ScanHost{Full: true, Services: []wire.ScanService{}})
+	if got := openPorts(); got != "443 33891" {
+		t.Fatalf("an outage closed the doors: %s", got)
+	}
+	// with the box online the same answer counts
+	beat(boxClient, nil)
+	report(wire.ScanHost{Full: true, Services: []wire.ScanService{}})
+	if got := openPorts(); got != "" || len(rdp()) != 0 {
+		t.Fatalf("closed for good: %q, %d findings", got, len(rdp()))
 	}
 }
