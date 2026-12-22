@@ -3,8 +3,10 @@ package dnswatch
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -166,6 +168,7 @@ func sensor(t *testing.T, cfg Config) (*Watch, string, string, *collected) {
 	w := New(slog.Default(), t.TempDir())
 	w.Now = func() time.Time { return now }
 	w.LAN = func() string { return "127.0.0.1" }
+	w.Own = func(netip.Addr) bool { return false } // the fake upstreams sit on the loopback
 	got := &collected{}
 	w.Signals = got.addSignals
 	w.Note = got.addNote
@@ -352,14 +355,258 @@ func TestFailoverAndLoopGuard(t *testing.T) {
 		t.Fatalf("report: %+v", rep)
 	}
 	// the client is the upstream: a loop, answered SERVFAIL and noted once
-	w.Apply(Config{Enabled: true, Upstreams: []string{"127.0.0.1:1"}})
+	w.Apply(Config{Enabled: true, Upstreams: []string{"192.168.1.1:53"}})
 	for i := 0; i < 2; i++ {
-		if r := ask(t, udp, "ok.test", 1); rcode(r) != rcodeFail {
+		if r := w.handle(context.Background(), query(1, "ok.test", 1), "192.168.1.1", "udp"); rcode(r) != rcodeFail {
 			t.Fatalf("loop not refused: %x", r)
 		}
 	}
 	if n := got.noted(); len(n) != 1 || !strings.Contains(n[0], "Schleife") {
 		t.Fatalf("notes: %v", n)
+	}
+}
+
+// lan is a small network without sockets: Dial reaches the resolver that has the
+// address. The box itself answers through its own sensor, as on the wire.
+func lan(w *Watch, box string, resolvers map[string]func(q question, msg []byte) []byte) *[]string {
+	var mu sync.Mutex
+	asked := &[]string{}
+	w.LAN = func() string { return box }
+	w.Own = func(a netip.Addr) bool { return a.IsLoopback() || a.String() == box }
+	w.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		mu.Lock()
+		*asked = append(*asked, addr)
+		mu.Unlock()
+		here, there := net.Pipe()
+		go func() {
+			defer func() { _ = there.Close() }()
+			buf := make([]byte, maxMsg)
+			n, err := there.Read(buf)
+			if err != nil {
+				return
+			}
+			msg := append([]byte(nil), buf[:n]...)
+			if addr == box+":53" {
+				_, _ = there.Write(w.handle(ctx, msg, box, "udp"))
+				return
+			}
+			q, err := parseQuestion(msg)
+			if r := resolvers[addr]; r != nil && err == nil {
+				_, _ = there.Write(r(q, msg))
+			}
+		}()
+		return here, nil
+	}
+	return asked
+}
+
+func says(code int) func(question, []byte) []byte {
+	return func(q question, msg []byte) []byte { return answer(msg, q, code) }
+}
+
+// The documented deployment (ADR-0020 §2): the router hands the box out as first DNS
+// server and itself as second. The box takes its address by DHCP like everybody else,
+// so from its next lease on its own resolvers read "box, router".
+func TestTheBoxNeverForwardsToItself(t *testing.T) {
+	const box, router, client = "192.168.1.9", "192.168.1.1", "192.168.1.50"
+	for name, c := range map[string]struct {
+		cfg    []string
+		system []string
+		want   string // who is asked
+		note   string // "" = nothing to tell
+	}{
+		"handed out by the router":        {system: []string{box + ":53", router + ":53"}, want: router + ":53"},
+		"without a port":                  {system: []string{box, router}, want: router + ":53"},
+		"only itself from the network":    {system: []string{box + ":53"}, want: "9.9.9.9:53", note: "Die Box bekommt vom Netz nur sich selbst"},
+		"named itself beside another one": {cfg: []string{box + ":53", "9.9.9.9:53"}, system: []string{router + ":53"}, want: "9.9.9.9:53"},
+		"named only itself":               {cfg: []string{box + ":53"}, system: []string{router + ":53"}, want: router + ":53", note: "nur die Box selbst eingetragen"},
+		"named its loopback":              {cfg: []string{"127.0.0.53:53"}, system: []string{router + ":53"}, want: router + ":53", note: "127.0.0.53"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := New(nil, "")
+			got := &collected{}
+			w.Note = got.addNote
+			w.System = func() []string { return c.system }
+			asked := lan(w, box, map[string]func(question, []byte) []byte{router + ":53": says(0), "9.9.9.9:53": says(0)})
+			w.Apply(Config{Enabled: true, Upstreams: c.cfg})
+			for i := 0; i < 2; i++ {
+				if r := w.handle(context.Background(), query(1, "www.example.com", 1), client, "udp"); rcode(r) != 0 {
+					t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+				}
+			}
+			if a := *asked; len(a) != 2 || a[0] != c.want || a[1] != c.want {
+				t.Fatalf("asked %v, want %s each time", a, c.want)
+			}
+			notes := got.noted()
+			if c.note == "" && len(notes) != 0 {
+				t.Fatalf("notes: %v", notes)
+			}
+			if c.note != "" && (len(notes) != 1 || !strings.Contains(notes[0], c.note) || strings.Contains(notes[0], "Schleife")) {
+				t.Fatalf("want one note with %q: %v", c.note, notes)
+			}
+			// a program on the box asks like any client: the network gave it the box too
+			if r := w.handle(context.Background(), query(2, "www.example.com", 1), box, "udp"); rcode(r) != 0 {
+				t.Fatalf("the box's own question: rcode %d", rcode(r))
+			}
+		})
+	}
+}
+
+func TestSERVFAILAsksTheNextUpstream(t *testing.T) {
+	const box, router, client = "192.168.1.9", "192.168.1.1", "192.168.1.50"
+	routerSays := says(rcodeFail)
+	w := New(nil, "")
+	asked := lan(w, box, map[string]func(question, []byte) []byte{
+		router + ":53": func(q question, msg []byte) []byte { return routerSays(q, msg) },
+		"9.9.9.9:53":   says(0),
+	})
+	w.Apply(Config{Enabled: true, Upstreams: []string{router + ":53", "9.9.9.9:53"}})
+	if r := w.handle(context.Background(), query(1, "www.example.com", 1), client, "udp"); rcode(r) != 0 {
+		t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+	}
+	// the router stays the first one asked: it knows the names of the house
+	routerSays = says(0)
+	*asked = nil
+	if r := w.handle(context.Background(), query(2, "nas.internal", 1), client, "udp"); rcode(r) != 0 || len(*asked) != 1 || (*asked)[0] != router+":53" {
+		t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+	}
+	// nobody knows better: the client gets the SERVFAIL, once around
+	routerSays = says(rcodeFail)
+	w.Apply(Config{Enabled: true, Upstreams: []string{router + ":53"}})
+	*asked = nil
+	if r := w.handle(context.Background(), query(3, "broken.example", 1), client, "udp"); rcode(r) != rcodeFail || len(*asked) != 1 {
+		t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+	}
+	if rep := w.Drain(); rep.Failed != 0 || rep.Queries != 3 {
+		t.Fatalf("an answer is an answer: %+v", rep)
+	}
+}
+
+// The router forwards to the box and the box to the router. Asking the next upstream
+// after a SERVFAIL must not turn that into a loop.
+func TestARouterThatForwardsToTheBoxMakesNoLoop(t *testing.T) {
+	const box, router, client = "192.168.1.9", "192.168.1.1", "192.168.1.50"
+	w := New(nil, "")
+	got := &collected{}
+	w.Note = got.addNote
+	asked := lan(w, box, map[string]func(question, []byte) []byte{
+		router + ":53": func(_ question, msg []byte) []byte { return w.handle(context.Background(), msg, router, "udp") },
+		"9.9.9.9:53":   says(0),
+	})
+	w.Apply(Config{Enabled: true, Upstreams: []string{router + ":53", "9.9.9.9:53"}})
+	if r := w.handle(context.Background(), query(1, "www.example.com", 1), client, "udp"); rcode(r) != 0 || len(*asked) != 2 {
+		t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+	}
+	w.Apply(Config{Enabled: true, Upstreams: []string{router + ":53"}})
+	*asked = nil
+	if r := w.handle(context.Background(), query(2, "www.example.com", 1), client, "udp"); rcode(r) != rcodeFail || len(*asked) != 1 {
+		t.Fatalf("rcode %d, asked %v", rcode(r), *asked)
+	}
+	if n := got.noted(); len(n) != 1 || !strings.Contains(n[0], "Schleife") {
+		t.Fatalf("notes: %v", n)
+	}
+}
+
+func TestTheBoxKnowsItsOwnAddresses(t *testing.T) {
+	own := interfaceAddrs()
+	addrs, err := net.InterfaceAddrs()
+	if err != nil || len(addrs) == 0 {
+		t.Skip("no interfaces:", err)
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, _ := netip.AddrFromSlice(n.IP); !own(ip.Unmap()) {
+				t.Errorf("%s is the box's own", ip)
+			}
+		}
+	}
+	if !own(netip.MustParseAddr("127.0.0.53")) || own(netip.MustParseAddr("192.0.2.77")) {
+		t.Error("loopback is the box, a stranger is not")
+	}
+}
+
+// One device that keeps TCP connections open without asking anything must not take
+// name resolution away from everybody else.
+func TestIdleTCPConnectionsLeaveUDPAlone(t *testing.T) {
+	up := newUpstream(t)
+	w, udp, tcp, _ := sensor(t, Config{Enabled: true, Upstreams: []string{up.addr}})
+	for i := 0; i < maxInflight; i++ {
+		c, err := net.Dial("tcp", tcp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = c.Close() }()
+	}
+	open := func() int {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.nConns
+	}
+	for i := 0; i < 100 && open() < maxConnsPerIP; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r := ask(t, udp, "after.test", 1); rcode(r) != 0 {
+		t.Fatalf("UDP: rcode %d", rcode(r))
+	}
+	if n := open(); n != maxConnsPerIP {
+		t.Fatalf("one address holds %d connections, want %d", n, maxConnsPerIP)
+	}
+	if !w.admit("192.168.1.51") {
+		t.Fatal("another device gets no TCP connection")
+	}
+	w.leave("192.168.1.51")
+	w.close()
+}
+
+// brokenOnce is a socket whose read fails once, as after a network interface went
+// away for a moment.
+type brokenOnce struct {
+	net.PacketConn
+	once sync.Once
+}
+
+func (b *brokenOnce) ReadFrom(p []byte) (n int, a net.Addr, err error) {
+	b.once.Do(func() { err = errors.New("network is down") })
+	if err != nil {
+		return 0, nil, err
+	}
+	return b.PacketConn.ReadFrom(p)
+}
+
+func TestASocketThatBreaksIsOpenedAgain(t *testing.T) {
+	up := newUpstream(t)
+	w := New(nil, "")
+	w.LAN = func() string { return "127.0.0.1" }
+	w.Own = func(netip.Addr) bool { return false }
+	opened := make(chan string, 8)
+	n := 0
+	w.ListenPacket = func(ctx context.Context, network, _ string) (net.PacketConn, error) {
+		pc, err := (&net.ListenConfig{}).ListenPacket(ctx, network, "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		opened <- pc.LocalAddr().String()
+		if n++; n == 1 {
+			return &brokenOnce{PacketConn: pc}, nil
+		}
+		return pc, nil
+	}
+	w.Listen = func(ctx context.Context, network, _ string) (net.Listener, error) {
+		return (&net.ListenConfig{}).Listen(ctx, network, "127.0.0.1:0")
+	}
+	w.Apply(Config{Enabled: true, Upstreams: []string{up.addr}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { w.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	<-opened
+	select {
+	case addr := <-opened:
+		if r := ask(t, addr, "after.test", 1); rcode(r) != 0 {
+			t.Fatalf("rcode %d", rcode(r))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the sensor answers nobody any more but reports %+v", w.Drain())
 	}
 }
 

@@ -163,3 +163,35 @@ Not yet done with a real key: the two downloads were tested against answers
 written after abuse.ch's documented columns, not against abuse.ch. The first
 refresh with a real key is the test; if a format differs, the status says
 "no source answered" with the reason and the list of before stays.
+
+## Amendment 2026-12-22: the box never asks itself, and one device stops nobody
+
+Decision 2 has the router hand out the box first and itself second. A box that
+takes its address by DHCP gets the same two at its next lease. "Its own
+resolvers that are not loopback" then began with the box: it asked itself, took
+the question for a router's loop and answered the whole LAN with SERVFAIL, days
+or weeks after somebody had set it up and seen it work.
+
+1. **An address of the box is never an upstream**: the one it listens on, one
+   on any other interface, loopback, whatever the port and whoever named it. If
+   the site names only the box, its own resolvers are used; if those are only
+   the box, Quad9 and Cloudflare. Either is noted once, with the cause and with
+   who is asked instead. Leaving the LAN without names would be the greater
+   harm.
+2. **SERVFAIL asks the next upstream.** The client gets it when nobody knows
+   better. Who is asked first does not change through it: one name that cannot
+   be looked up must not move the LAN away from the router, which knows the
+   names of the house.
+3. **The loop stays refused.** A question that comes from an upstream is still
+   answered with SERVFAIL and never forwarded, so with a router that forwards to
+   the box every upstream is asked once per question at most.
+4. **TCP has bounds of its own**, 128 connections and 16 per address. They
+   shared the 128 places of the queries, and one device with as many idle
+   connections took UDP from everybody.
+5. **A socket that breaks is opened again** after a second. The loop that read
+   it ended for good while the console went on showing the address.
+
+Rejected: comparing with the listening address alone — a box with two networks
+is handed out in both. Refusing to answer when only the box is named — it makes a
+typing error an outage. Recognising a loop by the question instead of by who asks
+— two devices asking for the same name at the same time are not a loop.

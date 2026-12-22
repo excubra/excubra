@@ -34,7 +34,11 @@ import (
 // Bounds.
 const (
 	rebindEvery     = 30 * time.Second
-	maxInflight     = 128
+	maxInflight     = 128             // queries over UDP
+	maxConns        = 128             // connections over TCP, whether they ask or not
+	maxConnsPerIP   = 16              // of them from one address
+	reopenAfter     = time.Second     // a socket that broke is opened again after this
+	ownFor          = 5 * time.Second // how long the box's own addresses are remembered
 	upstreamTimeout = 2500 * time.Millisecond
 	maxMsg          = 4096 // a UDP message with EDNS
 	maxTCPMsg       = 65535
@@ -115,6 +119,9 @@ type Watch struct {
 	LAN func() string
 	// System returns the box's own resolvers, used when the config names none.
 	System func() []string
+	// Own says whether an address is the box's; the platform default asks the
+	// interfaces.
+	Own func(netip.Addr) bool
 	// Fetch gets the blocklist from the server: body, version, not-modified, error.
 	Fetch func(ctx context.Context, version string) ([]byte, string, bool, error)
 	// Signals takes what the sensor saw (the sentinel's queue).
@@ -140,9 +147,12 @@ type Watch struct {
 	pending   wire.DNSReport
 	seen      map[string]bool
 	inflight  *wire.DNSReport
-	loopNoted map[string]bool
+	noted     map[string]bool // what was said to the operator already
 	portNoted bool
 	sem       chan struct{}
+	conns     map[string]int // open TCP connections per client
+	nConns    int
+	again     chan struct{} // a socket broke: open it again, do not wait for the tick
 }
 
 // New returns a sensor with the platform defaults and the blocklist restored
@@ -151,8 +161,9 @@ func New(log *slog.Logger, dir string) *Watch {
 	if log == nil {
 		log = slog.Default()
 	}
-	w := &Watch{Log: log, Now: time.Now, Dir: dir, LAN: platformLAN, System: systemResolvers,
-		clients: map[string]*client{}, seen: map[string]bool{}, loopNoted: map[string]bool{}, sem: make(chan struct{}, maxInflight)}
+	w := &Watch{Log: log, Now: time.Now, Dir: dir, LAN: platformLAN, System: systemResolvers, Own: interfaceAddrs(),
+		clients: map[string]*client{}, seen: map[string]bool{}, noted: map[string]bool{}, conns: map[string]int{},
+		sem: make(chan struct{}, maxInflight), again: make(chan struct{}, 1)}
 	w.ListenPacket = func(ctx context.Context, network, addr string) (net.PacketConn, error) {
 		return (&net.ListenConfig{}).ListenPacket(ctx, network, addr)
 	}
@@ -199,9 +210,16 @@ func (w *Watch) Run(ctx context.Context) {
 		w.refreshList(ctx)
 		select {
 		case <-ctx.Done():
+		case <-t.C:
+		case <-w.again:
+			select {
+			case <-ctx.Done():
+			case <-time.After(reopenAfter): // one that breaks at once must not spin
+			}
+		}
+		if ctx.Err() != nil {
 			w.close()
 			return
-		case <-t.C:
 		}
 	}
 }
@@ -279,6 +297,24 @@ func (w *Watch) close() {
 	}
 	if ln != nil {
 		_ = ln.Close()
+	}
+}
+
+// lost is called by a serving loop whose socket failed. Unless the sensor closed it
+// itself, both sockets go and are opened again: a loop that just ended would leave a
+// sensor that answers nobody and still reports the address it listens on.
+func (w *Watch) lost(ctx context.Context, socket any, err error) {
+	w.mu.Lock()
+	ours := socket == any(w.udp) || socket == any(w.tcp)
+	w.mu.Unlock()
+	if !ours || ctx.Err() != nil {
+		return
+	}
+	w.Log.Warn("dns: socket failed, opening it again", "err", err)
+	w.close()
+	select {
+	case w.again <- struct{}{}:
+	default:
 	}
 }
 
@@ -364,6 +400,7 @@ func (w *Watch) serveUDP(ctx context.Context, pc net.PacketConn) {
 	for {
 		n, addr, err := pc.ReadFrom(buf)
 		if err != nil {
+			w.lost(ctx, pc, err)
 			return
 		}
 		msg := make([]byte, n)
@@ -387,18 +424,17 @@ func (w *Watch) serveTCP(ctx context.Context, ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			w.lost(ctx, ln, err)
 			return
 		}
-		select {
-		case w.sem <- struct{}{}:
-		default:
+		src := hostOf(conn.RemoteAddr())
+		if !w.admit(src) {
 			_ = conn.Close()
 			continue
 		}
 		go func() {
-			defer func() { <-w.sem; _ = conn.Close() }()
+			defer func() { w.leave(src); _ = conn.Close() }()
 			defer guard.Recover(w.Log, "dns query over tcp")
-			src := hostOf(conn.RemoteAddr())
 			for {
 				_ = conn.SetDeadline(time.Now().Add(tcpIdle))
 				msg, err := readTCP(conn)
@@ -411,6 +447,29 @@ func (w *Watch) serveTCP(ctx context.Context, ln net.Listener) {
 				}
 			}
 		}()
+	}
+}
+
+// admit counts a TCP connection in, or says no. Connections have a bound of their
+// own: they may stay open without asking anything, and one device that keeps many of
+// them must take name resolution from nobody, over UDP or TCP.
+func (w *Watch) admit(src string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.nConns >= maxConns || w.conns[src] >= maxConnsPerIP {
+		return false
+	}
+	w.nConns++
+	w.conns[src]++
+	return true
+}
+
+func (w *Watch) leave(src string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.nConns--
+	if w.conns[src]--; w.conns[src] <= 0 {
+		delete(w.conns, src)
 	}
 }
 
@@ -534,27 +593,97 @@ func servedAddress(src string, local []netip.Prefix) bool {
 }
 
 // upstreams picks the resolvers: the config's, else the box's own that are not
-// loopback, else the defaults.
+// loopback, else the defaults. The box itself is never one of them. A router that
+// hands the box out as DNS server (ADR-0020 §2) hands it to the box as well, and a
+// box that asks itself answers the whole LAN with SERVFAIL.
 func (w *Watch) upstreams(cfg Config) []string {
-	if len(cfg.Upstreams) > 0 {
-		return cfg.Upstreams
+	ups, self := w.others(cfg.Upstreams)
+	if len(ups) > 0 {
+		return ups
+	}
+	why := ""
+	if self != "" {
+		why = "Als Upstream ist nur die Box selbst eingetragen (" + self + ")"
 	}
 	if w.System != nil {
-		var out []string
+		var sys []string
 		for _, s := range w.System() {
 			h, _, err := net.SplitHostPort(s)
 			if err != nil {
 				h, s = s, net.JoinHostPort(s, "53")
 			}
 			if a, err := netip.ParseAddr(h); err == nil && !a.IsLoopback() {
-				out = append(out, s)
+				sys = append(sys, s)
 			}
 		}
-		if len(out) > 0 {
-			return out
+		if ups, self = w.others(sys); len(ups) == 0 && self != "" && why == "" {
+			why = "Die Box bekommt vom Netz nur sich selbst als DNS-Server (" + self + ")"
 		}
 	}
-	return DefaultUpstreams
+	known := ""
+	if len(ups) == 0 {
+		ups, known = DefaultUpstreams, " Interne Namen kennen die nicht."
+	}
+	if why != "" {
+		w.noteOnce("DNS-Sensor: " + why + ". Die Box fragt deshalb " + strings.Join(ups, ", ") + "." + known + " Im Portal den Router oder einen anderen Upstream eintragen")
+	}
+	return ups
+}
+
+// others returns the resolvers of a list that are not the box, and the one that is
+// ("" for none).
+func (w *Watch) others(list []string) (out []string, self string) {
+	w.mu.Lock()
+	bound := w.bound
+	w.mu.Unlock()
+	if bound == "" && w.LAN != nil && len(list) > 0 {
+		bound = w.LAN()
+	}
+	for _, s := range list {
+		h, _, err := net.SplitHostPort(s)
+		if err != nil {
+			continue
+		}
+		a, err := netip.ParseAddr(h)
+		if err != nil {
+			continue
+		}
+		a = a.Unmap().WithZone("")
+		if a.String() == bound || (w.Own != nil && w.Own(a)) {
+			self = a.String()
+			continue
+		}
+		out = append(out, s)
+	}
+	return out, self
+}
+
+// interfaceAddrs answers whether an address is on one of the box's interfaces, of
+// any kind; every loopback address is. The list is read again after ownFor: the box
+// takes its address by DHCP like everybody else.
+func interfaceAddrs() func(netip.Addr) bool {
+	var mu sync.Mutex
+	var at time.Time
+	var own map[netip.Addr]bool
+	return func(a netip.Addr) bool {
+		if a.IsLoopback() {
+			return true
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if own == nil || time.Since(at) > ownFor {
+			own, at = map[netip.Addr]bool{}, time.Now()
+			addrs, _ := net.InterfaceAddrs()
+			for _, x := range addrs {
+				if n, ok := x.(*net.IPNet); ok {
+					if ip, ok := netip.AddrFromSlice(n.IP); ok {
+						own[ip.Unmap()] = true
+					}
+				}
+			}
+		}
+		return own[a]
+	}
 }
 
 func isUpstream(ups []string, src string) bool {
@@ -567,17 +696,25 @@ func isUpstream(ups []string, src string) bool {
 }
 
 func (w *Watch) noteLoop(src string) {
+	w.noteOnce(fmt.Sprintf("DNS-Sensor: Schleife — %s fragt die Box, und die Box fragt %s. Im Portal einen anderen Upstream eintragen (z. B. 9.9.9.9), oder den Router nicht auf die Box zeigen lassen", src, src))
+}
+
+// noteOnce tells the operator something, the first time it is so.
+func (w *Watch) noteOnce(text string) {
 	w.mu.Lock()
-	noted := w.loopNoted[src]
-	w.loopNoted[src] = true
+	said := w.noted[text]
+	w.noted[text] = true
 	w.mu.Unlock()
-	if !noted && w.Note != nil {
-		w.Note(fmt.Sprintf("DNS-Sensor: Schleife — %s fragt die Box, und die Box fragt %s. Im Portal einen anderen Upstream eintragen (z. B. 9.9.9.9), oder den Router nicht auf die Box zeigen lassen", src, src))
+	if !said && w.Note != nil {
+		w.Note(text)
 	}
 }
 
 // forward sends the query to the first upstream that answers, starting with the
-// one that answered last time.
+// one that answered last time. SERVFAIL is an upstream that could not find out, so
+// the next one is asked; the client gets it when nobody knows better. It does not
+// change who is asked first: one name that no resolver can look up must not move the
+// whole LAN away from the router that knows the names of the house.
 func (w *Watch) forward(ctx context.Context, msg []byte, network string, ups []string) ([]byte, string, error) {
 	if len(ups) == 0 {
 		return nil, "", errors.New("no upstream")
@@ -586,16 +723,30 @@ func (w *Watch) forward(ctx context.Context, msg []byte, network string, ups []s
 	start := w.upIdx % len(ups)
 	w.mu.Unlock()
 	var last error
+	var failed []byte
+	failedBy := ""
 	for i := 0; i < len(ups); i++ {
 		idx := (start + i) % len(ups)
 		resp, err := w.exchange(ctx, msg, network, ups[idx])
-		if err == nil {
+		if err != nil {
+			last = err
+			continue
+		}
+		if rcode(resp) == rcodeFail {
+			if failed == nil {
+				failed, failedBy = resp, ups[idx]
+			}
+			continue
+		}
+		if failed == nil {
 			w.mu.Lock()
 			w.upIdx = idx
 			w.mu.Unlock()
-			return resp, ups[idx], nil
 		}
-		last = err
+		return resp, ups[idx], nil
+	}
+	if failed != nil {
+		return failed, failedBy, nil
 	}
 	return nil, "", last
 }
