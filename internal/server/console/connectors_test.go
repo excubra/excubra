@@ -30,7 +30,7 @@ func TestConnectorLifecycle(t *testing.T) {
 	blob, err := seal.Seal(seal.Public(boxKey), []byte(`{"token":"tok-1"}`))
 	must(t, err)
 	status, body := f.postJSON("/api/devices/"+dev.ID+"/connectors", url.Values{"kind": {"fortigate"}, "url": {"https://10.0.0.1"}, "sealed": {blob}}, f.csrf)
-	if status != 400 || !strings.Contains(body, "Siegelschlüssel") {
+	if status != 400 || !strings.Contains(body, "braucht ein Update") {
 		t.Fatalf("create without seal key: %d %s", status, body)
 	}
 

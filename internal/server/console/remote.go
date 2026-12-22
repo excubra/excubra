@@ -122,13 +122,13 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, remote.ErrNotConfigured):
 		s.flashErr(w, r, "Erst den Techniker-Stack unter Verwaltung → Einstellungen eintragen (Management-URL und API-Token).", back)
 	case errors.Is(err, remote.ErrBadCIDR):
-		s.flashErr(w, r, "Das LAN muss ein IPv4-Netz in CIDR-Schreibweise sein, z. B. 192.168.10.0/24.", back)
+		s.flashErr(w, r, "Das Netz so angeben: 192.168.10.0/24", back)
 	case errors.Is(err, remote.ErrNotDeclared):
 		s.flashErr(w, r, "Dieses Netz ist kein privater Adressbereich (RFC 1918). Ist es trotzdem das LAN dieses Kunden, das Einschalten mit der Bestätigung darunter wiederholen: Die Route im Techniker-Stack nimmt den echten Internetverkehr für diesen Bereich mit.", back)
 	case errors.Is(err, remote.ErrNotAttached):
 		s.flashErr(w, r, "Nur ein Netz, in dem die Box selbst steht, lässt sich zum LAN des Standorts erklären: "+err.Error(), back)
 	case errors.Is(err, remote.ErrOverlap):
-		s.flashErr(w, r, "Dieses Netz überschneidet sich mit einem anderen Standort im Techniker-Stack: "+err.Error(), back)
+		s.flashErr(w, r, "Dieses Netz überschneidet sich mit einem anderen Standort: "+err.Error(), back)
 	case errors.Is(err, remote.ErrNoBox):
 		s.flashErr(w, r, "Diesem Standort ist keine Box zugeordnet.", back)
 	case err != nil:
@@ -136,7 +136,7 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	case ra.State == store.RemoteActive:
 		s.flash(w, r, "Fernzugriff aktiv: "+ra.CIDR+" ist im Techniker-Stack erreichbar.", back)
 	default:
-		s.flash(w, r, "Fernzugriff wird eingeschaltet. Sobald die Box im Techniker-Stack ist, legt EX0 das Netzwerk an. Dauert zwei bis drei Minuten.", back)
+		s.flash(w, r, "Fernzugriff wird eingerichtet, zwei bis drei Minuten.", back)
 	}
 }
 
@@ -155,7 +155,7 @@ func (s *Server) remoteNetAdd(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, remote.ErrNotConfigured):
 		s.flashErr(w, r, "Erst den Techniker-Stack unter Verwaltung → Einstellungen eintragen (Management-URL und API-Token).", back)
 	case errors.Is(err, remote.ErrBadCIDR):
-		s.flashErr(w, r, "Ein IPv4-Netz in CIDR-Schreibweise (10.0.20.0/24) oder eine einzelne Adresse (10.0.20.5).", back)
+		s.flashErr(w, r, "Ein Netz (10.0.20.0/24) oder eine Adresse (10.0.20.5) angeben.", back)
 	case errors.Is(err, remote.ErrBadNote):
 		s.flashErr(w, r, "Die Bezeichnung hat höchstens 40 Zeichen in einer Zeile.", back)
 	case errors.Is(err, remote.ErrNotDeclared):
@@ -167,9 +167,9 @@ func (s *Server) remoteNetAdd(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.flashErr(w, r, "Nicht freigegeben: "+err.Error(), back)
 	case n.ResourceID != "":
-		s.flash(w, r, n.CIDR+" ist für die Techniker erreichbar, über dieselbe Box. Die Box muss das Netz über den Router des Kunden erreichen.", back)
+		s.flash(w, r, n.CIDR+" ist freigegeben.", back)
 	default:
-		s.flash(w, r, n.CIDR+" ist eingetragen und kommt in den Techniker-Stack, sobald der Fernzugriff aktiv ist.", back)
+		s.flash(w, r, n.CIDR+" ist vorgemerkt, bis der Fernzugriff steht.", back)
 	}
 }
 
@@ -186,7 +186,7 @@ func (s *Server) remoteNetRemove(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Nicht entfernt: "+err.Error(), back)
 		return
 	}
-	s.flash(w, r, cidr+" ist für die Techniker nicht mehr erreichbar. Das LAN der Box bleibt freigegeben.", back)
+	s.flash(w, r, cidr+" ist nicht mehr freigegeben.", back)
 }
 
 func (s *Server) remoteDisable(w http.ResponseWriter, r *http.Request) {
@@ -200,7 +200,7 @@ func (s *Server) remoteDisable(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Nicht abgeschaltet: "+err.Error(), back)
 		return
 	}
-	s.flash(w, r, "Fernzugriff abgeschaltet; das LAN ist aus dem Techniker-Stack nicht mehr erreichbar. Die Box bleibt Peer.", back)
+	s.flash(w, r, "Fernzugriff ist aus.", back)
 }
 
 func (s *Server) remoteRemove(w http.ResponseWriter, r *http.Request) {

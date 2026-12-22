@@ -136,7 +136,7 @@ func (s *Server) siteLocationSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "site.location", siteID, "ohne Koordinaten")
-		s.flash(w, r, "Adresse gespeichert. Ohne Koordinaten erscheint der Standort noch nicht auf der Karte.", back)
+		s.flash(w, r, "Gespeichert, noch ohne Punkt auf der Karte.", back)
 		return
 	}
 	lat, err1 := strconv.ParseFloat(latS, 64)

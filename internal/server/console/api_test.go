@@ -122,7 +122,7 @@ func TestAPICreateTenantAndList(t *testing.T) {
 		OK      bool   `json:"ok"`
 		Message string `json:"message"`
 	}
-	if err := json.Unmarshal([]byte(body), &r); err != nil || !r.OK || !strings.Contains(r.Message, "ten_acme") {
+	if err := json.Unmarshal([]byte(body), &r); err != nil || !r.OK || !strings.Contains(r.Message, "ACME") {
 		t.Fatalf("create answer: %s (%v)", body, err)
 	}
 
@@ -228,5 +228,80 @@ func TestNoMeasurementIsNoAvailability(t *testing.T) {
 	}
 	if lager.Chart != (chart{Pct: -1}) {
 		t.Errorf("a site without a box and without a host shows %+v", lager.Chart)
+	}
+}
+
+// The audit log keeps ids; the console shows what they are called and leads there.
+func TestTheAuditLogNamesWhatItPointsAt(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:66", IP: "10.0.0.66", Hostname: "PC-6", LastSeen: now}, now)
+	must(t, err)
+	must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_1", TenantID: "ten_x", SiteID: "site_x", DeviceID: dev.ID, ConnectorID: "scan", Rule: "r", Key: "k", Severity: "high", Title: "Telnet erreichbar"}, now))
+	site, err := f.st.Site(ctx, "site_x")
+	must(t, err)
+	for _, a := range [][3]string{{"ack", "finding/fnd_1", "bleibt"}, {"device.ignore", dev.ID, "true"}, {"box.assign", "box_gone", "site_x"}} {
+		must(t, f.st.Audit(ctx, now, "console:u", a[0], a[1], a[2]))
+	}
+	_, _, body := f.getJSON("/api/audit")
+	var rows []struct{ Action, Target, TargetName, TargetHref, Summary string }
+	must(t, json.Unmarshal([]byte(body), &rows))
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Target] = r.TargetName + " | " + r.TargetHref + " | " + r.Summary
+	}
+	for target, want := range map[string]string{
+		"finding/fnd_1": "Telnet erreichbar | /devices/" + dev.ID + "?tab=praevention | bleibt",
+		dev.ID:          "PC-6 | /devices/" + dev.ID + " | true",
+		"box_gone":      " |  | " + site.Name,
+	} {
+		if got[target] != want {
+			t.Errorf("%s: %q, want %q", target, got[target], want)
+		}
+	}
+}
+
+// The search finds a device by the name the console shows, whichever way that name came
+// about, and answers a list even when there is nothing: null read as "still searching".
+func TestTheSearchFindsWhatTheConsoleShows(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	ids := map[string]string{}
+	for _, d := range []wire.Sighting{
+		{MAC: "00:11:22:33:44:01", IP: "10.0.0.61", Hostname: "erp.local", LastSeen: now},
+		{MAC: "00:11:22:33:44:02", IP: "10.0.0.6", Hostname: "erp-alt", LastSeen: now},
+		{MAC: "00:11:22:33:44:03", IP: "10.0.0.63", LastSeen: now},
+	} {
+		dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", d, now)
+		must(t, err)
+		ids[d.MAC[15:]] = dev.ID
+	}
+	must(t, f.eng.CreateHost(ctx, store.Host{ID: "host_named", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", DeviceID: ids["03"], Name: "Kasse 2", Address: "10.0.0.63", Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: now}, "u"))
+	for q, want := range map[string]string{
+		"ERP":               "erp, erp-alt",
+		"kasse":             "Kasse 2",
+		"10.0.0.6":          "erp-alt, erp, Kasse 2", // the address itself before the longer ones
+		"00-11-22-33-44-02": "erp-alt",
+		"0011.2233.4403":    "Kasse 2",
+		"box werk":          "Box Werk",
+		"firewall":          "Firewall", // watched by address, no device behind it
+		"gibtsnicht":        "",
+	} {
+		_, _, body := f.getJSON("/api/search?q=" + url.QueryEscape(q))
+		var hits []struct{ Title string }
+		must(t, json.Unmarshal([]byte(body), &hits))
+		var titles []string
+		for _, h := range hits {
+			titles = append(titles, h.Title)
+		}
+		if got := strings.Join(titles, ", "); got != want || strings.HasPrefix(body, "null") {
+			t.Errorf("%q: %s (%s), want %s", q, got, strings.TrimSpace(body), want)
+		}
 	}
 }

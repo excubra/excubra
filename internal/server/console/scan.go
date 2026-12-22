@@ -158,10 +158,10 @@ func (s *Server) siteScanSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if enabled {
-		s.flash(w, r, "Schwachstellen-Scan eingeschaltet. Die Box holt die Einstellung mit dem nächsten Heartbeat und beginnt die erste Runde innerhalb weniger Minuten; danach täglich.", back)
+		s.flash(w, r, "Schwachstellen-Scan ist an, die erste Runde beginnt in wenigen Minuten.", back)
 		return
 	}
-	s.flash(w, r, "Schwachstellen-Scan abgeschaltet. Gefundene Dienste und Findings bleiben stehen, bis eine neue Runde läuft.", back)
+	s.flash(w, r, "Schwachstellen-Scan ist aus.", back)
 }
 
 func (s *Server) siteOutsideSet(w http.ResponseWriter, r *http.Request) {
@@ -173,10 +173,10 @@ func (s *Server) siteOutsideSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if enabled {
-		s.flash(w, r, "Außenansicht eingeschaltet. Der Außenposten prüft die öffentliche Adresse dieses Standorts ab der nächsten Stunde, unabhängig vom Scan im Netz.", back)
+		s.flash(w, r, "Außenansicht ist an, geprüft wird ab der nächsten Stunde.", back)
 		return
 	}
-	s.flash(w, r, "Außenansicht abgeschaltet. Was von außen offen war, bleibt stehen, bis der Außenposten wieder schaut.", back)
+	s.flash(w, r, "Außenansicht ist aus.", back)
 }
 
 func (s *Server) siteCanarySet(w http.ResponseWriter, r *http.Request) {
@@ -188,8 +188,8 @@ func (s *Server) siteCanarySet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if enabled {
-		s.flash(w, r, "Live-Erkennung eingeschaltet. Die Box öffnet ihre Köder-Ports mit dem nächsten Heartbeat und meldet ab dann, wer anklopft.", back)
+		s.flash(w, r, "Live-Erkennung ist an.", back)
 		return
 	}
-	s.flash(w, r, "Live-Erkennung abgeschaltet. Die Box schließt ihre Köder-Ports; offene Findings bleiben, bis sie quittiert sind oder einen Tag still waren.", back)
+	s.flash(w, r, "Live-Erkennung ist aus.", back)
 }

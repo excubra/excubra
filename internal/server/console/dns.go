@@ -109,11 +109,9 @@ func (s *Server) siteDNSSet(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case !enabled:
-		s.flash(w, r, "DNS-Sensor abgeschaltet. Die Box schließt Port 53 mit dem nächsten Heartbeat; im Router den DNS-Server wieder umstellen, sonst bleiben die Geräte ohne Namensauflösung.", back)
-	case block:
-		s.flash(w, r, "DNS-Sensor eingeschaltet, bekannte Schad-Domains werden geblockt. Jetzt im Router die Box als DNS-Server eintragen.", back)
+		s.flash(w, r, "DNS-Sensor ist aus. Jetzt im Router den DNS-Server zurückstellen, sonst finden die Geräte nichts mehr.", back)
 	default:
-		s.flash(w, r, "DNS-Sensor eingeschaltet, Schad-Domains werden gemeldet. Jetzt im Router die Box als DNS-Server eintragen.", back)
+		s.flash(w, r, "DNS-Sensor ist an. Jetzt im Router die Box als DNS-Server eintragen.", back)
 	}
 }
 
@@ -147,7 +145,7 @@ func (s *Server) dnsSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.dns", "block_extra", map[bool]string{true: "changed", false: "unchanged"}[changed])
-	s.flash(w, r, "Eigene Domains gespeichert; die Boxen holen die neue Liste mit dem nächsten Config-Pull.", "/settings")
+	s.flash(w, r, "Eigene Domains gespeichert.", "/settings")
 }
 
 // dnsKeySave stores or removes the Auth-Key abuse.ch asks for (ADR-0020,
@@ -172,7 +170,7 @@ func (s *Server) dnsKeySave(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "settings.dns", "abusech_key", map[bool]string{true: "set", false: "cleared"}[key != ""])
 	if key == "" {
-		s.flash(w, r, "Schlüssel entfernt. Die Liste bleibt, wie sie ist, und wird nicht mehr aktualisiert.", "/settings")
+		s.flash(w, r, "Schlüssel entfernt. Die Liste wird nicht mehr aktualisiert.", "/settings")
 		return
 	}
 	if _, err := s.Blocklist.Refresh(ctx, true); err != nil {
@@ -180,7 +178,7 @@ func (s *Server) dnsKeySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := s.Blocklist.Status()
-	s.flash(w, r, fmt.Sprintf("Schlüssel gespeichert, %d Domains geladen. Die Boxen holen die Liste mit dem nächsten Config-Pull.", st.Domains), "/settings")
+	s.flash(w, r, fmt.Sprintf("Schlüssel gespeichert, %d Domains geladen.", st.Domains), "/settings")
 }
 
 func hasCap(caps []string, want string) bool {

@@ -110,7 +110,7 @@ func eventInfo(ev event.Event) string {
 		}
 	case event.BoxSilent:
 		if d, ok := ev.Details["missed_heartbeats"]; ok {
-			return fmt.Sprintf("%d Heartbeats ausgeblieben", toInt64(d))
+			return fmt.Sprintf("%d Meldungen ausgeblieben", toInt64(d))
 		}
 	case event.SecurityAlert:
 		if info, ok := ev.Details["info"].(string); ok {
@@ -395,9 +395,9 @@ func eventTitle(ev event.Event) string {
 	case event.HostUp:
 		return name + " ist wieder erreichbar"
 	case event.BoxSilent:
-		return "Box " + ev.BoxID + " schweigt"
+		return "Box schweigt" // which one is the place, and that stands next to it
 	case event.BoxBack:
-		return "Box " + ev.BoxID + " meldet sich wieder"
+		return "Box meldet sich wieder"
 	case event.DeviceNew:
 		if ev.Device != nil {
 			return "Neues Gerät " + firstNonEmpty(ev.Device.Hostname, ev.Device.IP)
@@ -637,7 +637,7 @@ func (s *Server) hostDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusNotFound)
 		return
 	}
-	s.flash(w, r, "Host wird nicht mehr überwacht.", back)
+	s.flash(w, r, "Wird nicht mehr beobachtet.", back)
 }
 
 func (s *Server) hostMaintenance(w http.ResponseWriter, r *http.Request) {
@@ -667,7 +667,7 @@ func (s *Server) hostMaintenance(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Wartung nicht gesetzt: "+err.Error(), "/hosts/"+h.ID)
 		return
 	}
-	s.flash(w, r, "Wartung gesetzt bis "+until.In(s.Loc).Format("02.01.2006 15:04")+".", "/hosts/"+h.ID)
+	s.flash(w, r, "Wartung läuft bis "+until.In(s.Loc).Format("02.01.2006 15:04")+".", "/hosts/"+h.ID)
 }
 
 // ---- boxes -------------------------------------------------------------------------
@@ -758,7 +758,7 @@ func (s *Server) boxAssign(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "Box ist nicht mehr zugeordnet.", "/boxes/"+boxID)
 		return
 	}
-	s.flash(w, r, "Box zugeordnet. Die Box holt die neue Konfiguration mit dem nächsten Heartbeat.", "/boxes/"+boxID)
+	s.flash(w, r, "Box zugeordnet.", "/boxes/"+boxID)
 }
 
 // boxInUse names what a box still does for other sites than the one it should go
@@ -826,7 +826,7 @@ func (s *Server) boxSettings(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if !strings.Contains(line, "/") {
-			s.flashErr(w, r, "Subnetze in CIDR-Schreibweise angeben, z. B. 192.168.10.0/24", "/boxes/"+boxID)
+			s.flashErr(w, r, "Netze so angeben: 192.168.10.0/24", "/boxes/"+boxID)
 			return
 		}
 		subnets = append(subnets, line)
@@ -887,7 +887,7 @@ func (s *Server) boxNetbird(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "netbird.set", boxID, u)
-	s.flash(w, r, "NetBird-Übergabe hinterlegt; die Box holt den Schlüssel einmalig mit dem nächsten Config-Pull.", "/boxes/"+boxID)
+	s.flash(w, r, "Hinterlegt. Die Box holt den Schlüssel in der nächsten Minute.", "/boxes/"+boxID)
 }
 
 func (s *Server) boxRevoke(w http.ResponseWriter, r *http.Request) {
@@ -918,11 +918,11 @@ func (s *Server) tenantCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Store.CreateTenant(ctx, store.Tenant{ID: tid, Name: name, CreatedAt: s.Now()}); err != nil {
-		s.flashErr(w, r, "Mandant nicht angelegt: "+err.Error(), "/tenants")
+		s.flashErr(w, r, "Kunde nicht angelegt: "+err.Error(), "/tenants")
 		return
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "tenant.create", tid, name)
-	s.flash(w, r, "Mandant "+tid+" angelegt.", "/tenants")
+	s.flash(w, r, name+" angelegt.", "/tenants")
 }
 
 func (s *Server) siteCreate(w http.ResponseWriter, r *http.Request) {
@@ -942,7 +942,7 @@ func (s *Server) siteCreate(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Standort nicht angelegt: "+err.Error(), "/tenants")
 		return
 	}
-	s.flash(w, r, "Standort "+sid+" angelegt.", "/tenants")
+	s.flash(w, r, name+" angelegt.", "/tenants")
 }
 
 // ---- inventory ----------------------------------------------------------------------------
@@ -1002,7 +1002,7 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Nicht angelegt: "+err.Error(), back)
 		return
 	}
-	s.flash(w, r, "Host wird überwacht.", "/hosts/"+h.ID)
+	s.flash(w, r, "Wird jetzt beobachtet.", "/hosts/"+h.ID)
 }
 
 func (s *Server) deviceIgnore(w http.ResponseWriter, r *http.Request) {
@@ -1075,7 +1075,7 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request) {
 	switch scope {
 	case "tenant":
 		if _, err := s.Store.Tenant(ctx, target); err != nil {
-			s.flashErr(w, r, "Mandant nicht gefunden.", "/maintenance")
+			s.flashErr(w, r, "Kunde nicht gefunden.", "/maintenance")
 			return
 		}
 		m.TenantID = target
@@ -1089,12 +1089,12 @@ func (s *Server) maintenanceCreate(w http.ResponseWriter, r *http.Request) {
 	case "host":
 		h, err := s.Store.Host(ctx, target)
 		if err != nil {
-			s.flashErr(w, r, "Host nicht gefunden.", "/maintenance")
+			s.flashErr(w, r, "Gerät nicht gefunden.", "/maintenance")
 			return
 		}
 		m.TenantID, m.SiteID = h.TenantID, h.SiteID
 	default:
-		s.flashErr(w, r, "Bereich muss Mandant, Standort oder Host sein.", "/maintenance")
+		s.flashErr(w, r, "Wartung geht für einen Kunden, einen Standort oder ein Gerät.", "/maintenance")
 		return
 	}
 	if err := s.Engine.StartMaintenance(ctx, m, actor(r)); err != nil {
@@ -1237,15 +1237,14 @@ func (s *Server) webhookTest(w http.ResponseWriter, r *http.Request) {
 		tenantID = t.TenantScope
 	}
 	if tenantID == "" {
-		s.flashErr(w, r, "Für den Test einen Mandanten wählen.", "/webhooks")
+		s.flashErr(w, r, "Für den Test einen Kunden wählen.", "/webhooks")
 		return
 	}
-	ev, err := s.Engine.TestPing(ctx, tenantID, t.ID, actor(r))
-	if err != nil {
+	if _, err := s.Engine.TestPing(ctx, tenantID, t.ID, actor(r)); err != nil {
 		s.flashErr(w, r, "Test nicht ausgelöst: "+err.Error(), "/webhooks")
 		return
 	}
-	s.flash(w, r, "test.ping "+ev.ID+" eingereiht — Zustellstatus erscheint unten, falls sie fehlschlägt.", "/webhooks")
+	s.flash(w, r, "Test ist unterwegs.", "/webhooks")
 }
 
 // ---- enrollment keys and API tokens ---------------------------------------------------------------
@@ -1325,10 +1324,10 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err, http.StatusInternalServerError)
 			return
 		case unknown != "":
-			s.flashErr(w, r, "Den Mandanten „"+unknown+"“ gibt es nicht. Gefragt ist die Kennung, sie steht auf der Seite des Kunden und beginnt mit ten_.", "/tokens")
+			s.flashErr(w, r, "Den Kunden „"+unknown+"“ gibt es nicht. Gefragt ist seine Kennung (ten_…).", "/tokens")
 			return
 		case len(ids) == 0:
-			s.flashErr(w, r, "Mandanten angeben, oder * für alle.", "/tokens")
+			s.flashErr(w, r, "Kunden auswählen, oder * für alle.", "/tokens")
 			return
 		}
 		tenants = ids

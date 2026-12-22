@@ -520,7 +520,7 @@ func (s *Server) deviceWatch(w http.ResponseWriter, r *http.Request) {
 	}
 	back := "/sites/" + dev.SiteID + "?tab=netz"
 	if dev.IP == "" {
-		s.flashErr(w, r, "Das Gerät hat noch keine IPv4-Adresse gezeigt; ohne Adresse kann die Box es nicht prüfen.", back)
+		s.flashErr(w, r, "Das Gerät hat noch keine IPv4-Adresse.", back)
 		return
 	}
 	boxes, err := s.Store.Boxes(ctx, dev.SiteID)

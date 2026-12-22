@@ -141,7 +141,7 @@ func TestTasksAndUpdatesAPI(t *testing.T) {
 
 	// queue a task for the site's box; a second one of the same kind is refused
 	status, body := f.postJSON("/api/sites/site_x/tasks", url.Values{"kind": {"sweep"}}, f.csrf)
-	if status != 200 || !strings.Contains(body, "eingereiht") {
+	if status != 200 || !strings.Contains(body, "holt die Aufgabe") {
 		t.Fatalf("site task: %d %s", status, body)
 	}
 	status, body = f.postJSON("/api/boxes/box_x/tasks", url.Values{"kind": {"sweep"}}, f.csrf)
@@ -355,7 +355,7 @@ func TestATokenIsForTheCustomersNamed(t *testing.T) {
 	}
 	for list, want := range map[string]string{
 		"ten_a, ten_b": "[ten_a ten_b]", "ten_a,ten_b,": "[ten_a ten_b]", " ten_b ": "[ten_b]", "*": "[*]",
-		"ten_a, ten_c": "„ten_c“ gibt es nicht", "Muster GmbH": "„Muster“ gibt es nicht", " , ": "Mandanten angeben",
+		"ten_a, ten_c": "„ten_c“ gibt es nicht", "Muster GmbH": "„Muster“ gibt es nicht", " , ": "Kunden auswählen",
 	} {
 		status, body := f.postJSON("/api/tokens", url.Values{"name": {"CRM " + list}, "tenants": {list}}, f.csrf)
 		toks, err := f.st.APITokens(ctx)

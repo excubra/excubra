@@ -131,7 +131,7 @@ func (s *Server) siteAIAssess(w http.ResponseWriter, r *http.Request) {
 			s.Log.Warn("ai: assess", "site", siteID, "err", err)
 		}
 	}()
-	s.flash(w, r, "Einschätzung läuft. Das Modell liest das Lagebild; das Ergebnis erscheint hier in etwa einer Minute.", back)
+	s.flash(w, r, "Einschätzung läuft, etwa eine Minute.", back)
 }
 
 func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
@@ -147,10 +147,10 @@ func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "tenant.ai", tenantID, scope)
 	if scope == store.AIScopeFacts {
-		s.flash(w, r, "KI-Auswertung für diesen Kunden an: Inventar, Dienste, Findings, Ereignisse und Konnektor-Facts gehen an das Modell, keine Zugangsdaten, keine Logs.", "/tenants/"+tenantID)
+		s.flash(w, r, "KI-Auswertung ist an.", "/tenants/"+tenantID)
 		return
 	}
-	s.flash(w, r, "KI-Auswertung für diesen Kunden aus. Nichts von diesem Kunden verlässt den Server.", "/tenants/"+tenantID)
+	s.flash(w, r, "KI-Auswertung ist aus.", "/tenants/"+tenantID)
 }
 
 // The vulnerability databases (ADR-0018 §8): only an optional NVD key to set,
@@ -181,5 +181,5 @@ func (s *Server) vulnSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.vuln", "nvd_key", map[bool]string{true: "set", false: "cleared"}[key != ""])
-	s.flash(w, r, "NVD-Schlüssel gespeichert; die Abfragen laufen ab jetzt zehnmal schneller.", "/settings")
+	s.flash(w, r, "NVD-Schlüssel gespeichert.", "/settings")
 }

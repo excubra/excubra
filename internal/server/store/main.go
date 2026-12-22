@@ -1968,6 +1968,11 @@ func (s *Store) FindingsDuring(ctx context.Context, tenantID string, from, to ti
 		ORDER BY first_seen, id`, tenantID, ts(to), ts(from))
 }
 
+// Finding returns one finding, open or resolved.
+func (s *Store) Finding(ctx context.Context, id string) (Finding, error) {
+	return scanFinding(s.main.QueryRowContext(ctx, `SELECT `+findingCols+` FROM findings WHERE id = ?`, id))
+}
+
 // FindingsForDevice returns the open findings of a device plus those resolved since.
 func (s *Store) FindingsForDevice(ctx context.Context, deviceID string, resolvedSince time.Time) ([]Finding, error) {
 	return s.findings(ctx, `SELECT `+findingCols+` FROM findings WHERE device_id = ? AND (resolved_at IS NULL OR resolved_at >= ?)

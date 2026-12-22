@@ -71,7 +71,7 @@ func (s *Server) queueTask(w http.ResponseWriter, r *http.Request, boxID, kind, 
 	case err != nil:
 		s.fail(w, r, err, statusFor(err))
 	default:
-		s.flash(w, r, TaskLabel(kind)+" eingereiht. Die Box holt die Aufgabe mit dem nächsten Heartbeat (bis zu einer Minute) und meldet das Ergebnis mit dem übernächsten.", back)
+		s.flash(w, r, TaskLabel(kind)+": Die Box holt die Aufgabe in der nächsten Minute.", back)
 	}
 }
 
@@ -87,7 +87,7 @@ func (s *Server) boxChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "box.channel", boxID, ch)
-	s.flash(w, r, "Box auf Kanal "+ch+" gestellt; sie prüft beim nächsten täglichen Tick oder über „Update holen“.", "/updates")
+	s.flash(w, r, "Kanal der Box: "+ch+".", "/updates")
 }
 
 // ---- updates ---------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ func (s *Server) updatesChannel(w http.ResponseWriter, r *http.Request) {
 		if now == "" {
 			now = "noch keines"
 		}
-		s.flash(w, r, "Kanal "+ch+" folgt ab jetzt dem neuesten Release, aktuell "+now+". Neue Releases werden ohne weiteres Zutun übernommen.", "/updates")
+		s.flash(w, r, "Kanal "+ch+" folgt der neuesten Version, jetzt "+now+".", "/updates")
 		return
 	}
 	if v != "" {
@@ -257,10 +257,10 @@ func (s *Server) updatesChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "release.channel", ch, v)
 	if v == "" {
-		s.flash(w, r, "Kanal "+ch+" zeigt auf keine Version mehr; Boxen auf diesem Kanal bekommen kein Update angeboten.", "/updates")
+		s.flash(w, r, "Kanal "+ch+" bietet keine Version mehr an.", "/updates")
 		return
 	}
-	s.flash(w, r, "Kanal "+ch+" zeigt jetzt auf "+v+". Boxen prüfen täglich, oder sofort über „Update holen“.", "/updates")
+	s.flash(w, r, "Kanal "+ch+" steht auf "+v+".", "/updates")
 }
 
 // updatesCatalog checks the release catalog now instead of at the next hourly tick.
@@ -278,7 +278,7 @@ func (s *Server) updatesCatalog(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "Katalog geprüft, keine neue Version.", "/updates")
 		return
 	}
-	s.flash(w, r, "Neu im Katalog: "+strings.Join(added, ", ")+". Unten je Kanal die Version wählen.", "/updates")
+	s.flash(w, r, "Neu: "+strings.Join(added, ", ")+".", "/updates")
 }
 
 // updatesServer asks this server to check its channel now and install what it finds.
@@ -294,24 +294,24 @@ func (s *Server) updatesServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if st.Available == "" {
 		s.SelfUpdate.TriggerNow()
-		s.flash(w, r, "Server prüft jetzt; auf Kanal "+st.Channel+" gibt es nichts Neueres als "+st.Running+".", "/updates")
+		s.flash(w, r, "Nichts Neueres als "+st.Running+".", "/updates")
 		return
 	}
 	// Boxes first: the server waits on its own unless an operator overrules it.
 	if len(st.HeldBack) > 0 && r.PostForm.Get("anyway") != "1" {
 		s.SelfUpdate.TriggerNow()
-		s.flash(w, r, "Server prüft jetzt, installiert "+st.Available+" aber erst, wenn die aufgeführten Boxen im Kompatibilitätsfenster sind.", "/updates")
+		s.flash(w, r, "Der Server wartet mit "+st.Available+" noch auf die Boxen.", "/updates")
 		return
 	}
 	if len(st.HeldBack) > 0 {
 		s.SelfUpdate.TriggerAnyway()
 		_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "server.update.anyway", st.Available, "trotz zurückliegender Boxen angefordert")
-		s.flash(w, r, "Server installiert "+st.Available+", obwohl Boxen zurückliegen. Sie behalten Update- und Zertifikatsweg und können nachziehen.", "/updates")
+		s.flash(w, r, "Der Server installiert "+st.Available+" und startet neu.", "/updates")
 		return
 	}
 	s.SelfUpdate.TriggerNow()
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "server.update.request", st.Available, "")
-	s.flash(w, r, "Server installiert "+st.Available+" und startet neu. Die Konsole ist dafür einige Sekunden nicht erreichbar; bleibt die neue Version aus, geht sie nach fünf Minuten von selbst zurück.", "/updates")
+	s.flash(w, r, "Der Server installiert "+st.Available+" und startet neu. Die Konsole ist kurz weg.", "/updates")
 }
 
 // updatesServerChannel sets the channel this server follows.

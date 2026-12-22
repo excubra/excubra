@@ -1,12 +1,14 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -749,7 +751,112 @@ func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, rows)
+	names, err := s.auditNames(r.Context())
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	out := make([]auditRowAPI, 0, len(rows))
+	for _, e := range rows {
+		name, href := names(e.Target)
+		if n, _ := names(e.Summary); n != "" {
+			e.Summary = n // some entries keep only the id of what was chosen
+		}
+		out = append(out, auditRowAPI{AuditEntry: e, TargetName: name, TargetHref: href})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// auditRowAPI is one audit entry with its target as a person knows it. The id stays the
+// record; the name is what that id is called today, and empty when it is gone.
+type auditRowAPI struct {
+	store.AuditEntry
+	TargetName string `json:",omitempty"`
+	TargetHref string `json:",omitempty"`
+}
+
+// auditNames resolves the ids an audit entry can point at.
+func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href string), error) {
+	tm, sm, err := s.lookups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := s.Store.Hosts(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	boxes, err := s.Store.Boxes(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	users, err := s.Store.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hooks, err := s.Store.WebhookTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := s.Store.APITokens(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conns, err := s.Store.Connectors(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	type target struct{ name, href string }
+	known := map[string]target{}
+	for id, t := range tm {
+		known[id] = target{t.Name, "/tenants/" + id}
+	}
+	for id, st := range sm {
+		known[id] = target{st.Name, "/sites/" + id}
+	}
+	for _, h := range hosts {
+		known[h.ID] = target{h.Name, "/hosts/" + h.ID}
+	}
+	for _, b := range boxes {
+		name := b.Name
+		if st, ok := sm[b.SiteID]; ok {
+			name = "Box " + st.Name
+		}
+		known[b.ID] = target{firstNonEmpty(name, b.ID), "/boxes/" + b.ID}
+	}
+	for _, u := range users {
+		known[u.ID] = target{u.Name, "/users"}
+	}
+	for _, h := range hooks {
+		known[h.ID] = target{h.Name, "/webhooks"}
+	}
+	for _, t := range tokens {
+		known[t.ID] = target{t.Name, "/tokens"}
+	}
+	for _, c := range conns {
+		known[c.ID] = target{ConnectorLabel(c.Kind), "/devices/" + c.DeviceID + "?tab=konnektor"}
+	}
+	return func(id string) (string, string) {
+		// an acknowledgement names what it was for: "finding/fnd_…", "host/host_…"
+		if _, rest, ok := strings.Cut(id, "/"); ok {
+			id = rest
+		}
+		t, ok := known[id]
+		if ok {
+			return t.name, t.href
+		}
+		switch {
+		case strings.HasPrefix(id, "dev_"):
+			if d, err := s.Store.Device(ctx, id); err == nil {
+				t = target{deviceName(d), "/devices/" + id}
+			}
+		case strings.HasPrefix(id, "fnd_"):
+			if f, err := s.Store.Finding(ctx, id); err == nil {
+				t = target{f.Title, "/devices/" + f.DeviceID + "?tab=praevention"}
+			}
+		}
+		known[id] = t // asked once, found or not
+		return t.name, t.href
+	}, nil
 }
 
 func (s *Server) apiMaintenance(w http.ResponseWriter, r *http.Request) {
@@ -787,44 +894,100 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	var hits []searchHit
+	boxes, err := s.Store.Boxes(ctx, "")
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	hosts, err := s.Store.Hosts(ctx, "", "")
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	called := map[string]string{} // what a watched device was named here
+	for _, h := range hosts {
+		called[h.DeviceID] = h.Name
+	}
+	hits := []searchHit{}
+	// matches also takes a MAC the way another tool writes it: 02-00-…, 0200.00de.1e2f
+	bare := strings.NewReplacer(":", "", "-", "", ".", "").Replace(q)
+	matches := func(mac string, in ...string) bool {
+		for _, v := range in {
+			if strings.Contains(strings.ToLower(v), q) {
+				return true
+			}
+		}
+		return len(bare) >= 6 && mac != "" && strings.Contains(strings.ReplaceAll(strings.ToLower(mac), ":", ""), bare)
+	}
 	for _, t := range tm {
-		if strings.Contains(strings.ToLower(t.Name), q) || strings.Contains(t.ID, q) {
-			hits = append(hits, searchHit{Kind: "tenant", ID: t.ID, Title: t.Name, Sub: t.ID, Href: "/tenants/" + t.ID, Tenant: t.Name})
+		if matches("", t.Name, t.ID) {
+			hits = append(hits, searchHit{Kind: "tenant", ID: t.ID, Title: t.Name, Href: "/tenants/" + t.ID, Tenant: t.Name})
 		}
 	}
 	for _, st := range sm {
-		if strings.Contains(strings.ToLower(st.Name), q) || strings.Contains(st.ID, q) {
-			hits = append(hits, searchHit{Kind: "site", ID: st.ID, Title: st.Name, Sub: tm[st.TenantID].Name, Href: "/sites/" + st.ID, Tenant: tm[st.TenantID].Name})
+		if matches("", st.Name, st.ID, st.Address) {
+			hits = append(hits, searchHit{Kind: "site", ID: st.ID, Title: st.Name, Sub: tm[st.TenantID].Name, Href: "/sites/" + st.ID})
 		}
 	}
-	boxes, err := s.Store.Boxes(ctx, "")
-	if err == nil {
-		for _, b := range boxes {
-			if b.RevokedAt == nil && (strings.Contains(strings.ToLower(b.Name), q) || strings.Contains(b.ID, q) || strings.Contains(b.NetbirdIP, q)) {
-				hits = append(hits, searchHit{Kind: "box", ID: b.ID, Title: firstNonEmpty(b.Name, b.ID), Sub: b.ID, Href: "/boxes/" + b.ID})
-			}
+	for _, b := range boxes {
+		if b.RevokedAt != nil {
+			continue
+		}
+		title, st := firstNonEmpty(b.Name, b.ID), sm[b.SiteID]
+		if st.Name != "" {
+			title = "Box " + st.Name
+		}
+		if matches("", title, b.Name, b.ID, b.NetbirdIP, b.NetbirdOpIP, b.LANIP, tm[st.TenantID].Name) {
+			hits = append(hits, searchHit{Kind: "box", ID: b.ID, Title: title, Sub: tm[st.TenantID].Name, Href: "/boxes/" + b.ID})
 		}
 	}
 	for _, t := range tm {
-		if len(hits) > 40 {
-			break
-		}
 		devs, err := s.Store.Devices(ctx, t.ID, "", time.Time{})
 		if err != nil {
-			continue
+			s.fail(w, r, err, http.StatusInternalServerError)
+			return
 		}
 		for _, dev := range devs {
-			hay := strings.ToLower(dev.Hostname + " " + dev.IP + " " + dev.MAC + " " + dev.Vendor)
-			if strings.Contains(hay, q) {
-				hits = append(hits, searchHit{Kind: "device", ID: dev.ID, Title: deviceName(dev), Sub: firstNonEmpty(dev.IP, dev.MAC) + " · " + vendorShort(dev.Vendor), Href: "/devices/" + dev.ID, Tenant: t.Name})
-				if len(hits) > 40 {
-					break
-				}
+			title := firstNonEmpty(called[dev.ID], deviceName(dev))
+			if matches(dev.MAC, title, dev.Hostname, dev.GuestName, dev.IP, dev.MAC, dev.Vendor) {
+				hits = append(hits, searchHit{Kind: "device", ID: dev.ID, Title: title, Sub: firstNonEmpty(dev.IP, dev.MAC) + " · " + sm[dev.SiteID].Name, Href: "/devices/" + dev.ID, Tenant: t.Name})
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, hits)
+	for _, h := range hosts {
+		if h.DeviceID == "" && matches(h.MAC, h.Name, h.Address, h.Vendor) {
+			hits = append(hits, searchHit{Kind: "host", ID: h.ID, Title: h.Name, Sub: h.Address + " · " + sm[h.SiteID].Name, Href: "/hosts/" + h.ID, Tenant: tm[h.TenantID].Name})
+		}
+	}
+	writeJSON(w, http.StatusOK, bestHits(q, hits))
+}
+
+// bestHits puts what was most likely meant first and keeps the list short: the exact
+// name, then names that begin with what was typed, then the rest by name. The order is
+// the same every time, so nothing jumps while somebody types.
+func bestHits(q string, hits []searchHit) []searchHit {
+	rank := func(h searchHit) int {
+		t := strings.ToLower(h.Title)
+		switch {
+		case t == q || strings.HasPrefix(h.Sub, q+" "):
+			return 0
+		case strings.HasPrefix(t, q):
+			return 1
+		case strings.Contains(t, q):
+			return 2
+		}
+		return 3
+	}
+	slices.SortFunc(hits, func(a, b searchHit) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
+	})
+	kept, of := []searchHit{}, map[string]int{}
+	for _, h := range hits {
+		if of[h.Kind]++; of[h.Kind] <= 12 {
+			kept = append(kept, h)
+		}
+	}
+	return kept
 }
 
 // ---- helpers shared with the pages ----------------------------------------------------

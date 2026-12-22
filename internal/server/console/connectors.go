@@ -192,11 +192,11 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if box == nil {
-		s.flashErr(w, r, "Diesem Standort ist keine Box zugeordnet; ohne Box liest niemand das Gerät.", back)
+		s.flashErr(w, r, "Am Standort steht keine Box.", back)
 		return
 	}
 	if box.SealKey == "" {
-		s.flashErr(w, r, "Die Box hat noch keinen Siegelschlüssel gemeldet; sie braucht ein Update auf den aktuellen Agent.", back)
+		s.flashErr(w, r, "Die Box ist zu alt dafür und braucht ein Update.", back)
 		return
 	}
 	interval := 300
@@ -211,7 +211,7 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(ctx, now, actor(r), "connector.create", c.ID, ConnectorLabel(kind)+" "+u+" for "+dev.ID)
-	s.flash(w, r, ConnectorLabel(kind)+" verbunden. Die Box liest das Gerät mit dem nächsten Config-Pull, das erste Ergebnis kommt in ein bis zwei Minuten.", back)
+	s.flash(w, r, ConnectorLabel(kind)+" verbunden. Das erste Ergebnis kommt in ein bis zwei Minuten.", back)
 }
 
 // connectorSecret replaces credential, address, interval or pin.
@@ -251,7 +251,7 @@ func (s *Server) connectorSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "connector.update", c.ID, u)
-	s.flash(w, r, "Gespeichert; die Box liest mit dem nächsten Config-Pull neu.", back)
+	s.flash(w, r, "Gespeichert.", back)
 }
 
 // connectorPin pins the certificate the box last saw.
@@ -272,7 +272,7 @@ func (s *Server) connectorPin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "connector.pin", c.ID, c.SeenFingerprint)
-	s.flash(w, r, "Zertifikat festgenagelt: ein anderes Zertifikat lässt die Prüfung ab jetzt fehlschlagen.", back)
+	s.flash(w, r, "Zertifikat bestätigt. Ein anderes wird ab jetzt abgelehnt.", back)
 }
 
 func (s *Server) connectorToggle(w http.ResponseWriter, r *http.Request) {
