@@ -108,3 +108,16 @@ not, because the API did not tell it.
 Rejected: a boolean `ai_allowed`. It loses what `facts` means (no raw logs, no
 credentials), and a further scope would need another field. Rejected too: a
 route of its own per tenant; the CRM reads the list anyway.
+
+## Amendment, 22.12.2026: off counts at the end, too
+
+The switch was read before the packet went out and not again. An assessment takes
+the model up to a few minutes; a person who turned the switch off meanwhile found a
+new brief and new `ki` findings at the customer afterwards. `Assess` now reads the
+switch again when the answer is there. Off means: nothing is stored, the call ends
+like one that was refused, and the audit log has both lines, `ai.assess` for what
+was sent and `ai.discard` for the answer that was dropped.
+
+Rejected: cancelling the running request. The situation has left the server by
+then, and a cancelled call would say less about it in the audit log. Rejected too:
+removing the briefs written before the switch went off; they were allowed.

@@ -236,6 +236,14 @@ func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBri
 	if err != nil {
 		return store.AIBrief{}, fmt.Errorf("ai: %w", err)
 	}
+	// the model takes its time: the switch may have been turned off meanwhile
+	if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil {
+		return store.AIBrief{}, err
+	}
+	if tenant.AIScope != store.AIScopeFacts {
+		_ = s.Store.Audit(ctx, s.Now(), actor, "ai.discard", siteID, "switched off during the assessment, nothing stored")
+		return store.AIBrief{}, ErrScopeOff
+	}
 	r, err := parseResult(res.Text)
 	if err != nil {
 		return store.AIBrief{}, fmt.Errorf("ai: the model did not answer in the agreed shape: %w", err)

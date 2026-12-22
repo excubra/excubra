@@ -205,6 +205,41 @@ func TestThePacketIsPlain(t *testing.T) {
 	}
 }
 
+// The switch goes to "off" while the model is still working: its answer is
+// dropped, and the audit log says that something was sent and that it was dropped.
+func TestSwitchedOffDuringAnAssessmentStoresNothing(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk", CreatedAt: now}))
+	dev, _, _, err := st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:00:5e:00:53:01", IP: "192.0.2.10", LastSeen: now}, now)
+	must(t, err)
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		must(t, st.SetTenantAI(ctx, "ten_a", store.AIScopeOff))
+		answer := `{"risk":"mittel","summary":"Zusammenfassung","priorities":[],"findings":[{"device_id":"` + dev.ID + `","slug":"rdp","severity":"medium","title":"RDP","detail":"x"}]}`
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":` + strconvQuote(answer) + `}],"usage":{"input_tokens":1,"output_tokens":1}}`))
+	}))
+	defer fake.Close()
+	s := New(st, nil, time.UTC)
+	s.Now = func() time.Time { return now }
+	must(t, s.SaveSettings(ctx, "anthropic", fake.URL, "claude-test", "sk-test"))
+	must(t, st.SetTenantAI(ctx, "ten_a", store.AIScopeFacts))
+	_, err = s.Assess(ctx, "site_a", "test")
+	briefs, _ := st.AIBriefs(ctx, "site_a", 5)
+	open, _ := st.OpenFindings(ctx, "ten_a")
+	if !errors.Is(err, ErrScopeOff) || len(briefs) != 0 || len(open) != 0 {
+		t.Errorf("tenant is off; err=%v, stored %d brief(s) and %d ki finding(s)", err, len(briefs), len(open))
+	}
+	entries, err := st.AuditEntries(ctx, 10, 0)
+	must(t, err)
+	if len(entries) != 2 || entries[0].Action != "ai.discard" || entries[1].Action != "ai.assess" {
+		t.Errorf("audit: %+v", entries)
+	}
+}
+
 // A model that reads about a busy day learns how it ended.
 func TestThePacketCarriesTheLatestEvents(t *testing.T) {
 	st, err := store.Open(t.TempDir())
