@@ -380,3 +380,50 @@ func TestAHostEverybodyUsesIsNotListedForOneFile(t *testing.T) {
 		"s3.eu-central-1.amazonaws.com": false, "other.s3.eu-central-1.amazonaws.com": false,
 		"muster-files.s3.eu-central-1.amazonaws.com": true, "evil.test": true, "pastebin.com": true})
 }
+
+// One source fails or answers with nothing, the other comes. What the first one
+// had listed stays listed, it is asked again within the hour, and when it stays
+// away the list says that it is old.
+func TestASourceThatFailsKeepsItsDomains(t *testing.T) {
+	ctx := context.Background()
+	answer := "c2.example.test\n"
+	status := 200
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/threatfox" {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(answer))
+			return
+		}
+		_, _ = w.Write([]byte("dl.evil.test\n"))
+	}))
+	defer srv.Close()
+	start := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	now := start
+	s := New(nil, nil)
+	s.Now = func() time.Time { return now }
+	s.URLhaus, s.ThreatFox = srv.URL+"/urlhaus", srv.URL+"/threatfox"
+	refresh := func(after time.Duration) Status {
+		t.Helper()
+		now = start.Add(after)
+		if _, err := s.Refresh(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := s.Contains("c2.example.test"); !ok {
+			t.Errorf("after %s the C2 domain is no longer known", after)
+		}
+		return s.Status()
+	}
+	refresh(0)
+	status, answer = 500, ""
+	if got := refresh(25 * time.Hour); got.Stale || got.LastError == "" || got.Domains != 2 {
+		t.Errorf("one failure: %+v", got)
+	}
+	status = 200 // answers, with nothing in it
+	if got := refresh(73 * time.Hour); !got.Stale || !got.FetchedAt.Equal(start) || !strings.Contains(got.LastError, "threatfox") {
+		t.Errorf("three days without one source: %+v", got)
+	}
+	answer = "c2.example.test\n"
+	if got := refresh(74 * time.Hour); got.Stale || got.LastError != "" || !got.FetchedAt.Equal(now) {
+		t.Errorf("both answer again, an hour later: %+v", got)
+	}
+}

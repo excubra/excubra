@@ -76,7 +76,7 @@ type Service struct {
 	domains   map[string]string // domain → source
 	body      []byte
 	version   string
-	fetchedAt time.Time
+	fetchedAt time.Time      // when every source last answered
 	sources   map[string]int // how many each source contributed
 	// the last attempt, for the console: a list that stopped coming must not be
 	// something only the journal knows
@@ -191,6 +191,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 	key := s.authKey(ctx)
 	now := s.Now()
 	fetched := map[string]string{}
+	failed := map[string]bool{}
 	var errs []string
 	needsKey := false
 	for _, src := range []struct{ name, url string }{{"urlhaus", s.URLhaus}, {"threatfox", s.ThreatFox}} {
@@ -200,7 +201,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 		}
 		if strings.Contains(u, "{key}") {
 			if key == "" {
-				needsKey = true // nothing is asked without it: the answer is known
+				needsKey, failed[src.name] = true, true // nothing is asked without it: the answer is known
 				continue
 			}
 			u = strings.ReplaceAll(u, "{key}", key)
@@ -208,7 +209,10 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 		body, err := s.get(ctx, u)
 		if err == nil {
 			var domains []string
-			if domains, err = parse(body, now); err == nil {
+			if domains, err = parse(body, now); err == nil && len(domains) == 0 {
+				err = errors.New("the answer names no domain")
+			}
+			if err == nil {
 				for _, d := range domains {
 					if _, ok := fetched[d]; !ok && !sharedHost(d) {
 						fetched[d] = src.name
@@ -217,6 +221,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 				continue
 			}
 		}
+		failed[src.name] = true
 		errs = append(errs, src.name+": "+redact(err.Error(), key)) // the key is in the URL, and an error quotes the URL
 	}
 	if needsKey {
@@ -239,7 +244,16 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 	}
 	s.mu.Lock()
 	old := s.version
-	s.domains, s.fetchedAt = fetched, now
+	for d, src := range s.domains { // a source that did not answer has taken nothing back
+		if _, ok := fetched[d]; !ok && failed[src] {
+			fetched[d] = src
+		}
+	}
+	if len(failed) == 0 || s.fetchedAt.IsZero() {
+		s.fetchedAt = now // the list is as old as its oldest part, and asked for again until all answer
+	}
+	at := s.fetchedAt
+	s.domains = fetched
 	s.rebuild()
 	changed := s.version != old
 	rows := make([]store.BlockedDomain, 0, len(fetched))
@@ -248,7 +262,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 	}
 	s.mu.Unlock()
 	if s.Store != nil {
-		if err := s.Store.SetBlocklist(ctx, rows, now); err != nil {
+		if err := s.Store.SetBlocklist(ctx, rows, at); err != nil {
 			s.Log.Error("blocklist: store", "err", err)
 		}
 	}

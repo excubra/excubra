@@ -146,6 +146,11 @@ blocking on, the service was gone for the site.
    of what the sources say, also of a list stored earlier. What one party runs there
    under a name of its own (a bucket, a page, a tenant) stays listed, and so does
    every domain the operator writes down.
+7. **A source that fails takes nothing back.** When one source did not answer, or
+   answered without a single domain, while the other came, its domains were gone for
+   a day and nothing said so. They stay now, the sources are asked again every hour,
+   and the age of the list is that of its oldest part: after three days it is stale
+   as in 4.
 
 Rejected for 6: a popularity ranking — one more download that can fail, and it knows
 the malware hosts as well. Reporting such a host as a minor finding: it would open on
