@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/excubra/excubra/internal/wire"
@@ -292,6 +294,33 @@ func TestRunWithFakes(t *testing.T) {
 	if arpCalls != 1 || icmpCalls != 1 || neighCalls != 2 {
 		t.Fatalf("passive mode swept: arp=%d icmp=%d neigh=%d", arpCalls, icmpCalls, neighCalls)
 	}
+}
+
+// The pause between two starts of the listener grows while it keeps failing. One that ran
+// for months and stops is started again in seconds.
+func TestTheListenerStartsAgainSoonAfterAGoodRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := New(slog.Default())
+		runs := make(chan time.Time)
+		n := 0
+		d.passive = func(context.Context, func(mac, ip, ip6 string), func(ARPFrame)) error {
+			runs <- time.Now()
+			if n++; n == 9 {
+				time.Sleep(time.Hour)
+			}
+			return errors.New("the interface went down")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go d.runPassive(ctx)
+		for range 8 {
+			<-runs
+		}
+		begin := <-runs
+		if d := (<-runs).Sub(begin) - time.Hour; d > 10*time.Second {
+			t.Errorf("nobody listened for %s after an hour that went well", d)
+		}
+		cancel()
+	})
 }
 
 func TestParseARPFrame(t *testing.T) {

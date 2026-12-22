@@ -37,9 +37,9 @@ wants. The tool is now the product: open, announced, with the customer's consent
    running, and an address that is excluded is not asked again from that moment.
    Until now the round went on with the configuration it had started with, for up
    to an hour in a large network — and somebody who turns the scan off does it
-   because it disturbs something. Nothing of a stopped round is reported: a port nobody had
-   asked yet would look closed. Rejected: reporting the devices that were done —
-   the server marks what a finished round no longer sees as gone.
+   because it disturbs something. Nothing of a stopped round is reported: a port
+   nobody had asked yet would look closed. Rejected: reporting the devices that
+   were done — a service a round does not report is marked gone.
 3. **Results live per device.** `services` keeps what listens on which device with
    first and last sighting; a service a later round no longer sees is marked gone,
    not deleted. The round is bookkept in `scan_rounds`. Reports travel in the
@@ -159,6 +159,10 @@ wants. The tool is now the product: open, announced, with the customer's consent
    devices (it is not in their path), and anything on a switch port it does not
    share — the decoys are the answer to that, because a scanner that reaches the
    subnet reaches the box.
+   *Amended 2026-12-22:* a decoy port that could not be bound is tried again after
+   ten minutes, and at once when the box has another address; so far it stayed
+   closed until the configuration changed. Not every 30 seconds with the other
+   checks: a real service on that port must find it free when it restarts.
    *Amended 2026-12-22:* the box is a device of its own LAN, so the service scan
    asks it too and met its own bait ("VNC erreichbar" on the box). The ports a box
    reports as armed are dropped where its report comes in: they are no service and

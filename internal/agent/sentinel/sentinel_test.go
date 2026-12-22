@@ -3,12 +3,14 @@ package sentinel
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"log/slog"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/excubra/excubra/internal/agent/discovery"
@@ -218,7 +220,7 @@ func TestDecoysListenAndCountWithoutTheWatcher(t *testing.T) {
 	cfg, _ := ParseConfig(wire.CanaryConfig{Enabled: true})
 	s.Apply(cfg)
 	s.mu.Lock()
-	stillFailed := s.failed[23]
+	_, stillFailed := s.failed[23]
 	s.mu.Unlock()
 	if !stillFailed {
 		t.Fatal("an unchanged config forgot the failed port")
@@ -232,6 +234,90 @@ func TestDecoysListenAndCountWithoutTheWatcher(t *testing.T) {
 	if _, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 		t.Fatal("decoy still open after switching off")
 	}
+}
+
+// A decoy port that could not be bound comes back by itself: after a while, or at once
+// when the box has another address. So does one whose listener broke.
+func TestADecoyPortComesBack(t *testing.T) {
+	s, now := newTest(t)
+	ip, taken := "127.0.0.1", true
+	s.LAN = func() Self { return Self{IP: ip} }
+	tries := 0
+	var ln net.Listener
+	s.Listen = func(ctx context.Context, addr string) (net.Listener, error) {
+		tries++
+		if taken {
+			return nil, errors.New("address already in use")
+		}
+		var err error
+		ln, err = (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+		return ln, err
+	}
+	cfg, _ := ParseConfig(wire.CanaryConfig{Enabled: true, Ports: []int{445}})
+	s.Apply(cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer s.disarm(nil)
+	for range 10 {
+		s.rebind(ctx)
+		*now = now.Add(rebindEvery)
+	}
+	if tries != 1 {
+		t.Fatalf("a service that has the port was disturbed %d times in five minutes", tries)
+	}
+	taken = false
+	*now = now.Add(retryPort)
+	s.rebind(ctx)
+	if got := s.Armed(); len(got) != 1 {
+		t.Fatalf("the port is free again, armed: %v", got)
+	}
+	// the listener breaks
+	_ = ln.Close()
+	for i := 0; len(s.Armed()) != 0; i++ {
+		if i > 200 {
+			t.Fatal("a broken listener is still reported as armed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	s.rebind(ctx)
+	if got := s.Armed(); len(got) != 1 {
+		t.Fatalf("after the listener broke, armed: %v", got)
+	}
+	// the address is changing: the old one cannot be bound any more, the new one can
+	ip, taken = "127.0.0.2", true
+	s.rebind(ctx)
+	ip, taken = "127.0.0.3", false
+	s.rebind(ctx)
+	if got := s.Armed(); len(got) != 1 {
+		t.Fatalf("with a new address, armed: %v", got)
+	}
+}
+
+// The pause between two starts of the watcher grows while it keeps failing. One that ran
+// for months and stops is started again in seconds.
+func TestTheWatcherStartsAgainSoonAfterAGoodRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := New(nil)
+		runs := make(chan time.Time)
+		n := 0
+		s.watch = func(context.Context, func([]byte)) error {
+			runs <- time.Now()
+			if n++; n == 9 {
+				time.Sleep(time.Hour)
+			}
+			return errors.New("the interface went down")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go s.runWatch(ctx)
+		for range 8 {
+			<-runs
+		}
+		begin := <-runs
+		if d := (<-runs).Sub(begin) - time.Hour; d > 10*time.Second {
+			t.Errorf("no watcher for %s after an hour that went well", d)
+		}
+		cancel()
+	})
 }
 
 func TestParseConfig(t *testing.T) {

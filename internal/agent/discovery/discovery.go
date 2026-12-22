@@ -480,6 +480,7 @@ func (d *Discovery) Run(ctx context.Context) {
 func (d *Discovery) runPassive(ctx context.Context) {
 	backoff := 5 * time.Second
 	for {
+		started := time.Now()
 		err := d.passiveGuarded(ctx)
 		if ctx.Err() != nil {
 			return
@@ -487,6 +488,9 @@ func (d *Discovery) runPassive(ctx context.Context) {
 		if errors.Is(err, ErrUnsupported) {
 			d.Log.Warn("discovery: passive listening not available on this platform")
 			return
+		}
+		if time.Since(started) > 10*time.Minute {
+			backoff = 5 * time.Second // it ran; an interface that went down months ago does not count
 		}
 		d.Log.Warn("discovery: passive listener stopped", "err", err, "retry_in", backoff)
 		select {

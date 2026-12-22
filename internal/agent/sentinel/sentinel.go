@@ -38,7 +38,8 @@ const (
 	maxConns     = 32              // decoy connections held at once
 	connLinger   = 3 * time.Second // how long a decoy holds a connection before closing it
 	rebindEvery  = 30 * time.Second
-	detailPorts  = 12 // ports named in a port_scan signal
+	retryPort    = 10 * time.Minute // when a decoy port that could not be bound is tried again
+	detailPorts  = 12               // ports named in a port_scan signal
 )
 
 // DefaultPorts are the decoys: what ransomware, worms and a hand on the keyboard
@@ -103,9 +104,9 @@ type Sentinel struct {
 	cfg      Config
 	self     Self
 	decoys   map[int]bool
-	armed    map[int]*decoy // listeners by port
-	failed   map[int]bool   // ports that could not be bound, logged once
-	raw      bool           // the SYN watcher runs; then the listeners only look open and do not count
+	armed    map[int]*decoy  // listeners by port
+	failed   map[int]failure // ports that could not be bound, logged once
+	raw      bool            // the SYN watcher runs; then the listeners only look open and do not count
 	stopRaw  context.CancelFunc
 	sem      chan struct{}
 	syn      map[string]*counter // by source IP: distinct destination ports
@@ -119,6 +120,12 @@ type Sentinel struct {
 type decoy struct {
 	ln net.Listener
 	ip string
+}
+
+// failure is the last attempt to bind a decoy port.
+type failure struct {
+	ip string
+	at time.Time
 }
 
 // counter is a sliding window of distinct keys per source.
@@ -140,7 +147,7 @@ func New(log *slog.Logger) *Sentinel {
 		log = slog.Default()
 	}
 	s := &Sentinel{Log: log, Now: time.Now, LAN: platformSelf, watch: platformWatch,
-		decoys: map[int]bool{}, armed: map[int]*decoy{}, failed: map[int]bool{}, sem: make(chan struct{}, maxConns),
+		decoys: map[int]bool{}, armed: map[int]*decoy{}, failed: map[int]failure{}, sem: make(chan struct{}, maxConns),
 		syn: map[string]*counter{}, arp: map[string]*counter{}, claims: map[string]*claim{},
 		pending: map[string]*wire.Signal{}, inflight: map[string]*wire.Signal{}}
 	s.Listen = func(ctx context.Context, addr string) (net.Listener, error) {
@@ -163,7 +170,7 @@ func (s *Sentinel) Apply(c Config) {
 		s.decoys[p] = true
 	}
 	if changed {
-		s.failed = map[int]bool{} // a port that failed to bind gets another try (and another log line) only when the config changed
+		s.failed = map[int]failure{} // tried again at once, with another log line
 	}
 	s.mu.Unlock()
 }
@@ -221,6 +228,7 @@ func (s *Sentinel) stopWatch() {
 func (s *Sentinel) runWatch(ctx context.Context) {
 	backoff := 5 * time.Second
 	for {
+		started := time.Now()
 		s.setRaw(true)
 		err := s.watchGuarded(ctx)
 		s.setRaw(false)
@@ -230,6 +238,9 @@ func (s *Sentinel) runWatch(ctx context.Context) {
 		if errors.Is(err, discovery.ErrUnsupported) {
 			s.Log.Warn("sentinel: SYN watcher not available on this platform; decoys count on their own")
 			return
+		}
+		if time.Since(started) > 10*time.Minute {
+			backoff = 5 * time.Second // it ran; what stopped it months ago does not count
 		}
 		s.Log.Warn("sentinel: SYN watcher stopped", "err", err, "retry_in", backoff)
 		select {
@@ -289,20 +300,24 @@ func (s *Sentinel) rebind(ctx context.Context) {
 		}
 		s.mu.Lock()
 		_, armed := s.armed[p]
-		failed := s.failed[p]
+		f, failed := s.failed[p]
 		s.mu.Unlock()
-		if armed || failed {
+		// not with every tick: a service that has the port and restarts must find it free
+		if armed || failed && f.ip == self.IP && s.Now().Sub(f.at) < retryPort {
 			continue
 		}
 		ln, err := s.Listen(ctx, net.JoinHostPort(self.IP, strconv.Itoa(p)))
 		if err != nil {
 			s.mu.Lock()
-			s.failed[p] = true
+			s.failed[p] = failure{ip: self.IP, at: s.Now()}
 			s.mu.Unlock()
-			s.Log.Warn("sentinel: decoy port not bound", "port", p, "err", err)
+			if !failed {
+				s.Log.Warn("sentinel: decoy port not bound", "port", p, "err", err)
+			}
 			continue
 		}
 		s.mu.Lock()
+		delete(s.failed, p)
 		s.armed[p] = &decoy{ln: ln, ip: self.IP}
 		s.mu.Unlock()
 		go s.accept(ctx, ln, p)
@@ -331,6 +346,12 @@ func (s *Sentinel) accept(ctx context.Context, ln net.Listener, port int) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
+			s.mu.Lock()
+			if d := s.armed[port]; d != nil && d.ln == ln {
+				delete(s.armed, port) // it broke, nobody closed it: the next tick opens it again
+			}
+			s.mu.Unlock()
+			_ = ln.Close()
 			return
 		}
 		select {
