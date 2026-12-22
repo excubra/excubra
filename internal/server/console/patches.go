@@ -79,34 +79,36 @@ func (s *Server) patchStatus() patches.Status {
 	return s.Patches.Status()
 }
 
-// patchesCredentials stores the API credentials. An empty secret keeps the one
-// that is stored, so an operator can change the base URL without retyping it.
+// patchesCredentials stores the API credentials. A field left empty keeps what is
+// stored, so an operator can change the base URL without retyping either; only an
+// explicit clear removes them, and then the secret goes too.
 func (s *Server) patchesCredentials(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	base := strings.TrimSpace(r.PostForm.Get("baseUrl"))
-	cid := strings.TrimSpace(r.PostForm.Get("clientId"))
-	sec := strings.TrimSpace(r.PostForm.Get("clientSecret"))
-	if err := s.Store.SetSetting(ctx, action1.SettingBaseURL, base); err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
+	clear := r.PostForm.Get("clear") == "1"
+	set := map[string]string{action1.SettingBaseURL: strings.TrimSpace(r.PostForm.Get("baseUrl"))}
+	if clear {
+		set = map[string]string{action1.SettingClientID: "", action1.SettingClientSecret: ""}
+	} else {
+		if cid := strings.TrimSpace(r.PostForm.Get("clientId")); cid != "" {
+			set[action1.SettingClientID] = cid
+		}
+		if sec := strings.TrimSpace(r.PostForm.Get("clientSecret")); sec != "" {
+			set[action1.SettingClientSecret] = sec
+		}
 	}
-	if err := s.Store.SetSetting(ctx, action1.SettingClientID, cid); err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	if sec != "" {
-		if err := s.Store.SetSetting(ctx, action1.SettingClientSecret, sec); err != nil {
+	for k, v := range set {
+		if err := s.Store.SetSetting(ctx, k, v); err != nil {
 			s.fail(w, r, err, http.StatusInternalServerError)
 			return
 		}
 	}
-	_ = s.Store.Audit(ctx, s.Now(), actor(r), "settings.patches", patches.Provider, base)
+	_ = s.Store.Audit(ctx, s.Now(), actor(r), "settings.patches", patches.Provider, map[bool]string{true: "removed", false: set[action1.SettingBaseURL]}[clear])
 	s.kickPatches()
-	if cid == "" {
-		s.flash(w, r, "Zugangsdaten entfernt; es wird nichts mehr gelesen.", "/settings")
+	if clear {
+		s.flash(w, r, "Zugang entfernt; es wird nichts mehr gelesen.", "/settings")
 		return
 	}
-	s.flash(w, r, "Zugangsdaten gespeichert. Die Prüfung läuft stündlich und liest nur.", "/settings")
+	s.flash(w, r, "Zugang gespeichert. Gelesen wird jede Stunde.", "/settings")
 }
 
 // apiPatchMachines lists a customer's machines: what the manager knows, and
@@ -210,7 +212,7 @@ func (s *Server) patchesAssign(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.Store.Audit(ctx, s.Now(), actor(r), "patches.unassign", endpoint, m.Name)
 		s.kickPatches()
-		s.flash(w, r, "Zuweisung gelöst. „"+m.Name+"“ sucht sich beim nächsten Abgleich wieder selbst ein Gerät über den Namen.", back)
+		s.flash(w, r, "Zuordnung von „"+m.Name+"“ gelöst.", back)
 		return
 	}
 	// Only a device of the same customer: a machine on another customer's device
@@ -230,7 +232,7 @@ func (s *Server) patchesAssign(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "patches.assign", endpoint, dev.ID)
 	s.kickPatches()
-	s.flash(w, r, "„"+m.Name+"“ gehört jetzt zu "+deviceName(dev)+". Die Zuweisung bleibt, auch wenn die Namen nie zusammenpassen.", "/devices/"+dev.ID+"?tab=patch")
+	s.flash(w, r, "„"+m.Name+"“ gehört jetzt zu "+deviceName(dev)+".", "/devices/"+dev.ID+"?tab=patch")
 }
 
 // patchesLink ties one customer to one organization, or unties them.
@@ -263,7 +265,7 @@ func (s *Server) patchesLink(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.Store.Audit(ctx, s.Now(), actor(r), "patches.unlink", tenantID, t.Name)
 		s.kickPatches()
-		s.flash(w, r, "Verknüpfung gelöst. Für diesen Kunden wird keine Patch-Lage mehr gelesen.", back)
+		s.flash(w, r, "Verknüpfung gelöst.", back)
 		return
 	}
 	// Only an organization the credential really sees: a typed id nobody checked
@@ -291,5 +293,5 @@ func (s *Server) patchesLink(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(ctx, s.Now(), actor(r), "patches.link", tenantID, name)
 	s.kickPatches()
-	s.flash(w, r, t.Name+" ist jetzt mit „"+name+"“ verknüpft. Die Patch-Lage erscheint bei den Geräten unter Prävention.", back)
+	s.flash(w, r, t.Name+" ist jetzt mit „"+name+"“ verknüpft.", back)
 }

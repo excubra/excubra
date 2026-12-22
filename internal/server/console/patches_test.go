@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/action1"
 	"github.com/excubra/excubra/internal/server/patches"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -33,5 +34,33 @@ func TestCuttingThePatchLinkClosesItsFindings(t *testing.T) {
 	acks, _ := f.st.Acks(ctx)
 	if len(open) != 1 || open[0].ID != "fnd_scan" || len(acks) != 1 {
 		t.Errorf("open %+v, acknowledged %+v", open, acks)
+	}
+}
+
+// The dialog cannot show what is stored, so an empty field means "as it is". Only the
+// button that says so takes the access away, and then all of it.
+func TestSavingWithoutTheSecretKeepsIt(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	stored := func() string {
+		id, _ := f.st.Setting(context.Background(), action1.SettingClientID)
+		sec, _ := f.st.Setting(context.Background(), action1.SettingClientSecret)
+		return id + "/" + sec
+	}
+	for _, step := range []struct {
+		form url.Values
+		want string
+	}{
+		{url.Values{"baseUrl": {"https://patches.example.test"}, "clientId": {"id-1"}, "clientSecret": {"sec-1"}}, "id-1/sec-1"},
+		{url.Values{"baseUrl": {"https://other.example.test"}, "clientId": {""}, "clientSecret": {""}}, "id-1/sec-1"},
+		{url.Values{"baseUrl": {"https://other.example.test"}, "clientId": {"id-2"}, "clientSecret": {""}}, "id-2/sec-1"},
+		{url.Values{"clear": {"1"}}, "/"},
+	} {
+		if status, body := f.postJSON("/api/patches/credentials", step.form, f.csrf); status != 200 {
+			t.Fatalf("%v: %d %s", step.form, status, body)
+		}
+		if got := stored(); got != step.want {
+			t.Errorf("after %v: stored %q, want %q", step.form, got, step.want)
+		}
 	}
 }
