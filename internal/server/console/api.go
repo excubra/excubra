@@ -179,6 +179,7 @@ type tenantRowAPI struct {
 	Boxes       int `json:"boxes"`
 	BoxesOnline int `json:"boxesOnline"`
 	Hosts       int `json:"hosts"`
+	Up          int `json:"up"` // as last heard; a silent box counts nothing here
 	Down        int `json:"down"`
 	Devices     int `json:"devices"`
 	Attention   int `json:"attention"`
@@ -204,6 +205,9 @@ func (s *Server) apiTenants(w http.ResponseWriter, r *http.Request) {
 		t.Sites++
 		t.Hosts += c.Monitored
 		t.Down += c.Down
+		if c.Online {
+			t.Up += c.Up
+		}
 		t.Devices += c.Devices
 		if c.HasBox {
 			t.Boxes++

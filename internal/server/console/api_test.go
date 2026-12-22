@@ -317,3 +317,34 @@ func TestTheSearchFindsWhatTheConsoleShows(t *testing.T) {
 		}
 	}
 }
+
+// The customer list shows every watched device as a field. One behind a silent box is
+// neither up nor down as far as anybody knows, so it must not count as answering.
+func TestTheCustomerListCountsOnlyWhatABoxSees(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	box := seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	must(t, f.eng.CreateHost(ctx, store.Host{ID: "host_ok", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", Name: "NAS", Address: "10.0.0.2", Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: now}, "u"))
+	rounds := []wire.Round{}
+	for i := 3; i > 0; i-- {
+		rounds = append(rounds, wire.Round{At: now.Add(-time.Duration(i) * 20 * time.Second), OK: true, Checks: []wire.CheckResult{{Type: "icmp", OK: true}}})
+	}
+	_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now, Hosts: []wire.HostReport{{HostID: "host_ok", Rounds: rounds}}})
+	must(t, err)
+	row := func() (r struct{ Hosts, Up, Down, BoxesOnline int }) {
+		_, _, body := f.getJSON("/api/tenants")
+		var rows []struct{ Hosts, Up, Down, BoxesOnline int }
+		must(t, json.Unmarshal([]byte(body), &rows))
+		return rows[0]
+	}
+	if r := row(); r.Hosts != 2 || r.Up != 1 || r.Down != 1 || r.BoxesOnline != 1 {
+		t.Errorf("one up, one down: %+v", r)
+	}
+	f.eng.Now = func() time.Time { return now.Add(10 * time.Minute) }
+	must(t, f.eng.Tick(ctx))
+	if r := row(); r.Up != 0 || r.BoxesOnline != 0 {
+		t.Errorf("behind a silent box: %+v", r)
+	}
+}
