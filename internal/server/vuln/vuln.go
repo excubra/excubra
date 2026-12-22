@@ -121,6 +121,7 @@ var (
 	debianRev = regexp.MustCompile(`(?:Debian|Raspbian)-(\S+?deb(\d+)u\d+)\b`)
 	ubuntuRev = regexp.MustCompile(`Ubuntu-(\d\S*ubuntu\S*)`)
 	versionOK = regexp.MustCompile(`^[\w.-]+$`)
+	dotted    = regexp.MustCompile(`^[\d.]*`)
 )
 
 // ubuntuRelease maps the OpenSSH version a release ships to that release; the
@@ -138,6 +139,9 @@ func Identify(sv rules.Service) (Query, bool) {
 	}
 	q := Query{Product: sv.Product, Version: ver}
 	cpeVer, upd := ver, "*"
+	if name == "proftpd" {
+		cpeVer = dotted.FindString(ver) // 1.3.5e is asked for as 1.3.5, with any patch release
+	}
 	if name == "openssh" {
 		if m := opensshVer.FindStringSubmatch(ver); m != nil {
 			cpeVer = m[1]

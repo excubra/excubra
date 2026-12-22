@@ -1186,7 +1186,7 @@ func (e *Engine) scannedVersions(ctx context.Context, deviceID string) ([]rules.
 }
 
 func versionOf(sv store.Service) rules.Service {
-	return rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Version: sv.Version, Banner: sv.Banner}
+	return rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Version: wire.ServiceVersion(sv.Product, sv.Version, sv.Banner), Banner: sv.Banner}
 }
 
 // evaluateRules runs the prevention rules over the connector's stored facts and the
@@ -1516,6 +1516,7 @@ func scanServices(deviceID string, in []wire.ScanService) ([]store.Service, []ru
 		if i >= wire.MaxScanServices {
 			break
 		}
+		sv.Version = wire.ServiceVersion(sv.Product, sv.Version, sv.Banner) // boxes on older versions report the greeting as it came
 		var tlsJSON json.RawMessage
 		var rt *rules.TLS
 		if sv.TLS != nil {

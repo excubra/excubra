@@ -165,6 +165,29 @@ func TestParseBanner(t *testing.T) {
 	}
 }
 
+// playing hands the probe one end of a pipe; serve plays the server at the other.
+func playing(serve func(net.Conn)) func(context.Context, string, string) (net.Conn, error) {
+	return func(context.Context, string, string) (net.Conn, error) {
+		a, b := net.Pipe()
+		go serve(b)
+		return a, nil
+	}
+}
+
+// MariaDB hides its version behind the one of an old MySQL. What it is comes out of
+// the probe, and the greeting stays as it was: it names the distribution.
+func TestProbeReadsTheVersionBehindAMariaDBGreeting(t *testing.T) {
+	const greeting = "5.5.5-10.11.14-MariaDB-0+deb12u2"
+	svc, err := probe(context.Background(), playing(func(c net.Conn) {
+		defer func() { _ = c.Close() }()
+		payload := append([]byte{0x0a}, append([]byte(greeting), 0, 1, 2, 3, 4)...)
+		_, _ = c.Write(append([]byte{byte(len(payload)), 0, 0, 0}, payload...))
+	}), "192.0.2.10", 3306)
+	if err != nil || svc == nil || svc.Product != "MariaDB" || svc.Version != "10.11.14" || svc.Banner != greeting {
+		t.Fatalf("%+v %v", svc, err)
+	}
+}
+
 func TestExternalTargetsReplaceTheLAN(t *testing.T) {
 	cfg, errs := ParseConfig(wire.ScanConfig{Enabled: true, External: []wire.ScanTarget{{SiteID: "site_a", IP: "203.0.113.5"}, {SiteID: "site_b", IP: "192.168.1.1"}, {SiteID: "", IP: "198.51.100.7"}}})
 	if len(cfg.External) != 1 || cfg.External[0].SiteID != "site_a" || len(errs) != 2 || len(cfg.Ports) != len(DefaultExternalPorts) {

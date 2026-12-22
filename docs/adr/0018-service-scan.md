@@ -97,6 +97,16 @@ wants. The tool is now the product: open, announced, with the customer's consent
    release in the line is a note (source `version`). When the feed changes, every
    device is re-assessed without waiting for the next round. `EXCUBRA_FEEDS=off`
    switches it off; a different base URL points at a mirror.
+   *Amended 2026-12-22:* the calendar is the project's, so a banner that names a
+   distribution (`nginx/1.18.0 (Ubuntu)`) gets no finding from it: Ubuntu maintains
+   that version for years after nginx ended the line, and "no support any more" was
+   untrue on every such server. The price: a distribution that has itself run out is
+   not noticed here. Judging it by its own calendar was rejected for now, because the
+   banner names the distribution but rarely its release. And a version is what stands
+   behind the greeting: MariaDB says `5.5.5-10.11.14-MariaDB` for the sake of old
+   replicas and was taken for a 5.5 that ended in 2020; OpenSSH on Windows and
+   ProFTPD's patch letters are read the same way (`wire.ServiceVersion`), on the box
+   and once more on the server, for boxes that do not know it yet.
 
 7. **Live detection sits on the box** (`internal/agent/sentinel`, decision E22).
    The scan finds open doors; this finds someone trying them, within the minute.

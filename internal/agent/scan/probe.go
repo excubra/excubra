@@ -74,6 +74,7 @@ func probe(ctx context.Context, dial func(ctx context.Context, network, addr str
 	if svc.Product == "" {
 		svc.Product, svc.Version = parseBanner(svc.Name, svc.Banner)
 	}
+	svc.Version = wire.ServiceVersion(svc.Product, svc.Version, svc.Banner)
 	return svc, nil
 }
 

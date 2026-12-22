@@ -294,3 +294,16 @@ func TestUnjudgedScoresDoNotSetTheSeverity(t *testing.T) {
 		t.Fatalf("judged medium wins over unjudged critical: %+v", got)
 	}
 }
+
+// What the scan calls a version is asked for the way the databases spell it.
+func TestIdentifyAsksForTheUpstreamVersion(t *testing.T) {
+	for _, c := range []struct{ product, version, cpe string }{
+		{"MariaDB", "10.11.14", "cpe:2.3:a:mariadb:mariadb:10.11.14:*:*:*:*:*:*:*"},
+		{"OpenSSH", "9.5", "cpe:2.3:a:openbsd:openssh:9.5:*:*:*:*:*:*:*"},
+		{"ProFTPD", "1.3.5e", "cpe:2.3:a:proftpd:proftpd:1.3.5:*:*:*:*:*:*:*"},
+	} {
+		if q, ok := Identify(rules.Service{Product: c.product, Version: c.version}); !ok || q.Version != c.version || q.CPEs[0] != c.cpe {
+			t.Errorf("%s %s: %v %+v", c.product, c.version, ok, q)
+		}
+	}
+}

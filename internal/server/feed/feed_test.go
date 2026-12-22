@@ -107,3 +107,35 @@ func TestIISVersionNamesTheWindowsServer(t *testing.T) {
 		t.Fatal("derive passes other products through")
 	}
 }
+
+// A distribution maintains the version it ships long after the project ended the
+// line. The banner says whose package it is; without that the project's calendar
+// counts, also for the project's own packages.
+func TestADistributionsPackageIsNotJudgedByTheProjectsCalendar(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	s := New(nil, nil)
+	s.Now = func() time.Time { return now }
+	s.Put(&Product{Slug: "nginx", FetchedAt: now, Cycles: []Cycle{{Cycle: "1.28", Latest: "1.28.1", EOL: false}, {Cycle: "1.26", Latest: "1.26.3", EOL: "2027-01-15"}, {Cycle: "1.18", Latest: "1.18.0", EOL: "2021-04-20"}}})
+	s.Put(&Product{Slug: "mariadb", FetchedAt: now, Cycles: []Cycle{{Cycle: "10.11", Latest: "10.11.15", EOL: "2028-02-16"}, {Cycle: "10.6", Latest: "10.6.24", EOL: "2026-07-06"}}})
+	for _, c := range []struct{ product, version, banner, want string }{
+		{"nginx", "1.18.0", "nginx/1.18.0 (Ubuntu)", ""},
+		{"nginx", "1.26.3", "nginx/1.26.3 (Debian)", ""},
+		{"nginx", "1.28.0", "nginx/1.28.0 (Rocky Linux)", ""},
+		{"nginx", "1.18.0", "nginx/1.18.0", "version.eol"},
+		{"nginx", "1.26.3", "nginx/1.26.3", "version.eol_soon"},
+		{"nginx", "1.28.0", "nginx/1.28.0", "version.outdated"},
+		{"nginx", "1.18.0", "ubuntu.example.test nginx/1.18.0", "version.eol"}, // the name of a host is no package
+		{"MariaDB", "10.11.14", "5.5.5-10.11.14-MariaDB-0+deb12u2", ""},
+		{"MariaDB", "10.6.22", "5.5.5-10.6.22-MariaDB-0ubuntu0.22.04.1", ""},
+		{"MariaDB", "10.6.22", "5.5.5-10.6.22-MariaDB-ubu2204", "version.eol"}, // MariaDB's own package
+		{"MariaDB", "10.11.14", "5.5.5-10.11.14-MariaDB", "version.outdated"},
+	} {
+		got := ""
+		for _, f := range s.Findings([]rules.Service{{Port: 443, Proto: "tcp", Product: c.product, Version: c.version, Banner: c.banner}}, now) {
+			got += f.Rule
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", c.banner, got, c.want)
+		}
+	}
+}

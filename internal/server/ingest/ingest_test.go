@@ -983,6 +983,45 @@ func TestVersionsAreJudgedAgainstTheFeed(t *testing.T) {
 	}
 }
 
+// A box on an older version reports MariaDB's greeting as it came. The server judges
+// the version behind it, for what comes in and for what it stored before.
+func TestAMariaDBGreetingFromAnOlderBoxIsNotItsVersion(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	fd := feed.New(nil, nil)
+	fd.Now = func() time.Time { return f.now }
+	fd.Put(&feed.Product{Slug: "mariadb", FetchedAt: f.now, Cycles: []feed.Cycle{{Cycle: "10.11", Latest: "10.11.14", EOL: "2028-02-16"}, {Cycle: "5.5", Latest: "5.5.68", EOL: "2020-04-11"}}})
+	f.eng.Feed = fd
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:11:22:33:44:88", IP: "192.168.1.53"}, f.now)
+	must(t, err)
+	judged := func(when string) {
+		t.Helper()
+		open, _ := f.st.OpenFindings(ctx, "ten_a")
+		for _, fd := range open {
+			if fd.ConnectorID == "version" {
+				t.Errorf("%s: %s %q", when, fd.Rule, fd.Title)
+			}
+		}
+	}
+	const greeting = "5.5.5-10.11.14-MariaDB"
+	_, _, err = f.st.UpsertServices(ctx, dev.ID, []store.Service{{DeviceID: dev.ID, Port: 3306, Proto: "tcp", Name: "mysql", Product: "MariaDB", Version: greeting, Banner: greeting}}, f.now)
+	must(t, err)
+	f.eng.ReassessVersions(ctx)
+	judged("stored before")
+	f.now = f.now.Add(time.Minute)
+	rep := &wire.ScanReport{Round: "scan_m1", StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{{IP: dev.IP, MAC: dev.MAC, Services: []wire.ScanService{{Port: 3306, Proto: "tcp", Name: "mysql", Product: "MariaDB", Version: greeting, Banner: greeting}}}}}
+	if status, body := f.do(boxClient, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Scan: rep}, nil); status != 200 {
+		t.Fatalf("heartbeat: %d %s", status, body)
+	}
+	judged("reported now")
+	if svcs, _ := f.st.ServicesForDevice(ctx, dev.ID); len(svcs) != 1 || svcs[0].Version != "10.11.14" {
+		t.Errorf("stored: %+v", svcs)
+	}
+}
+
 // CVE matching (ADR-0018 §8): a version with known vulnerabilities in the cache
 // becomes a finding of the source "vuln" when the scan reports it, and is
 // re-assessed when the databases answer.

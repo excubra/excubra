@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,6 +72,18 @@ func derive(product, version string) (slug, ver string) {
 		return "", "" // IIS 10.0 runs on 2016 through 2025: nothing to say
 	}
 	return Slug(product), version
+}
+
+// distribution finds the name of one in what a banner says after the version.
+var distribution = regexp.MustCompile(`(?i)debian|raspbian|ubuntu|centos|red ?hat|fedora|almalinux|rocky|suse|amazon linux|\+deb\d`)
+
+// packaged says whether a service comes from a distribution's package, like
+// "nginx/1.18.0 (Ubuntu)" or "10.11.14-MariaDB-0+deb12u2". The distribution maintains
+// that version long after the project ended the line; what the project's calendar says
+// is not true of it.
+func packaged(svc rules.Service) bool {
+	_, rest, _ := strings.Cut(svc.Banner, svc.Version)
+	return distribution.MatchString(rest)
 }
 
 // Verdict is what the feed says about one version.
@@ -301,7 +314,7 @@ func (s *Service) Findings(services []rules.Service, now time.Time) []rules.Find
 	var out []rules.Finding
 	for _, svc := range services {
 		slug, version := derive(svc.Product, svc.Version)
-		if slug == "" || version == "" {
+		if slug == "" || version == "" || packaged(svc) {
 			continue
 		}
 		v := Assess(s.Lookup(slug), version, now)
