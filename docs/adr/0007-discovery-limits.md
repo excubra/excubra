@@ -65,3 +65,18 @@ per heartbeat.
   are a Phase 2 question with its own security review.
 - Passive-only: misses silent devices (printers, PLCs) for hours; a gentle sweep every
   15 minutes is the compromise.
+
+## Amendment 2026-12-22: no heartbeat waits for a name
+
+Names were looked up while the heartbeat was put together, one device after the
+other. "8 in flight" had no effect, and a network whose resolver does not know
+its own addresses cost a second per device, every hour again: with a hundred
+devices the heartbeat was late by most of the time after which the server calls
+a box silent. Names are looked up in the background now, eight at a time, from
+the moment a device is seen. A device is reported with what is known; a name
+found later goes out with the next heartbeat, so a device can be reported twice
+for it. Most devices still have their name in their first report, and in
+`device.new`.
+
+Rejected: holding a device back until its name is known — the inventory would
+hear of it a minute later for a name that often does not exist.

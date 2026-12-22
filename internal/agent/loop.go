@@ -368,7 +368,7 @@ func (a *Agent) takeNotes() []string {
 
 func (a *Agent) heartbeat(ctx context.Context) {
 	reports, dropped := a.takeRounds()
-	sightings := a.disc.Sightings(ctx)
+	sightings := a.disc.Sightings()
 	notes := a.takeNotes()
 	results := a.takeTaskResults()
 	var conns []wire.ConnectorReport

@@ -38,6 +38,7 @@ const (
 	nameTTL         = time.Hour
 	nameTimeout     = time.Second
 	nameWorkers     = 8
+	nameEvery       = 2 * time.Second // how often new devices are looked for
 )
 
 // ErrUnsupported is returned by platform functions on non-Linux builds.
@@ -183,12 +184,13 @@ type Table struct {
 	entries  map[string]*entry
 	dirty    map[string]struct{}
 	inflight map[string]struct{}
+	unnamed  map[string]struct{} // sent without a name; it follows when it is known
 	now      func() time.Time
 }
 
 // NewTable returns an empty table.
 func NewTable() *Table {
-	return &Table{entries: map[string]*entry{}, dirty: map[string]struct{}{}, inflight: map[string]struct{}{}, now: time.Now}
+	return &Table{entries: map[string]*entry{}, dirty: map[string]struct{}{}, inflight: map[string]struct{}{}, unnamed: map[string]struct{}{}, now: time.Now}
 }
 
 // See records that a device was seen. mac may be empty (ICMP sweep of another
@@ -229,27 +231,51 @@ func (t *Table) See(mac, ip, ip6 string) {
 	t.dirty[e.key()] = struct{}{}
 }
 
-// Annotate fills vendor and hostname where missing, for entries about to be sent.
-func (t *Table) Annotate(ctx context.Context, oui *OUI, names *Names) {
+// Annotate fills in the vendor where it is missing, for entries about to be sent.
+func (t *Table) Annotate(oui *OUI) {
 	t.mu.Lock()
-	var todo []*entry
+	defer t.mu.Unlock()
 	for k := range t.dirty {
-		if e, ok := t.entries[k]; ok && (e.Vendor == "" || e.Hostname == "") {
-			todo = append(todo, e)
+		if e, ok := t.entries[k]; ok && e.Vendor == "" && e.MAC != "" {
+			e.Vendor = oui.Lookup(e.MAC)
 		}
 	}
-	t.mu.Unlock()
-	for _, e := range todo {
-		vendor, host := e.Vendor, e.Hostname
-		if vendor == "" && e.MAC != "" && oui != nil {
-			vendor = oui.Lookup(e.MAC)
+}
+
+// nameless is a device whose name is not known, with the address to ask for.
+type nameless struct{ key, ip string }
+
+// nameless lists the devices that wait for a name: those about to be sent and those
+// that were sent without one.
+func (t *Table) nameless() []nameless {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []nameless
+	add := func(k string) {
+		if e, ok := t.entries[k]; ok && e.Hostname == "" && e.IP != "" {
+			out = append(out, nameless{key: k, ip: e.IP})
 		}
-		if host == "" && e.IP != "" && names != nil {
-			host = names.Get(ctx, e.IP)
+	}
+	for k := range t.unnamed {
+		if _, ok := t.dirty[k]; !ok {
+			add(k)
 		}
-		t.mu.Lock()
-		e.Vendor, e.Hostname = vendor, host
-		t.mu.Unlock()
+	}
+	for k := range t.dirty {
+		add(k)
+	}
+	t.unnamed = map[string]struct{}{}
+	return out
+}
+
+// named stores what was found for a device, which goes out with the next heartbeat.
+// A device that has another address by now keeps waiting.
+func (t *Table) named(n nameless, host string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if e, ok := t.entries[n.key]; ok && e.IP == n.ip && e.Hostname == "" {
+		e.Hostname = host
+		t.dirty[n.key] = struct{}{}
 	}
 }
 
@@ -267,6 +293,9 @@ func (t *Table) Drain() []wire.Sighting {
 		e, ok := t.entries[k]
 		if !ok {
 			continue
+		}
+		if e.Hostname == "" {
+			t.unnamed[k] = struct{}{}
 		}
 		s := wire.Sighting{MAC: e.MAC, IP: e.IP, Vendor: e.Vendor, Hostname: e.Hostname, LastSeen: e.LastSeen.UTC()}
 		for v6 := range e.IPv6 {
@@ -432,6 +461,7 @@ func (d *Discovery) config() Config {
 // rights still works, it just discovers less and says so in the log.
 func (d *Discovery) Run(ctx context.Context) {
 	go d.runPassive(ctx)
+	go d.runNames(ctx)
 	// first sweep shortly after start, then every interval
 	timer := time.NewTimer(30 * time.Second)
 	defer timer.Stop()
@@ -515,10 +545,57 @@ func (d *Discovery) SweepNow(ctx context.Context) int {
 	return d.Table.Len()
 }
 
-// Sightings annotates and drains the table for a heartbeat.
-func (d *Discovery) Sightings(ctx context.Context) []wire.Sighting {
-	d.Table.Annotate(ctx, d.OUI, d.Names)
+// Sightings drains the table for a heartbeat, with the names known by now. It asks
+// nobody: a heartbeat that waited for the names of a hundred devices, a second each,
+// came so late that the server called the box silent.
+func (d *Discovery) Sightings() []wire.Sighting {
+	d.Table.Annotate(d.OUI)
 	return d.Table.Drain()
+}
+
+// runNames looks up the names of new devices as they come, so that most have one by
+// the time of their first heartbeat.
+func (d *Discovery) runNames(ctx context.Context) {
+	t := time.NewTicker(nameEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			d.ResolveNames(ctx)
+		}
+	}
+}
+
+// ResolveNames asks for the name of every device that has none, several at a time,
+// and returns when all have answered or given up.
+func (d *Discovery) ResolveNames(ctx context.Context) {
+	todo := d.Table.nameless()
+	jobs := make(chan nameless)
+	var wg sync.WaitGroup
+	for range min(nameWorkers, len(todo)) {
+		wg.Go(func() {
+			for n := range jobs {
+				d.resolve(ctx, n)
+			}
+		})
+	}
+	for _, n := range todo {
+		jobs <- n // once ctx is done the workers run through the rest without asking
+	}
+	close(jobs)
+	wg.Wait()
+}
+
+func (d *Discovery) resolve(ctx context.Context, n nameless) {
+	defer guard.Recover(d.Log, "name lookup") // the answers come from the network
+	if ctx.Err() != nil {
+		return
+	}
+	if host := d.Names.Get(ctx, n.ip); host != "" {
+		d.Table.named(n, host)
+	}
 }
 
 // rateLimiter paces packet sends to at most pps per second.

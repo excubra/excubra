@@ -2,10 +2,12 @@ package discovery
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,28 +90,109 @@ func TestTableBounded(t *testing.T) {
 	}
 }
 
-func TestAnnotate(t *testing.T) {
-	tb := NewTable()
-	tb.See("b8:27:eb:00:00:01", "192.168.1.20", "")
+func TestVendorAndName(t *testing.T) {
+	const pi, other = "b8:27:eb:00:00:01", "02:00:00:00:00:02"
+	d := New(nil)
+	ctx := context.Background()
 	calls := 0
-	names := NewNames()
-	names.Lookup = func(_ context.Context, ip string) string {
+	d.Names.Lookup = func(_ context.Context, ip string) string {
 		calls++
 		if ip == "192.168.1.20" {
 			return "pi.lan"
 		}
 		return ""
 	}
-	tb.Annotate(context.Background(), &OUI{}, names)
-	s := tb.Drain()
+	d.Table.See(pi, "192.168.1.20", "")
+	d.ResolveNames(ctx)
+	s := d.Sightings()
 	if len(s) != 1 || s[0].Vendor != "Raspberry Pi Foundation" || s[0].Hostname != "pi.lan" {
-		t.Fatalf("annotated: %+v", s)
+		t.Fatalf("vendor and name: %+v", s)
 	}
-	tb.Ack()
-	tb.See("b8:27:eb:00:00:01", "192.168.1.20", "")
-	tb.Annotate(context.Background(), &OUI{}, names)
+	d.Table.Ack()
+	d.Table.See(pi, "192.168.1.20", "")
+	d.ResolveNames(ctx)
 	if calls != 1 {
-		t.Fatalf("name resolved %d times, cache not used", calls)
+		t.Fatalf("name resolved %d times", calls)
+	}
+	d.Sightings()
+	d.Table.Ack()
+
+	// a device that was sent before its name was known: the name follows, once
+	d.Table.See(other, "192.168.1.21", "")
+	if s := d.Sightings(); len(s) != 1 || s[0].Hostname != "" {
+		t.Fatalf("sent without a name: %+v", s)
+	}
+	d.Table.Ack()
+	d.Names.Lookup = func(context.Context, string) string { calls++; return "nas.lan" }
+	d.ResolveNames(ctx)
+	if s := d.Sightings(); len(s) != 1 || s[0].MAC != other || s[0].Hostname != "nas.lan" {
+		t.Fatalf("the name did not follow: %+v", s)
+	}
+	d.Table.Ack()
+	d.ResolveNames(ctx)
+	if s := d.Sightings(); len(s) != 0 {
+		t.Fatalf("sent again: %+v", s)
+	}
+
+	// no name to be had: asked once an hour, not every two seconds
+	calls = 0
+	d.Names.Lookup = func(context.Context, string) string { calls++; return "" }
+	d.Table.See("02:00:00:00:00:03", "192.168.1.22", "")
+	for i := 0; i < 5; i++ {
+		d.ResolveNames(ctx)
+	}
+	if calls != 1 {
+		t.Fatalf("asked %d times for a name nobody knows", calls)
+	}
+
+	// the address went to another device while the name was looked up
+	d.Names.Lookup = func(context.Context, string) string {
+		d.Table.See("02:00:00:00:00:04", "192.168.1.24", "")
+		return "phone.lan"
+	}
+	d.Table.See("02:00:00:00:00:04", "192.168.1.23", "")
+	d.ResolveNames(ctx)
+	for _, x := range d.Sightings() {
+		if x.Hostname == "phone.lan" {
+			t.Fatalf("name of another address: %+v", x)
+		}
+	}
+}
+
+// A network whose resolver does not answer for its addresses costs a second per device.
+// That must not hold the heartbeat, and the names are asked for several at a time.
+func TestNamesNeverHoldTheHeartbeat(t *testing.T) {
+	const devices = 24
+	d := New(nil)
+	var asking, most atomic.Int32
+	d.Names.Lookup = func(ctx context.Context, _ string) string {
+		for n := asking.Add(1); n > most.Load(); {
+			most.Store(n)
+		}
+		<-ctx.Done() // nobody answers
+		asking.Add(-1)
+		return ""
+	}
+	for i := 0; i < devices; i++ {
+		d.Table.See(fmt.Sprintf("02:00:00:00:01:%02x", i), fmt.Sprintf("192.168.1.%d", i+10), "")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { d.ResolveNames(ctx); close(done) }()
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	if s := d.Sightings(); len(s) != devices || time.Since(start) > nameTimeout/2 {
+		t.Fatalf("%d of %d devices after %s", len(s), devices, time.Since(start))
+	}
+	if n := most.Load(); n != nameWorkers {
+		t.Fatalf("%d lookups at a time, want %d", n, nameWorkers)
+	}
+	// the agent stops: nothing goes on asking
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(nameTimeout / 2):
+		t.Fatal("still looking for names after the agent stopped")
 	}
 }
 
@@ -196,7 +279,7 @@ func TestRunWithFakes(t *testing.T) {
 	if passiveCalls != 1 || arpCalls != 1 || icmpCalls != 1 || neighCalls != 1 {
 		t.Fatalf("calls: passive=%d arp=%d icmp=%d neigh=%d", passiveCalls, arpCalls, icmpCalls, neighCalls)
 	}
-	s := d.Sightings(context.Background())
+	s := d.Sightings()
 	if len(s) != 3 {
 		t.Fatalf("sightings: %+v", s)
 	}

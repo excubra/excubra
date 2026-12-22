@@ -42,6 +42,7 @@ func mdnsLookup(ctx context.Context, ip string) string {
 		deadline = time.Now().Add(nameTimeout)
 	}
 	_ = conn.SetDeadline(deadline)
+	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })()
 	if _, err := conn.WriteToUDP(packed, &net.UDPAddr{IP: net.IPv4(224, 0, 0, 251), Port: 5353}); err != nil {
 		return ""
 	}

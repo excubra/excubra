@@ -245,6 +245,7 @@ func TestEndToEnd(t *testing.T) {
 	// 5. discovery sightings reach the inventory with vendor and name
 	a.disc.Table.See("b8:27:eb:12:34:56", "192.168.1.30", "")
 	a.disc.Table.See("", "192.168.10.9", "") // icmp-swept, other subnet
+	a.disc.ResolveNames(ctx)                 // in the background while the agent runs
 	a.heartbeat(ctx)
 	devs, _ := w.st.Devices(ctx, "ten_a", "", time.Time{})
 	if len(devs) != 2 {
