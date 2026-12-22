@@ -123,43 +123,62 @@ func (u *Updater) defaultTrial(ctx context.Context, candidate string) error {
 // other error when the update was refused or failed (the running binary is
 // untouched in that case).
 func (u *Updater) Apply(ctx context.Context, info wire.UpdateInfo) error {
+	ready, err := u.Fetch(ctx, info)
+	if err != nil || !ready {
+		return err
+	}
+	return u.Install(info)
+}
+
+// Fetch is the slow half of Apply: it downloads and checks info and tries it once,
+// and says whether Install has something to do. It touches nothing but the candidate
+// file and may run beside the agent, one call at a time.
+func (u *Updater) Fetch(ctx context.Context, info wire.UpdateInfo) (ready bool, err error) {
 	cur := version.Current()
 	target, err := version.Parse(info.Version)
 	if err != nil {
-		return fmt.Errorf("update: bad version %q in metadata", info.Version)
+		return false, fmt.Errorf("update: bad version %q in metadata", info.Version)
 	}
 	if !newer(target, cur) {
 		if target == cur {
-			return nil
+			return false, nil
 		}
-		return fmt.Errorf("update: refusing downgrade from %s to %s", cur, target)
+		return false, fmt.Errorf("update: refusing downgrade from %s to %s", cur, target)
 	}
 	if !strings.HasPrefix(info.URL, "https://") {
-		return errors.New("update: download url must be https")
+		return false, errors.New("update: download url must be https")
 	}
 	if u.Verify == nil {
-		return sig.ErrNoKey
+		return false, sig.ErrNoKey
 	}
 	u.Log.Info("update: downloading", "version", info.Version, "url", info.URL)
 	blob, err := u.download(ctx, info.URL)
 	if err != nil {
-		return err
+		return false, err
 	}
 	sum := sha256.Sum256(blob)
 	if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(info.SHA256)) {
-		return errors.New("update: sha256 mismatch")
+		return false, errors.New("update: sha256 mismatch")
 	}
 	if err := u.Verify(blob, info.Signature); err != nil {
-		return fmt.Errorf("update: %w", err)
+		return false, fmt.Errorf("update: %w", err)
 	}
 	candidate := u.Binary + newSuffix
 	if err := writeExecutable(candidate, blob); err != nil {
-		return err
+		return false, err
 	}
 	if err := u.Trial(ctx, candidate); err != nil {
 		_ = os.Remove(candidate)
-		return fmt.Errorf("update: candidate %s rejected: %w", info.Version, err)
+		return false, fmt.Errorf("update: candidate %s rejected: %w", info.Version, err)
 	}
+	return true, nil
+}
+
+// Install puts the build that Fetch left ready in place of the running one and returns
+// ErrRestart. It takes a moment and belongs where Confirm and RollbackIfStale are
+// called: all three write the marker that says which build is on trial.
+func (u *Updater) Install(info wire.UpdateInfo) error {
+	candidate := u.Binary + newSuffix
 	if err := u.swap(candidate); err != nil {
 		_ = os.Remove(candidate)
 		return err

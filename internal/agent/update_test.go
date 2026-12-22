@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -64,6 +65,12 @@ func (w *world) shelf(a *Agent, v string) *shelf {
 	return s
 }
 
+// updateOnce is one update check from beginning to end, as the loop does it.
+func (a *Agent) updateOnce(ctx context.Context) error {
+	a.startUpdate(ctx)
+	return a.finishUpdate(<-a.updDone)
+}
+
 // A build that passes the selftest but never gets a heartbeat through is rolled back
 // after five minutes, and the agent asks for its update again ten minutes after its
 // start. The same build must not go in again (ADR-0006: "retry next day").
@@ -78,7 +85,7 @@ func TestARolledBackBuildWaitsADay(t *testing.T) {
 	// try is one update check; a build that goes in never confirms and is taken out
 	try := func() bool {
 		t.Helper()
-		err := a.checkUpdate(ctx)
+		err := a.updateOnce(ctx)
 		if err == nil {
 			return false
 		}
@@ -162,7 +169,7 @@ func TestARefusedBoxDownloadsLessAndLess(t *testing.T) {
 		a.heartbeat(ctx)
 		select {
 		case <-a.updateNow:
-			return a.checkUpdate(ctx)
+			return a.updateOnce(ctx)
 		default:
 			return nil
 		}
@@ -184,3 +191,98 @@ func TestARefusedBoxDownloadsLessAndLess(t *testing.T) {
 	}
 	t.Fatal("the box did not update within an hour of the disk having room")
 }
+
+// A download may take five minutes, and the server calls a box silent after three and a
+// half. The agent goes on reporting while it runs, and it runs once, however often it is
+// asked for. When the agent stops, the download stops with it.
+func TestADownloadDoesNotHoldTheHeartbeat(t *testing.T) {
+	w := newWorld(t)
+	a := w.agent()
+	s := w.shelf(a, "9.9.9")
+	var running, most atomic.Int32
+	started, ended := make(chan struct{}, 10), make(chan struct{}, 10)
+	a.upd.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		if n := running.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		started <- struct{}{}
+		<-r.Context().Done() // the line delivers nothing
+		running.Add(-1)
+		ended <- struct{}{}
+		return nil, r.Context().Err()
+	})}
+	var beats atomic.Int32
+	w.between(func(_ http.ResponseWriter, r *http.Request, _ http.Handler) bool {
+		if r.URL.Path == "/v1/heartbeat" {
+			beats.Add(1)
+		}
+		return false
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	a.updateNow <- struct{}{}
+	go func() { done <- a.run(ctx) }()
+	<-started
+	for i := 0; i < 5; i++ {
+		a.runTask(ctx, wire.Task{ID: fmt.Sprintf("task_%d", i), Kind: wire.TaskUpdate})
+	}
+	time.Sleep(6 * time.Second) // the first heartbeat is due five seconds after the start
+	if beats.Load() == 0 {
+		t.Fatal("no heartbeat while the download was running")
+	}
+	if n := most.Load(); n != 1 {
+		t.Fatalf("%d downloads at a time", n)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the agent does not stop while a download runs")
+	}
+	if len(ended) == 0 || running.Load() != 0 {
+		t.Fatal("the download outlives the agent")
+	}
+	if b, _ := os.ReadFile(a.upd.Binary); string(b) != "OLD BINARY" || s.downloads.Load() != 0 {
+		t.Fatal("something was installed")
+	}
+}
+
+// Whoever asks for the update while a check is running gets one of their own after it,
+// and the loop, not the download, ends the agent.
+func TestAnUpdateAskedForDuringACheckFollows(t *testing.T) {
+	w := newWorld(t)
+	a := w.agent()
+	s := w.shelf(a, "9.9.9")
+	trials := 0
+	a.upd.Trial = func(ctx context.Context, _ string) error {
+		if trials++; trials == 1 {
+			a.runTask(ctx, wire.Task{ID: "task_1", Kind: wire.TaskUpdate})
+			return errors.New("the selftest failed")
+		}
+		return nil
+	}
+	a.updateNow <- struct{}{}
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { done <- a.run(ctx) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, update.ErrRestart) || s.downloads.Load() != 2 {
+			t.Fatalf("%v after %d downloads", err, s.downloads.Load())
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the second request was forgotten")
+	}
+	if b, _ := os.ReadFile(a.upd.Binary); !bytes.Equal(b, s.blob) {
+		t.Fatal("not installed")
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

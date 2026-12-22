@@ -82,10 +82,11 @@ type Agent struct {
 	updateNow   chan struct{}
 	restartNow  chan struct{}
 
-	updateAsked atomic.Bool // an "update" task came: a version that was rolled back is tried again
-	refused     bool        // the server's last answer was that this agent is too old
-	updFails    int         // installs that failed in a row
-	updRetryAt  time.Time   // a refused heartbeat does not start another one before this
+	updateAsked atomic.Bool  // an "update" task came: a version that was rolled back is tried again
+	updDone     chan fetched // what the running update check brings; nil when none runs. This and the rest belong to the loop
+	refused     bool         // the server's last answer was that this agent is too old
+	updFails    int          // installs that failed in a row
+	updRetryAt  time.Time    // a refused heartbeat does not start another one before this
 
 	// tasks (ADR-0014): ids already run, results waiting for a heartbeat
 	tasksMu     sync.Mutex
@@ -214,6 +215,13 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 }
 
 func (a *Agent) run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		cancel()
+		if a.updDone != nil {
+			<-a.updDone // a download breaks off, nothing is left writing the candidate
+		}
+	}()
 	a.baseCtx = ctx
 	go a.disc.Run(ctx)
 	go a.conn.Run(ctx)
@@ -243,13 +251,16 @@ func (a *Agent) run(ctx context.Context) error {
 		case <-renew.C:
 			a.renewIfDue(ctx)
 		case <-updateTick.C:
-			if err := a.checkUpdate(ctx); err != nil {
-				return err
-			}
+			a.startUpdate(ctx)
 			updateTick.Reset(24*time.Hour + time.Duration(rand.IntN(3600))*time.Second) //nolint:gosec
 		case <-a.updateNow:
-			if err := a.checkUpdate(ctx); err != nil {
+			a.startUpdate(ctx)
+		case f := <-a.updDone:
+			if err := a.finishUpdate(f); err != nil {
 				return err
+			}
+			if a.updateAsked.Load() { // somebody asked while this one was running
+				a.startUpdate(ctx)
 			}
 		case <-a.restartNow:
 			// the "restart" task: report it first, then let the service manager start us again
@@ -438,6 +449,9 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		switch {
 		case errors.As(err, &se) && se.Code == wire.ErrUpgradeRequired:
 			a.refused = true
+			if a.updDone != nil {
+				break // the update is on its way
+			}
 			if a.now().Before(a.updRetryAt) {
 				a.log.Warn("server requires a newer agent; the last install failed", "next_try", a.updRetryAt)
 				break
@@ -462,7 +476,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		a.conn.Ack()
 	}
 	a.upd.Confirm()
-	a.refused = false
+	a.refused, a.updFails, a.updRetryAt = false, 0, time.Time{}
 	if len(results) > 0 {
 		a.saveTasks()
 	}
@@ -780,34 +794,58 @@ func (a *Agent) renewIfDue(ctx context.Context) {
 	a.log.Info("certificate renewed", "not_after", resp.NotAfter)
 }
 
-// checkUpdate asks for a newer build and installs it. It returns update.ErrRestart
-// when the binary was replaced.
-func (a *Agent) checkUpdate(ctx context.Context) error {
-	asked := a.updateAsked.Swap(false)
+// fetched is what came of one update check.
+type fetched struct {
+	info  wire.UpdateInfo
+	ready bool // a tested build waits to be installed
+	err   error
+}
+
+// startUpdate asks for a newer build, downloads it and tries it, beside the loop: over a
+// slow line that takes minutes, and a box that sends nothing meanwhile is called silent.
+// One at a time; what came of it arrives on updDone.
+func (a *Agent) startUpdate(ctx context.Context) {
+	if a.updDone != nil {
+		return // a person's request stays noted and follows (see run)
+	}
+	asked, hold := a.updateAsked.Swap(false), update.RollbackHold
+	if a.refused {
+		hold = refusedHold
+	}
+	done := make(chan fetched, 1)
+	a.updDone = done
+	go func() { done <- a.fetchUpdate(ctx, asked, hold) }()
+}
+
+func (a *Agent) fetchUpdate(ctx context.Context, asked bool, hold time.Duration) fetched {
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	info, ok, err := a.client.Load().UpdateInfo(cctx, runtime.GOOS, runtime.GOARCH)
 	cancel()
 	if err != nil {
 		a.log.Warn("update check failed", "err", err)
-		return nil
+		return fetched{}
 	}
 	if !ok {
-		return nil
-	}
-	hold := update.RollbackHold
-	if a.refused {
-		hold = refusedHold
+		return fetched{}
 	}
 	if rb, ok := a.upd.LastRollback(); ok && !asked && rb.Holds(info.Version, a.now(), hold) {
 		a.log.Info("update: this version was rolled back, leaving it alone for now", "version", info.Version, "rolled_back", rb.At)
-		return nil
+		return fetched{}
 	}
-	err = a.upd.Apply(ctx, info)
+	ready, err := a.upd.Fetch(ctx, info)
+	return fetched{info: info, ready: ready, err: err}
+}
+
+// finishUpdate installs what startUpdate brought. It returns update.ErrRestart when the
+// binary was replaced.
+func (a *Agent) finishUpdate(f fetched) error {
+	a.updDone = nil
+	err := f.err
+	if err == nil && f.ready {
+		err = a.upd.Install(f.info)
+	}
 	switch {
-	case err == nil:
-		a.updFails, a.updRetryAt = 0, time.Time{}
-		return nil
-	case errors.Is(err, update.ErrRestart):
+	case err == nil || errors.Is(err, update.ErrRestart):
 		return err
 	default:
 		// the download starts from zero each time: a box with a full disk must not
@@ -818,7 +856,7 @@ func (a *Agent) checkUpdate(ctx context.Context) error {
 		}
 		a.updFails++
 		a.updRetryAt = a.now().Add(wait)
-		a.note("update to " + info.Version + " not installed: " + err.Error())
+		a.note("update to " + f.info.Version + " not installed: " + err.Error())
 		return nil
 	}
 }

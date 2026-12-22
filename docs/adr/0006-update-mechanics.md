@@ -223,6 +223,12 @@ box of its channel, with more than five minutes without monitoring each time.
    catalog started. A box that took its `update` task and is still behind is
    asked again after a day, or at once for a newer release, not with every look:
    it follows a task even for a version it had to roll back.
+6. **The box downloads and tries a build beside its loop.** The loop did both
+   itself and sent nothing for up to five minutes; the server calls a box silent
+   after three and a half. One check runs at a time, a request that comes
+   meanwhile gets its own afterwards, and the agent ends no sooner than the
+   check has stopped. Putting the build in place and restarting stay with the
+   loop, which also confirms and rolls back.
 
 Rejected: never trying the version again — the reason may have been the line, and
 then the box stays behind until somebody notices. Remembering only until the next
