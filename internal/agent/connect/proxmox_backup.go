@@ -82,7 +82,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 			continue
 		}
 		var rows []pveTaskRow
-		err := c.get("/nodes/"+url.PathEscape(node)+"/tasks?typefilter=vzdump&limit=100", &rows)
+		err := c.get("/nodes/"+url.PathEscape(node)+"/tasks?typefilter=vzdump&limit="+strconv.Itoa(pveRunsPerNode), &rows)
 		if pveRefused(err) {
 			problems = append(problems, "backup runs: not permitted")
 			return b, unread, problems
@@ -93,7 +93,11 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 			continue
 		}
 		listed++
-		kept := 0
+		if len(rows) > pveRunsPerNode {
+			rows = rows[:pveRunsPerNode]
+		}
+		// every run listed here is looked at: one that was left out would be a backup
+		// nobody knows of
 		for _, r := range rows {
 			if r.End <= 0 || !strings.HasPrefix(r.UPID, "UPID:") || len(r.UPID) > 200 || strings.ContainsAny(r.UPID, "/?#% ") {
 				continue // still running, or not the id of a task
@@ -102,10 +106,9 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 			if r.endTime.Before(oldest) {
 				oldest = r.endTime
 			}
-			if now.Sub(r.endTime) > pveBackupWindow || kept >= pveRunsPerNode {
+			if now.Sub(r.endTime) > pveBackupWindow {
 				continue
 			}
-			kept++
 			runs = append(runs, r)
 		}
 	}

@@ -38,8 +38,8 @@ const (
 	pveMaxAdmins      = 10
 	pveConfigsPerRead = 20
 	pveLogsPerRead    = 4
-	pveLogTries       = 3 // a log that did not come this often is given up
-	pveRunsPerNode    = 40
+	pveLogTries       = 3         // a log that did not come this often is given up
+	pveRunsPerNode    = 100       // the newest runs a node is asked for: ten a day, for the whole window
 	pveSlowPerRead    = 4         // nodes whose hourly parts are asked in one read
 	pveFactsBudget    = 28 * 1024 // the runner drops facts above 32 KiB whole
 

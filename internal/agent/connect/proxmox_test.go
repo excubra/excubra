@@ -632,6 +632,45 @@ func TestProxmoxReadsLogsALittleAtATime(t *testing.T) {
 	}
 }
 
+// Three jobs a day and more: one guest is backed up every three hours, another once a
+// week. The many runs of the first must not push the last one of the second out of
+// the picture, and a guest that is really late is still found among them.
+func TestProxmoxManyRunsHideNoBackup(t *testing.T) {
+	f := newFakePVE(t)
+	f.set("/version", map[string]any{"version": "9.2.26", "release": "9.2"})
+	res := []map[string]any{{"id": "node/pve1", "type": "node", "node": "pve1", "status": "online", "maxcpu": 8, "maxmem": 1 << 36}}
+	for id, name := range map[int]string{100: "alle-drei-stunden", 101: "jede-woche", 102: "zu-spaet"} {
+		res = append(res, map[string]any{"id": fmt.Sprintf("qemu/%d", id), "vmid": id, "name": name, "type": "qemu", "node": "pve1", "status": "running"})
+	}
+	f.set("/cluster/resources", res)
+	f.set("/cluster/backup", []map[string]any{{"id": "a", "schedule": "*/3:00", "vmid": "100"}, {"id": "b", "schedule": "thu 03:00", "vmid": "101,102"}})
+	f.set("/cluster/backup-info/not-backed-up", []map[string]any{})
+	var runs []map[string]any
+	for h := 1; h < 10*24; h += 3 {
+		runs = append(runs, f.run("pve1", fmt.Sprintf("oft-%03d", h), pveNow.Add(-time.Duration(h)*time.Hour), "OK", []int{100}, nil))
+	}
+	runs = append(runs, f.run("pve1", "woche", pveNow.Add(-6*24*time.Hour), "job errors", []int{101}, nil), f.run("pve1", "davor", pveNow.Add(-9*24*time.Hour), "OK", []int{101, 102}, nil))
+	f.set("/nodes/pve1/tasks", runs)
+	state := map[string]string{}
+	var late []string
+	for read := range 25 {
+		now := pveNow.Add(time.Duration(read) * time.Minute)
+		facts, metrics, err := f.read(state, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		late = nil
+		for _, r := range rules.Evaluate(rules.Input{Kind: "proxmox", Facts: facts, Metrics: metrics, Pinned: true, Now: now}) {
+			if strings.HasPrefix(r.Rule, "pve.backup") {
+				late = append(late, r.Title)
+			}
+		}
+	}
+	if got := strings.Join(late, ", "); got != "Letzte Sicherung von zu-spaet (102) ist 9 Tage alt" {
+		t.Fatalf("late: %q", got)
+	}
+}
+
 // A log that does not come is asked three times and then given up. It must not
 // take the place of the others for good — and the picture stays partial,
 // because one run is not known.

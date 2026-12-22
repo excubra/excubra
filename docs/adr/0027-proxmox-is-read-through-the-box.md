@@ -116,7 +116,10 @@ and, once per run, its log — `Starting Backup of VM n`, `Finished Backup of VM
 n`, `ERROR: Backup of VM n failed - …`, lines that have looked like this for
 many years. The result of a run is remembered by its id; four logs are read
 per read at most, newest first, and until all are in, the facts say that the
-picture is partial and no guest is called stale.
+picture is partial and no guest is called stale. A node is asked for its newest
+hundred runs, and all of them are looked at (*amended 2026-12-22:* until then
+only forty, so a guest that is backed up every three hours pushed the weekly
+backup of another out of the picture, and that one was called stale).
 
 Not from the list of backup files on the storage: Proxmox shows a backup only
 to who may *make* one (`VM.Backup` on the guest and `Datastore.AllocateSpace`
