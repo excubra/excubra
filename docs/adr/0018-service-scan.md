@@ -33,6 +33,13 @@ wants. The tool is now the product: open, announced, with the customer's consent
    console (Standort → Box & Technik) and on the CLI; the schedule comes with the
    config (daily, at most 20 connection attempts per second, hard cap 50). There is no
    task "scan now": the server cannot make a box scan at a moment of its choosing.
+   *Amended 2026-12-22:* a switch that is turned off also ends a round that is
+   running, and an address that is excluded is not asked again from that moment.
+   Until now the round went on with the configuration it had started with, for up
+   to an hour in a large network — and somebody who turns the scan off does it
+   because it disturbs something. Nothing of a stopped round is reported: a port nobody had
+   asked yet would look closed. Rejected: reporting the devices that were done —
+   the server marks what a finished round no longer sees as gone.
 3. **Results live per device.** `services` keeps what listens on which device with
    first and last sighting; a service a later round no longer sees is marked gone,
    not deleted. The round is bookkept in `scan_rounds`. Reports travel in the

@@ -151,6 +151,7 @@ type Scanner struct {
 	inflight []wire.ScanHost // sent, not yet acknowledged
 	sent     int             // hosts of the round already acknowledged
 	running  bool
+	stop     context.CancelFunc // ends the running round
 }
 
 // New returns a scanner that takes its targets from the given function.
@@ -162,7 +163,9 @@ func New(log *slog.Logger, targets func() []Target) *Scanner {
 	return &Scanner{Log: log, Targets: targets, Dial: d.DialContext, Now: time.Now, cfg: Config{Interval: DefaultInterval, MaxPPS: DefaultMaxPPS, Ports: DefaultPorts}}
 }
 
-// Apply installs a new configuration; the loop picks it up at its next tick.
+// Apply installs a new configuration; the loop picks it up at its next tick. What
+// protects the network counts at once: switched off, the running round ends, and a
+// device that is excluded now is not asked again.
 // Every method tolerates a nil scanner (an agent built without one, in tests).
 func (s *Scanner) Apply(c Config) {
 	if s == nil {
@@ -170,6 +173,10 @@ func (s *Scanner) Apply(c Config) {
 	}
 	s.mu.Lock()
 	s.cfg = c
+	if !c.Enabled && s.stop != nil {
+		s.Log.Info("scan: switched off, stopping the round")
+		s.stop()
+	}
 	s.mu.Unlock()
 }
 
@@ -194,11 +201,12 @@ func (s *Scanner) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		cfg := s.config()
+		whole := true
 		if cfg.Enabled && !s.busy() {
-			s.Round(ctx, cfg)
+			whole = s.Round(ctx, cfg)
 		}
 		wait := cfg.Interval
-		if !cfg.Enabled {
+		if !cfg.Enabled || !whole {
 			wait = 5 * time.Minute // check again soon; the switch may be flipped
 		}
 		timer.Reset(wait)
@@ -212,19 +220,23 @@ func (s *Scanner) busy() bool {
 }
 
 // Round scans every target once with the given configuration and queues the
-// results for the heartbeat. Exported for the tests and the selftest.
-func (s *Scanner) Round(ctx context.Context, cfg Config) {
+// results for the heartbeat. It returns false when the round was stopped; nothing of
+// such a round is reported, a port nobody asked would look closed. Exported for the
+// tests and the selftest.
+func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	s.mu.Lock()
-	s.running = true
+	s.running, s.stop = true, cancel
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		s.running = false
+		s.running, s.stop = false, nil
 		s.mu.Unlock()
 	}()
 	targets := s.targets(cfg)
 	if len(targets) == 0 {
-		return
+		return true
 	}
 	started := s.Now()
 	s.Log.Info("scan: round starting", "hosts", len(targets), "ports", len(cfg.Ports), "max_pps", cfg.MaxPPS)
@@ -242,7 +254,7 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) {
 			if ctx.Err() != nil {
 				break
 			}
-			if !limiter.wait(ctx) {
+			if !limiter.wait(ctx) || s.excludedNow(t.IP) {
 				break
 			}
 			sem <- struct{}{}
@@ -265,11 +277,14 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) {
 	}
 	wg.Wait()
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	hosts := make([]wire.ScanHost, 0, len(results))
 	found := 0
 	for _, h := range results {
+		if s.excludedNow(h.IP) {
+			continue // it was not asked everything
+		}
 		sort.Slice(h.Services, func(i, j int) bool { return h.Services[i].Port < h.Services[j].Port })
 		found += len(h.Services)
 		hosts = append(hosts, *h)
@@ -280,6 +295,13 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) {
 	s.pending = hosts
 	s.mu.Unlock()
 	s.Log.Info("scan: round done", "hosts", len(hosts), "services", found, "errors", errs, "took", s.Now().Sub(started).Round(time.Second))
+	return true
+}
+
+// excludedNow asks the configuration of this moment, not the one the round started with.
+func (s *Scanner) excludedNow(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	return err == nil && excluded(s.config().Exclude, a)
 }
 
 // targets is the outpost's list when there is one, else the discovery's devices:

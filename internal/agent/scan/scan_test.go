@@ -9,11 +9,14 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -220,4 +223,60 @@ func TestExternalTargetsReplaceTheLAN(t *testing.T) {
 	if len(got) != 1 || got[0].IP != "203.0.113.5" || got[0].SiteID != "site_a" {
 		t.Fatalf("targets: %+v", got)
 	}
+}
+
+// Somebody switches the scan off, or excludes a device, because it disturbs something at
+// the customer. A round takes up to an hour; it must not go on until it is done.
+func TestTheRunningRoundFollowsTheConfiguration(t *testing.T) {
+	setup := func() (s *Scanner, cfg Config, dials map[string]*atomic.Int64, done chan bool) {
+		dials = map[string]*atomic.Int64{"192.168.1.10": {}, "192.168.1.11": {}}
+		s = New(nil, func() []Target { return []Target{{IP: "192.168.1.10"}, {IP: "192.168.1.11"}} })
+		s.Dial = func(_ context.Context, _, addr string) (net.Conn, error) {
+			ip, _, _ := net.SplitHostPort(addr)
+			dials[ip].Add(1)
+			return nil, errors.New("refused")
+		}
+		cfg, _ = ParseConfig(wire.ScanConfig{Enabled: true, MaxPPS: 50})
+		s.Apply(cfg)
+		done = make(chan bool, 1)
+		go func() { done <- s.Round(context.Background(), cfg) }()
+		time.Sleep(300 * time.Millisecond)
+		return s, cfg, dials, done
+	}
+	t.Run("switched off", func(t *testing.T) {
+		s, _, dials, done := setup()
+		off, _ := ParseConfig(wire.ScanConfig{})
+		s.Apply(off)
+		atOff := dials["192.168.1.10"].Load()
+		select {
+		case whole := <-done:
+			if whole {
+				t.Fatal("the round says it was finished")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("the round goes on")
+		}
+		if n := dials["192.168.1.10"].Load() - atOff; n > 2 || dials["192.168.1.11"].Load() != 0 {
+			t.Fatalf("%d more attempts after the scan was switched off", n)
+		}
+		if rep := s.Drain(); rep != nil {
+			t.Fatalf("half a round is reported: %+v", rep)
+		}
+	})
+	t.Run("one device excluded", func(t *testing.T) {
+		s, cfg, dials, done := setup()
+		cfg.Exclude = []netip.Prefix{netip.MustParsePrefix("192.168.1.10/32")}
+		s.Apply(cfg)
+		atOff := dials["192.168.1.10"].Load()
+		if !<-done {
+			t.Fatal("the round was stopped for the other device too")
+		}
+		if n := dials["192.168.1.10"].Load() - atOff; n > 2 {
+			t.Fatalf("%d more attempts at a device that is excluded", n)
+		}
+		rep := s.Drain()
+		if rep == nil || len(rep.Hosts) != 1 || rep.Hosts[0].IP != "192.168.1.11" || rep.Scanned != 1 || int(dials["192.168.1.11"].Load()) != len(cfg.Ports) {
+			t.Fatalf("the other device: %+v", rep)
+		}
+	})
 }
