@@ -57,7 +57,8 @@ OVERLAY_DOMAINS=()
 FORCE_GUEST=0
 CHECK_ONLY=0
 STATE_DIR=/var/lib/excubra-agent
-BIN_DIR=/opt/excubra/bin
+BIN_DIR=/opt/excubra/bin          # the agent's: it swaps its own binary here. Root runs nothing from it
+LIB_DIR=/usr/local/lib/excubra    # root's: the scripts that units run as root (ADR-0006)
 PROV_ENV=/etc/excubra/provision.env
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
@@ -243,6 +244,8 @@ id excubra-agent >/dev/null 2>&1 || useradd --system --home "$STATE_DIR" --shell
 install -d -m 0700 -o excubra-agent -g excubra-agent "$STATE_DIR"
 install -d -m 0755 /opt/excubra
 install -d -m 0755 -o excubra-agent -g excubra-agent "$BIN_DIR"   # the agent swaps its own binary here (ADR-0006)
+install -d -m 0755 -o root -g root "$LIB_DIR"
+as_agent() { runuser -u excubra-agent -- "$@"; }   # what the agent can replace, root does not start
 
 # Which NetBird stacks this box joins is recorded on the box, by whoever has root
 # here — never by the server, which only names a stack and hands a key over
@@ -256,10 +259,11 @@ if [ "${#OVERLAY_DOMAINS[@]}" -gt 0 ]; then
 fi
 
 echo "== binary"
-install -m 0755 -o excubra-agent -g excubra-agent "$BINARY" "$BIN_DIR/excubra.new"
-mv "$BIN_DIR/excubra.new" "$BIN_DIR/excubra"
+# -T: a link to a directory that lies in the way is replaced, not followed
+install -T -m 0755 -o excubra-agent -g excubra-agent "$BINARY" "$BIN_DIR/excubra.new"
+mv -T "$BIN_DIR/excubra.new" "$BIN_DIR/excubra"
 ln -sf "$BIN_DIR/excubra" /usr/local/bin/excubra
-"$BIN_DIR/excubra" version
+as_agent "$BIN_DIR/excubra" version
 
 # ---- NetBird: one client binary, two daemons -------------------------------------------
 install_netbird() {
@@ -307,6 +311,16 @@ fi
 
 install -d -m 0755 /etc/default
 printf 'OPERATOR_LAN_MODE=%s\n' "$OPERATOR_LAN_MODE" > /etc/default/netbird-operator
+# Until 22.12.2026 the namespace script lay in the agent's directory, and root ran it
+# there. The unit points to root's copy before anything is stopped, so that the old one
+# does not run even once more to take the namespace down; at the end it goes.
+if [ "$OPERATOR_PEER" = 1 ] || [ -f /etc/systemd/system/netbird-operator-netns.service ]; then
+  NETNS_WAS_THERE=0
+  [ -f /etc/systemd/system/netbird-operator-netns.service ] && NETNS_WAS_THERE=1
+  install -m 0755 -o root -g root "$HERE/netbird-operator-netns.sh" "$LIB_DIR/netbird-operator-netns.sh"
+  install -m 0644 "$HERE/netbird-operator-netns.service" /etc/systemd/system/netbird-operator-netns.service
+  systemctl daemon-reload
+fi
 if [ "$OPERATOR_PEER" = 1 ]; then
   echo "== operator peer: netbird in its own namespace ($OPERATOR_LAN_MODE mode), waits for its key from EX0"
   install -d -m 0700 /var/lib/netbird-operator
@@ -314,11 +328,9 @@ if [ "$OPERATOR_PEER" = 1 ]; then
     command -v dhclient >/dev/null || command -v udhcpc >/dev/null || apt-get -y -qq install isc-dhcp-client >/dev/null 2>&1 || true
   fi
   # an earlier layout set the namespace up from the daemon unit itself; let it tear down first
-  if systemctl is-active --quiet netbird-operator 2>/dev/null && [ ! -f /etc/systemd/system/netbird-operator-netns.service ]; then
+  if systemctl is-active --quiet netbird-operator 2>/dev/null && [ "$NETNS_WAS_THERE" = 0 ]; then
     systemctl stop netbird-operator || true
   fi
-  install -m 0755 "$HERE/netbird-operator-netns.sh" /opt/excubra/bin/netbird-operator-netns.sh
-  install -m 0644 "$HERE/netbird-operator-netns.service" /etc/systemd/system/netbird-operator-netns.service
   install -m 0644 "$HERE/netbird-operator.service" /etc/systemd/system/netbird-operator.service
   install -m 0644 "$HERE/netbird-operator-ssh.service" /etc/systemd/system/netbird-operator-ssh.service
   if ufw_active; then
@@ -330,14 +342,15 @@ if [ "$OPERATOR_PEER" = 1 ]; then
   systemctl enable netbird-operator-netns netbird-operator netbird-operator-ssh >/dev/null 2>&1 || true
   systemctl restart netbird-operator-netns || echo "   namespace did not come up; journalctl -u netbird-operator-netns"
   sleep 3
-  /opt/excubra/bin/netbird-operator-netns.sh status || true
+  "$LIB_DIR/netbird-operator-netns.sh" status || true
   for u in netbird-operator netbird-operator-ssh; do printf '   %-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"; done
 else
   echo "== operator peer: off (--no-operator-peer)"
   systemctl disable --now netbird-operator-ssh netbird-operator netbird-operator-netns >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/netbird-operator-ssh.service /etc/systemd/system/netbird-operator.service /etc/systemd/system/netbird-operator-netns.service
+  rm -f /etc/systemd/system/netbird-operator-ssh.service /etc/systemd/system/netbird-operator.service /etc/systemd/system/netbird-operator-netns.service "$LIB_DIR/netbird-operator-netns.sh"
   systemctl daemon-reload
 fi
+rm -f "$BIN_DIR/netbird-operator-netns.sh"
 
 if [ -n "$NETBIRD_SETUP_KEY" ] && command -v netbird >/dev/null; then
   echo "== netbird up (hand-provisioned box)"
@@ -360,8 +373,7 @@ fi
 echo "== systemd unit"
 install -m 0644 "$HERE/excubra-agent.service" /etc/systemd/system/excubra-agent.service
 # the root helper that lets a release ask for a capability from the allowlist (ADR-0006)
-install -d -m 0755 /usr/local/lib/excubra
-install -m 0755 -o root -g root "$HERE/excubra-agent-unit.sh" /usr/local/lib/excubra/excubra-agent-unit.sh
+install -m 0755 -o root -g root "$HERE/excubra-agent-unit.sh" "$LIB_DIR/excubra-agent-unit.sh"
 install -m 0644 "$HERE/excubra-agent-unit.path" /etc/systemd/system/excubra-agent-unit.path
 install -m 0644 "$HERE/excubra-agent-unit.service" /etc/systemd/system/excubra-agent-unit.service
 systemctl daemon-reload
@@ -415,7 +427,7 @@ journalctl -u excubra-agent --no-pager -n 6 -o cat || true
 echo
 nb_line() { netbird "$@" status 2>/dev/null | grep -E "^(Management|NetBird IP):" | tr -s ' \n' ' ' || true; }
 echo "provision-box: the package:"
-printf '   agent           %s · %s\n' "$(systemctl is-active excubra-agent || true)" "$("$BIN_DIR/excubra" version | head -1)"
+printf '   agent           %s · %s\n' "$(systemctl is-active excubra-agent || true)" "$(as_agent "$BIN_DIR/excubra" version | head -1)"
 if [ "$OPERATOR_PEER" = 1 ]; then
   op="$(nb_line --daemon-addr unix:///var/run/netbird-operator.sock)"
   printf '   operator peer   %s · %s\n' "$(systemctl is-active netbird-operator 2>/dev/null || true)" "${op:-waits for its key from EX0 (comes by itself once the box is at its site)}"
@@ -428,7 +440,7 @@ ss -tlnp | awk 'NR>1{print "   " $4}' | sort -u || true
 echo "   (SSH only if --ssh-lan was given, plus port 22 inside the operator namespace for the relay — that is the point)"
 echo
 if [ "$RESULT" = ok ]; then
-  echo "EX0-RESULT: ok box=$(tr -d '[:space:]' < "$STATE_DIR/box.id") version=$("$BIN_DIR/excubra" version | awk 'NR==1{print $2}')"
+  echo "EX0-RESULT: ok box=$(tr -d '[:space:]' < "$STATE_DIR/box.id") version=$(as_agent "$BIN_DIR/excubra" version | awk 'NR==1{print $2}')"
 else
   echo "EX0-RESULT: failed — provision-box: $WHY" >&2
   exit 1

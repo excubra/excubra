@@ -10,8 +10,9 @@ Wants=network-online.target netbird-operator.service netbird-operator-ssh.servic
 Type=oneshot
 RemainAfterExit=yes
 EnvironmentFile=-/etc/default/netbird-operator
-ExecStart=/opt/excubra/bin/netbird-operator-netns.sh up
-ExecStop=/opt/excubra/bin/netbird-operator-netns.sh down
+# root-owned, not in the agent's binary directory: this runs as root (ADR-0006)
+ExecStart=/usr/local/lib/excubra/netbird-operator-netns.sh up
+ExecStop=/usr/local/lib/excubra/netbird-operator-netns.sh down
 Restart=on-failure
 RestartSec=15
 

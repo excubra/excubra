@@ -233,3 +233,34 @@ box of its channel, with more than five minutes without monitoring each time.
 Rejected: never trying the version again — the reason may have been the line, and
 then the box stays behind until somebody notices. Remembering only until the next
 start — the restored build starts right after the rollback.
+
+## Amendment 2026-12-22: root runs nothing the agent can replace
+
+The amendment of 12.09. put the root helper into `/usr/local/lib/excubra`,
+"root-owned, not in the agent's binary directory", and promised that a compromised
+agent gains at most the right to bind low ports. The script that sets up the
+operator peer's network namespace (ADR-0016) lay in `/opt/excubra/bin` all the
+same, and `netbird-operator-netns.service` ran it as root at every boot. Whoever
+had the agent could replace it and had the box.
+
+- Everything a unit runs as root lies in `/usr/local/lib/excubra` or
+  `/usr/local/sbin` and belongs to root. In `/opt/excubra/bin` there is the
+  agent's own binary and nothing else.
+- The installer starts that binary as `excubra-agent` when it asks for the
+  version, not as root.
+- The login screen of a box from a stick is written by root and shows the box's
+  name from the agent's state directory. It takes a box id and nothing else: a
+  link there would have shown the beginning of any file on the box.
+- `test/box/run.sh` looks at every unit of an installed box and fails when root
+  runs or reads a file the agent can change.
+
+A box that is already installed keeps the old layout until the installer runs on
+it again (the one-liner without a key); it moves the script and removes the old
+one. The agent's update cannot do that, by design.
+
+Rejected: giving the binary directory to root and letting a root helper swap the
+binary — the agent would then need a way to make root install a file, which is the
+same hole with more steps unless the helper checks the signature itself.
+
+What remains: `/usr/local/bin/excubra` leads to the agent's binary, so a person who
+types `excubra` as root runs it as root.

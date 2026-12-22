@@ -233,7 +233,8 @@ written yet); until then a Pi is provisioned like a mini PC over SSH.
 - `net.ipv4.ping_group_range` open so the agent pings without raw-socket rights
   (it falls back to a raw socket via CAP_NET_RAW if that sysctl is missing)
 - user `excubra-agent`, state in `/var/lib/excubra-agent` (0700), binary in
-  `/opt/excubra/bin` owned by the agent so the signed self-update can swap it
+  `/opt/excubra/bin` owned by the agent so the signed self-update can swap it; the
+  scripts that units run as root are in `/usr/local/lib/excubra` and belong to root
 - the agent unit with CAP_NET_RAW and CAP_NET_BIND_SERVICE only (raw sockets for
   ARP, ICMP and the SYN watcher; the decoy ports below 1024), CPU 20 %, memory
   256 MB, strict filesystem protection

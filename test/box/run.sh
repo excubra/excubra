@@ -131,6 +131,30 @@ pkg() {
 provision() { local n="$1"; shift; docker exec ${EX0_ENROLL_WAIT:+-e EX0_ENROLL_WAIT=$EX0_ENROLL_WAIT} "ex0box-$n" /root/pkg/provision-box.sh --binary /root/pkg/excubra "$@" > "$W/$n.log" 2>&1; }
 boxid() { docker exec "ex0box-$1" sh -c 'cat /var/lib/excubra-agent/box.id 2>/dev/null' | tr -d '[:space:]'; }
 
+# replaceable <name>: every file a unit of ours runs or reads as root (with its
+# drop-ins, scripts and environment files) and that excubra-agent could change or
+# replace, by the file itself or by a directory above it. Nothing is what it should
+# print (ADR-0006: a compromised agent gains the right to bind low ports, no more).
+replaceable() {
+  docker exec -i "ex0box-$1" bash -s <<'SH'
+for u in /etc/systemd/system/*.service; do
+  [ -L "$u" ] && continue
+  n="${u##*/}"
+  case "$(systemctl show "$n" -p User --value)" in ""|root) ;; *) continue ;; esac
+  systemctl cat "$n" 2>/dev/null | grep -E '^(# /|Exec[A-Za-z]*=|EnvironmentFile=)' | grep -oE '/[A-Za-z0-9._/-]+' | sort -u |
+  while read -r f; do
+    [ -f "$f" ] || continue
+    for p in "$f" "$(readlink -f "$f")"; do
+      while [ "$p" != / ]; do
+        if [ "$(stat -c %U "$p")" = excubra-agent ] || runuser -u excubra-agent -- test -w "$p"; then echo "$n:$f"; break; fi
+        p="$(dirname "$p")"
+      done
+    done
+  done
+done | sort -u | tr '\n' ' '
+SH
+}
+
 # ---- provision-box.sh ---------------------------------------------------------------------
 if wanted T1; then
   echo "== T1: a key, a technician's key — the box enrolls and says so"
@@ -142,6 +166,7 @@ if wanted T1; then
     elif [ "$(docker exec ex0box-T1 grep -c . /root/.ssh/authorized_keys)" != 1 ]; then fail T1 "authorized_keys"
     elif ! docker exec ex0box-T1 sh -c 'ssh-keyscan -T 3 127.0.0.1 2>/dev/null | grep -q ssh-'; then fail T1 "sshd does not answer"
     elif docker exec ex0box-T1 test -e /var/lib/excubra-agent/enroll; then fail T1 "the key file was not consumed"
+    elif R="$(replaceable T1)"; [ -n "$R" ]; then fail T1 "root runs what the agent can replace: $R"
     # The agent's first seconds are its enrollment. Its request for the
     # capabilities the unit already grants is written down and restarts nothing
     # (11.11.2026: restarted 120 ms after its start, the key was spent and the
@@ -174,6 +199,21 @@ PY2
       elif docker exec ex0box-T1 test -e /var/lib/excubra-agent/enroll; then fail T2 "a spent key was left lying in the state directory"
       else pass T2; fi
     else fail T2 "exit $? — $(tail -1 "$W/T1.log")"; fi
+  fi
+
+  if wanted T8; then
+    echo "== T8: a box from before 22.12.2026 — the installer takes root's script out of the agent's directory"
+    OLD=/opt/excubra/bin/netbird-operator-netns.sh UNIT=/etc/systemd/system/netbird-operator-netns.service
+    docker exec ex0box-T1 sh -c "cp /usr/local/lib/excubra/netbird-operator-netns.sh $OLD && rm /usr/local/lib/excubra/netbird-operator-netns.sh && sed -i 's|/usr/local/lib/excubra/|/opt/excubra/bin/|' $UNIT && systemctl daemon-reload"
+    BEFORE="$(docker exec ex0box-T1 systemctl is-active netbird-operator-netns || true)"
+    if R="$(replaceable T1)"; [[ "$R" != *"$OLD"* ]]; then fail T8 "the check does not see the old layout: $R"
+    elif ! provision T1 --hostname ex0-test-buero; then fail T8 "exit $? — $(tail -1 "$W/T1.log")"
+    elif R="$(replaceable T1)"; [ -n "$R" ]; then fail T8 "root still runs what the agent can replace: $R"
+    elif docker exec ex0box-T1 test -e "$OLD"; then fail T8 "the old script is still there"
+    elif [ "$(docker exec ex0box-T1 systemctl is-active netbird-operator-netns || true)" != "$BEFORE" ]; then fail T8 "the namespace was $BEFORE before and is not now"
+    elif ! provision T1 --hostname ex0-test-buero --no-operator-peer; then fail T8 "without the operator peer: exit $? — $(tail -1 "$W/T1.log")"
+    elif docker exec ex0box-T1 sh -c "ls $UNIT /usr/local/lib/excubra/netbird-operator-netns.sh 2>/dev/null" | grep -q .; then fail T8 "--no-operator-peer left something behind"
+    else pass T8; fi
   fi
 
   if wanted T3; then
@@ -282,6 +322,7 @@ if wanted S1; then
     elif docker exec ex0box-S1 test -e /etc/excubra/first-boot.key; then fail S1 "the key file was left on the box"
     elif [ "$(docker exec ex0box-S1 systemctl is-enabled ex0-first-boot.service 2>/dev/null)" != disabled ]; then fail S1 "the first-boot step did not switch itself off"
     elif ! mcp ex0_site '{"site_id":"site_stick"}' | grep -qF "$B"; then fail S1 "the server does not have the box at its site"
+    elif R="$(replaceable S1)"; [ -n "$R" ]; then fail S1 "root runs what the agent can replace: $R"
     else pass S1; fi
   fi
 fi

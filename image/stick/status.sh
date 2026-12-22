@@ -26,6 +26,16 @@ row() { printf '  %-11s %s\n' "$1" "$(clean "$2")"; }
 # a longer text over up to four lines below a row
 text() { printf '%s' "$1" | tr -d '\000-\037\\' | cut -c1-256 | fold -s -w 64 | head -4 | sed "s/^/$PAD/"; }
 
+# The box's name, or nothing. The directory belongs to the agent and this runs as root:
+# a link there to another file must not put that file on the screen.
+box_id() {
+	id=$(head -c 64 "$AGENT_DIR/box.id" 2>/dev/null | tr -d '[:space:]')
+	case "$id" in
+	box_*[!a-z0-9]*) ;;
+	box_?*) printf '%s' "$id" ;;
+	esac
+}
+
 render() {
 	printf '\033[H\033[2J'
 	echo "EX0 box $(clean "$(hostname 2>/dev/null)" 40)"
@@ -50,8 +60,9 @@ render() {
 	row gateway "${gw:-none}"
 
 	agent=$(systemctl is-active excubra-agent 2>/dev/null)
-	if [ -s "$AGENT_DIR/box.id" ]; then
-		row EX0 "enrolled as $(tr -d '[:space:]' <"$AGENT_DIR/box.id"), agent ${agent:-unknown}"
+	id=$(box_id)
+	if [ -n "$id" ]; then
+		row EX0 "enrolled as $id, agent ${agent:-unknown}"
 	elif [ -x "$AGENT_BIN" ]; then
 		row EX0 "installed, not enrolled yet, agent ${agent:-unknown}"
 	else
