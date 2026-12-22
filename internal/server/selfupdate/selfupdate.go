@@ -14,6 +14,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -209,6 +210,7 @@ func (c *Controller) check(ctx context.Context) error {
 	}
 	ch := c.Channel(ctx)
 	if ch == "off" {
+		c.waitsFor(nil)
 		return nil
 	}
 	v, err := c.Store.ChannelVersion(ctx, ch)
@@ -216,6 +218,7 @@ func (c *Controller) check(ctx context.Context) error {
 		return err
 	}
 	if v == "" {
+		c.waitsFor(nil)
 		return nil
 	}
 	target, err := version.Parse(v)
@@ -223,6 +226,7 @@ func (c *Controller) check(ctx context.Context) error {
 		return fmt.Errorf("channel %s points at %q, which is not a version", ch, v)
 	}
 	if !newer(target, version.Current()) {
+		c.waitsFor(nil)
 		return nil
 	}
 	rel, err := c.Store.Release(ctx, v, c.OS, c.Arch)
@@ -237,8 +241,8 @@ func (c *Controller) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	changed := c.waitsFor(lagging)
 	c.mu.Lock()
-	c.st.HeldBack = lagging
 	override := c.anyway
 	c.anyway = false
 	c.mu.Unlock()
@@ -247,12 +251,12 @@ func (c *Controller) check(ctx context.Context) error {
 	case override:
 		c.Log.Warn("self-update: installing although boxes are behind, as an operator asked", "to", v, "boxes", names(lagging))
 		_ = c.Store.Audit(ctx, c.Now(), "operator", "server.update.anyway", v, "installed past the window of: "+strings.Join(names(lagging), ", "))
-		c.mu.Lock()
-		c.st.HeldBack = nil
-		c.mu.Unlock()
+		c.waitsFor(nil)
 	default:
-		c.nudge(ctx, lagging)
-		c.Log.Info("self-update: waiting for boxes before installing", "to", v, "boxes", names(lagging))
+		c.nudge(ctx, lagging, rel.CreatedAt)
+		if changed { // it looks every few minutes; the journal hears it once
+			c.Log.Info("self-update: waiting for boxes before installing", "to", v, "boxes", names(lagging))
+		}
 		return nil
 	}
 	c.mu.Lock()
@@ -276,6 +280,16 @@ func (c *Controller) check(ctx context.Context) error {
 	return nil
 }
 
+// waitsFor notes the boxes the server waits for and says whether they are others than
+// before.
+func (c *Controller) waitsFor(boxes []Lagging) (changed bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	changed = !slices.Equal(c.st.HeldBack, boxes)
+	c.st.HeldBack = boxes
+	return changed
+}
+
 // Run checks after a short delay, then daily with jitter, and whenever asked
 // through TriggerNow or the trigger file. It returns update.ErrRestart when the
 // binary was swapped and nil when ctx ends.
@@ -290,7 +304,6 @@ func (c *Controller) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
-			t.Reset(c.nextDelay())
 		case <-c.now:
 		case <-poll.C:
 			body, err := os.ReadFile(trigger) //nolint:gosec // a flag file the CLI wrote next to our own data
@@ -314,6 +327,9 @@ func (c *Controller) Run(ctx context.Context) error {
 			}
 			c.Log.Warn("self-update", "err", err)
 		}
+		// after the check, however it came about: only now it is known whether the
+		// server waits for boxes
+		t.Reset(c.nextDelay())
 	}
 }
 

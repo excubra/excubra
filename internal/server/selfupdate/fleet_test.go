@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/excubra/excubra/internal/agent/update"
@@ -80,6 +82,40 @@ func TestServerWaitsForTheBoxes(t *testing.T) {
 		t.Fatalf("one waiting task is enough: %+v", tasks)
 	}
 
+	// the box took the task and is still behind: it is not asked again with every
+	// look, but the next day, and at once for a release that is newer than the task
+	took := func() {
+		t.Helper()
+		tasks, err := w.st.PendingBoxTasks(ctx, "box_behind", now)
+		if err != nil || len(tasks) != 1 {
+			t.Fatalf("waiting tasks: %+v %v", tasks, err)
+		}
+		must(t, w.st.CompleteBoxTask(ctx, "box_behind", tasks[0].ID, true, "update check triggered", now))
+	}
+	asked := func() bool {
+		t.Helper()
+		must(t, w.st.UpdateBoxHeartbeat(ctx, "box_behind", wire.Heartbeat{Agent: wire.AgentInfo{Version: "9.6.0", OS: "linux", Arch: "amd64"}}, now))
+		must(t, c.Check(ctx))
+		tasks, err := w.st.PendingBoxTasks(ctx, "box_behind", now)
+		must(t, err)
+		return len(tasks) > 0
+	}
+	took()
+	for i := 0; i < 12; i++ {
+		if now = now.Add(holdRetry); asked() {
+			t.Fatal("asked again within the hour")
+		}
+	}
+	must(t, w.st.PutRelease(ctx, store.Release{Version: "9.9.10", OS: "linux", Arch: "amd64", URL: w.srv.URL + "/amd", SHA256: sha256Of(blob), Signature: "good", CreatedAt: now}))
+	must(t, w.st.SetChannelVersion(ctx, "stable", "9.9.10"))
+	if !asked() {
+		t.Fatal("not asked for the new release")
+	}
+	took()
+	if now = now.Add(nudgeAgain + time.Minute); !asked() {
+		t.Fatal("not asked again the next day")
+	}
+
 	// the box catches up: the release lands
 	must(t, w.st.UpdateBoxAgent(ctx, "box_behind", "9.8.1", "linux", "amd64"))
 	if err := c.Check(ctx); !errors.Is(err, update.ErrRestart) {
@@ -87,6 +123,58 @@ func TestServerWaitsForTheBoxes(t *testing.T) {
 	}
 	if s := c.Status(ctx); len(s.HeldBack) != 0 {
 		t.Fatalf("nothing should be held back any more: %+v", s.HeldBack)
+	}
+}
+
+// "Looks again every five minutes, and installs once they are within reach" (ADR-0006,
+// 13.09.2026), whatever made the server look the first time.
+func TestAHeldBackServerInstallsMinutesAfterTheLastBox(t *testing.T) {
+	for name, arrives := range map[string]time.Duration{"release before the start": 0, "release later, from the catalog": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.upd.Client.Transport.(*http.Transport).DisableKeepAlives = true // an idle connection would hold the fake clock
+			blob := bytes.Repeat([]byte("NEW SERVER "), 200000)
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				must(t, w.st.CreateBox(ctx, store.Box{ID: "box_behind", Name: "Muster", HWID: "a", AgentVersion: "9.6.0", OS: "linux", Arch: "amd64", LastSeen: time.Now(), EnrolledAt: time.Now()}))
+				c := New(w.st, w.upd, filepath.Join(w.dir, "data"), "linux", "amd64", true, nil)
+				release := func() {
+					must(t, w.st.PutRelease(ctx, store.Release{Version: "9.9.9", OS: "linux", Arch: "amd64", URL: w.srv.URL + "/amd", SHA256: sha256Of(blob), Signature: "good", CreatedAt: time.Now()}))
+					must(t, w.st.SetChannelVersion(ctx, "stable", "9.9.9"))
+				}
+				if arrives == 0 {
+					release()
+				}
+				done := make(chan time.Time, 1)
+				go func() {
+					if errors.Is(c.Run(ctx), update.ErrRestart) {
+						done <- time.Now()
+					}
+				}()
+				time.Sleep(firstCheck + 30*time.Second)
+				if arrives != 0 {
+					time.Sleep(arrives)
+					release()
+					c.Look()
+					time.Sleep(time.Second)
+				}
+				if s := c.Status(ctx); len(s.HeldBack) != 1 {
+					t.Fatalf("not held back: %+v", s)
+				}
+				time.Sleep(time.Minute)
+				must(t, w.st.UpdateBoxHeartbeat(ctx, "box_behind", wire.Heartbeat{Agent: wire.AgentInfo{Version: "9.9.9", OS: "linux", Arch: "amd64"}}, time.Now()))
+				caughtUp := time.Now()
+				select {
+				case at := <-done:
+					if d := at.Sub(caughtUp); d > holdRetry {
+						t.Fatalf("installed %s after the last box had caught up", d)
+					}
+				case <-time.After(48 * time.Hour):
+					t.Fatal("not installed within two days")
+				}
+			})
+		})
 	}
 }
 

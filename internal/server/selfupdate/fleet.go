@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/excubra/excubra/internal/id"
@@ -32,6 +33,10 @@ const (
 	holdRetry = 5 * time.Minute
 	// nudgeGoodFor is how long an update task issued by the guard stays valid.
 	nudgeGoodFor = 6 * time.Hour
+	// nudgeAgain is when a box that took such a task and is still behind gets the
+	// next one. The box follows a task even for a version it had to roll back
+	// (ADR-0006), so asking again with every look would install it all day long.
+	nudgeAgain = 24 * time.Hour
 )
 
 // Lagging is a box that the target release would push out of the window.
@@ -76,23 +81,30 @@ func (c *Controller) behind(ctx context.Context, target version.Semver) ([]Laggi
 
 // nudge asks each lagging box to fetch update metadata at its next heartbeat
 // instead of at its daily tick. A box that already has such a task waiting is
-// left alone, so a server that waits for hours does not pile up tasks.
-func (c *Controller) nudge(ctx context.Context, lagging []Lagging) {
+// left alone, so a server that waits for hours does not pile up tasks; so is one
+// that took it within the last day. A task from before the release does not count:
+// there was nothing to fetch then.
+func (c *Controller) nudge(ctx context.Context, lagging []Lagging, released time.Time) {
 	now := c.Now()
+	since := now.Add(-nudgeAgain)
+	if released.After(since) {
+		since = released
+	}
 	for _, l := range lagging {
-		pending, err := c.Store.PendingBoxTasks(ctx, l.ID, now)
+		tasks, err := c.Store.BoxTasks(ctx, l.ID, 50)
 		if err != nil {
-			c.Log.Warn("self-update: pending tasks", "box", l.ID, "err", err)
+			c.Log.Warn("self-update: tasks", "box", l.ID, "err", err)
 			continue
 		}
-		waiting := false
-		for _, t := range pending {
-			if t.Kind == wire.TaskUpdate {
-				waiting = true
-				break
+		if slices.ContainsFunc(tasks, func(t store.BoxTask) bool {
+			if t.Kind != wire.TaskUpdate {
+				return false
 			}
-		}
-		if waiting {
+			if t.DoneAt == nil {
+				return t.ExpiresAt.After(now)
+			}
+			return t.OK != nil && *t.OK && !t.IssuedAt.Before(since)
+		}) {
 			continue
 		}
 		t := store.BoxTask{ID: id.New("task"), BoxID: l.ID, Kind: wire.TaskUpdate, IssuedAt: now, IssuedBy: "server", ExpiresAt: now.Add(nudgeGoodFor)}

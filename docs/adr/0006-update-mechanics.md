@@ -217,6 +217,12 @@ box of its channel, with more than five minutes without monitoring each time.
 4. **Installs that keep failing on a refused box pause** for one minute, then
    two, up to an hour. Each refused heartbeat started the whole download again: a
    box with a full disk fetched the build once a minute.
+5. **"Looks again every five minutes" (13.09.) now happens.** The next look was
+   set before the check knew that boxes hold the server back, so it came a day
+   later. It is set after every check, also after one that a person or the
+   catalog started. A box that took its `update` task and is still behind is
+   asked again after a day, or at once for a newer release, not with every look:
+   it follows a task even for a version it had to roll back.
 
 Rejected: never trying the version again — the reason may have been the line, and
 then the box stays behind until somebody notices. Remembering only until the next
