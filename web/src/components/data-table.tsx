@@ -21,24 +21,21 @@ const meta = (def: { meta?: unknown }): ColMeta | undefined => def.meta as ColMe
 // in memory; the server keeps the queries, the browser keeps the interaction fast.
 export function DataTable<T>({
   columns, data, search, searchPlaceholder = "Filtern …", toolbar, pageSize = 25, emptyTitle = "Nichts da", emptyText,
-  onRowClick, rowClass, selection, onSelectionChange, footer, initialSort,
+  onRowClick, rowClass, selection, footer, initialSort,
 }: {
   columns: ColumnDef<T, unknown>[]; data: T[]; search?: (row: T) => string; searchPlaceholder?: string; toolbar?: ReactNode; pageSize?: number
   emptyTitle?: string; emptyText?: ReactNode; onRowClick?: (row: T) => void; rowClass?: (row: T) => string
-  selection?: boolean; onSelectionChange?: (rows: T[]) => void; footer?: ReactNode; initialSort?: SortingState
+  /** Rows can be ticked. The page keeps the ids, never row numbers: the list behind them changes with every poll and every filter. */
+  selection?: { id: (row: T) => string; ids: string[]; onChange: (ids: string[]) => void }; footer?: ReactNode; initialSort?: SortingState
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSort ?? [])
   const [globalFilter, setGlobalFilter] = useState("")
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({})
+  const rowSelection: RowSelectionState = Object.fromEntries((selection?.ids ?? []).map((id) => [id, true]))
   const table = useReactTable({
     data, columns, state: { sorting, globalFilter, rowSelection },
     onSortingChange: setSorting, onGlobalFilterChange: setGlobalFilter,
-    onRowSelectionChange: (u) => {
-      const next = typeof u === "function" ? u(rowSelection) : u
-      setRowSelection(next)
-      onSelectionChange?.(Object.keys(next).map((i) => data[Number(i)]).filter(Boolean))
-    },
-    enableRowSelection: !!selection,
+    onRowSelectionChange: (u) => selection?.onChange(Object.keys(typeof u === "function" ? u(rowSelection) : u)),
+    enableRowSelection: !!selection, getRowId: selection && ((r) => selection.id(r)),
     globalFilterFn: (row: Row<T>, _col, value: string) => {
       const hay = search ? search(row.original) : JSON.stringify(row.original)
       return hay.toLowerCase().includes(String(value).toLowerCase())

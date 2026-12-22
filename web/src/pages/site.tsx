@@ -47,7 +47,7 @@ export default function SitePage() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => get<Me>("/api/me") })
   const [view, setView] = useState<"table" | "cards">(() => (localStorage.getItem("ex0.devview") as "table" | "cards") || "table")
   const [kind, setKind] = useState("all")
-  const [selected, setSelected] = useState<DeviceCard[]>([])
+  const [ticked, setTicked] = useState<string[]>([])
   const d = q.data
   const refresh = () => { qc.invalidateQueries({ queryKey: ["site", id] }); qc.invalidateQueries({ queryKey: ["me"] }) }
   const act = useMutation({
@@ -60,9 +60,10 @@ export default function SitePage() {
     const res = await Promise.allSettled(jobs as Promise<unknown>[])
     const failed = res.filter((r) => r.status === "rejected").length
     toast[failed ? "error" : "success"](failed ? `${failed} von ${jobs.length} fehlgeschlagen` : `${jobs.length} Geräte geändert`)
-    setSelected([]); refresh()
+    setTicked([]); refresh()
   }
   const devices = useMemo(() => (d?.Devices ?? []).filter((x) => kind === "all" || (kind === "mon" ? x.Monitored : x.Kind === kind)), [d, kind])
+  const selected = devices.filter((x) => ticked.includes(x.ID)) // as they are now, not as they were when ticked
   const setTab = (t: string) => { const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true }) }
   const setRange = (r: string) => { const p = new URLSearchParams(params); p.set("range", r); setParams(p, { replace: true }) }
 
@@ -146,7 +147,7 @@ export default function SitePage() {
             </div>
           </div>
           {view === "table" ? (
-            <DataTable columns={devCols} data={devices} search={(r) => r.Text} searchPlaceholder="Name, IP, MAC, Hersteller" selection onSelectionChange={setSelected} pageSize={50} onRowClick={(r) => navigate(`/devices/${r.ID}`)} initialSort={[{ id: "state", desc: false }]} rowClass={(r) => (r.Ignored ? "opacity-50" : "") + (r.Monitored && r.StateClass === "down" ? " border-l-2 border-l-destructive" : "")} emptyTitle="Noch keine Geräte gesehen" emptyText="Die Box meldet Geräte mit jedem Heartbeat; der erste Sweep läuft eine halbe Minute nach dem Start." />
+            <DataTable columns={devCols} data={devices} search={(r) => r.Text} searchPlaceholder="Name, IP, MAC, Hersteller" selection={{ id: (r) => r.ID, ids: ticked, onChange: setTicked }} pageSize={50} onRowClick={(r) => navigate(`/devices/${r.ID}`)} initialSort={[{ id: "state", desc: false }]} rowClass={(r) => (r.Ignored ? "opacity-50" : "") + (r.Monitored && r.StateClass === "down" ? " border-l-2 border-l-destructive" : "")} emptyTitle="Noch keine Geräte gesehen" emptyText="Die Box meldet Geräte mit jedem Heartbeat; der erste Sweep läuft eine halbe Minute nach dem Start." />
           ) : (
             <DeviceCardView devices={devices} onToggle={(r, on) => act.mutate({ path: on ? `/api/devices/${r.ID}/watch` : `/api/hosts/${r.HostID}/unwatch` })} busy={act.isPending} onOpen={(r) => navigate(`/devices/${r.ID}`)} />
           )}
