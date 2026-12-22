@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/durable"
 	"github.com/excubra/excubra/internal/agent/guard"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -303,8 +304,15 @@ func (w *Watch) refreshList(ctx context.Context) {
 	w.list, w.listVer = list, version
 	w.mu.Unlock()
 	if w.Dir != "" {
-		_ = os.WriteFile(filepath.Join(w.Dir, listFile), body, 0o600)
-		_ = os.WriteFile(filepath.Join(w.Dir, listVersionFile), []byte(version+"\n"), 0o600)
+		// the list first: a version on disk says that the list of that version is
+		// there whole, or a restart would take half a list for the current one
+		err := durable.WriteFile(filepath.Join(w.Dir, listFile), body, 0o600)
+		if err == nil {
+			err = durable.WriteFile(filepath.Join(w.Dir, listVersionFile), []byte(version+"\n"), 0o600)
+		}
+		if err != nil {
+			w.Log.Warn("dns: keeping the blocklist", "err", err)
+		}
 	}
 	w.Log.Info("dns: blocklist updated", "version", version, "domains", len(list))
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -433,6 +435,19 @@ func TestBlocklistIsFetchedAndKept(t *testing.T) {
 	if w2.listVer != "v2" || len(w2.list) != 2 {
 		t.Fatalf("restored: %q %v", w2.listVer, w2.list)
 	}
+	// a list that could not be written does not get its version written either
+	full := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(full, listFile, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w4 := New(slog.Default(), full)
+	w4.Fetch = w.Fetch
+	w4.Apply(Config{Enabled: true, ListVersion: "v2"})
+	w4.refreshList(context.Background())
+	if _, err := os.Stat(filepath.Join(full, listVersionFile)); err == nil || len(w4.list) != 2 {
+		t.Fatalf("version on disk without its list (%v), %d domains in use", err, len(w4.list))
+	}
+	calls = 1
 	// switched off: nothing is fetched
 	w3 := New(slog.Default(), t.TempDir())
 	w3.Fetch = w.Fetch

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/durable"
 	"github.com/excubra/excubra/internal/sig"
 	"github.com/excubra/excubra/internal/version"
 	"github.com/excubra/excubra/internal/wire"
@@ -197,7 +198,7 @@ func (u *Updater) swap(candidate string) error {
 		_ = os.Rename(prev, u.Binary)
 		return fmt.Errorf("update: installing candidate: %w", err)
 	}
-	syncDir(filepath.Dir(u.Binary))
+	durable.SyncDir(filepath.Dir(u.Binary))
 	return nil
 }
 
@@ -240,7 +241,7 @@ func (u *Updater) Rollback(p Pending) error {
 	if err := os.Rename(prev, u.Binary); err != nil {
 		return fmt.Errorf("update: rollback: %w", err)
 	}
-	syncDir(filepath.Dir(u.Binary))
+	durable.SyncDir(filepath.Dir(u.Binary))
 	_ = os.Remove(filepath.Join(u.Dir, pendingFile))
 	_ = writeJSON(filepath.Join(u.Dir, rolledBackFile), p)
 	u.Log.Warn("update: rolled back", "failed_version", p.To, "restored", p.From)
@@ -298,20 +299,8 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
-		return fmt.Errorf("update: %w", err)
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	if err := durable.WriteFile(path, b, 0o600); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
 	return nil
-}
-
-func syncDir(dir string) {
-	d, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	_ = d.Sync()
-	_ = d.Close()
 }

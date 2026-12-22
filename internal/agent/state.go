@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/durable"
 	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/seal"
@@ -329,14 +330,10 @@ func (s *State) SaveOverlayDomains(domains []string) error {
 
 func (s *State) path(name string) string { return filepath.Join(s.Dir, name) }
 
-// writeFile writes atomically: a crash mid-write must never leave half a key.
+// writeFile writes atomically and durably: neither a crash nor a power cut leaves
+// half a key, or an empty certificate the agent cannot start with.
 func (s *State) writeFile(name string, data []byte, mode os.FileMode) error {
-	full := s.path(name)
-	tmp := full + ".tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
-		return fmt.Errorf("agent: writing %s: %w", name, err)
-	}
-	if err := os.Rename(tmp, full); err != nil {
+	if err := durable.WriteFile(s.path(name), data, mode); err != nil {
 		return fmt.Errorf("agent: writing %s: %w", name, err)
 	}
 	return nil
