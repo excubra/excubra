@@ -257,6 +257,10 @@ func (s *Server) patchesLink(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err, http.StatusInternalServerError)
 			return
 		}
+		if err := patches.CloseFindings(ctx, s.Store, tenantID, s.Now(), func(store.Finding) bool { return true }); err != nil {
+			s.fail(w, r, err, http.StatusInternalServerError)
+			return
+		}
 		_ = s.Store.Audit(ctx, s.Now(), actor(r), "patches.unlink", tenantID, t.Name)
 		s.kickPatches()
 		s.flash(w, r, "Verknüpfung gelöst. Für diesen Kunden wird keine Patch-Lage mehr gelesen.", back)

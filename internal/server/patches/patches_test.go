@@ -345,3 +345,87 @@ func TestCleanupOnlyAfterAWholeRun(t *testing.T) {
 		t.Fatalf("a retired machine should be gone: %+v", rows)
 	}
 }
+
+// oneFinding is a customer with two machines in the manager. One of them, PC-ALT, has
+// an open hole and stands on the device it returns.
+func oneFinding(t *testing.T) (*store.Store, *fakeReader, *Service, store.Device, *time.Time) {
+	t.Helper()
+	st := openStore(t)
+	ctx := context.Background()
+	now := time.Date(2026, 9, 14, 12, 0, 0, 0, time.UTC)
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Haus", CreatedAt: now}))
+	dev, _, _, err := st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:11:22:33:44:55", IP: "192.0.2.10", Hostname: "PC-ALT", LastSeen: now}, now)
+	must(t, err)
+	r := &fakeReader{
+		eps: []action1.Endpoint{{ID: "ep-1", Name: "PC-ALT.beispiel.test", Status: "Connected", LastSeen: "2026-09-14_10-00-00"}, {ID: "ep-2", Name: "PC-NEU.beispiel.test", Status: "Connected", LastSeen: "2026-09-14_10-00-00"}},
+		vulns: []action1.Vulnerability{{CVE: "CVE-2026-70465", CVSS: 8.1, Status: "Overdue", Deadline: now.AddDate(0, 0, -18),
+			Affected: []action1.Affected{{Product: "FortiClient", Versions: []string{"7.4.2.1737"}}}}},
+		software: map[string][]action1.Software{
+			"ep-1": {{Name: "FortiClient", Version: "7.4.2.1737", UpdateStatus: "None"}},
+			"ep-2": {{Name: "FortiClient", Version: "7.4.3.0", UpdateStatus: "Current"}}},
+	}
+	configure(t, st)
+	svc := New(st, r, nil)
+	svc.Now = func() time.Time { return now }
+	must(t, st.SetPatchOrg(ctx, store.PatchOrg{TenantID: "ten_a", Provider: Provider, OrgID: "org-1", OrgName: "Muster GmbH"}, now))
+	must(t, svc.Sync(ctx))
+	if open, _ := st.OpenFindings(ctx, ""); len(open) != 1 || open[0].DeviceID != dev.ID {
+		t.Fatalf("to begin with: %+v", open)
+	}
+	return st, r, svc, dev, &now
+}
+
+// The PC is replaced and taken out of the endpoint manager. What the manager said
+// about it goes with it, but only once a whole run did not see it any more.
+func TestARetiredMachineTakesItsFindingAlong(t *testing.T) {
+	st, r, svc, _, now := oneFinding(t)
+	ctx := context.Background()
+	open, _ := st.OpenFindings(ctx, "")
+	must(t, st.SetAck(ctx, store.Ack{Kind: store.AckFinding, TargetID: open[0].ID, Since: open[0].FirstSeen, Actor: "u", At: *now}))
+	r.eps = r.eps[1:]
+	r.swFail = map[string]error{"ep-2": errors.New("timeout")}
+	*now = now.Add(time.Hour)
+	must(t, svc.Sync(ctx))
+	if open, _ := st.OpenFindings(ctx, ""); len(open) != 1 {
+		t.Fatalf("a run with a gap closed the finding: %+v", open)
+	}
+	r.swFail = nil
+	*now = now.Add(time.Hour)
+	must(t, svc.Sync(ctx))
+	if open, _ := st.OpenFindings(ctx, ""); len(open) != 0 {
+		t.Errorf("the machine is gone, still open: %q", open[0].Title)
+	}
+	if acks, _ := st.Acks(ctx); len(acks) != 0 {
+		t.Errorf("its acknowledgement is still there: %+v", acks)
+	}
+}
+
+// A machine that got the wrong device by its name and is put right by hand has its
+// finding on the right one, and nothing stays on the other.
+func TestAReassignedMachineTakesItsFindingAlong(t *testing.T) {
+	st, _, svc, _, now := oneFinding(t)
+	ctx := context.Background()
+	right, _, _, err := st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:11:22:33:44:66", IP: "192.0.2.11", Hostname: "empfang", LastSeen: *now}, *now)
+	must(t, err)
+	must(t, st.PinPatchMachine(ctx, Provider, "ep-1", right.ID))
+	*now = now.Add(time.Hour)
+	must(t, svc.Sync(ctx))
+	if open, _ := st.OpenFindings(ctx, ""); len(open) != 1 || open[0].DeviceID != right.ID {
+		t.Errorf("one machine, on %s: %+v", right.ID, open)
+	}
+}
+
+// A customer that is no longer linked is not read, so nothing is claimed about it.
+// Findings of other sources stay.
+func TestAnUnlinkedCustomerHasNoPatchFindings(t *testing.T) {
+	st, _, svc, dev, now := oneFinding(t)
+	ctx := context.Background()
+	must(t, st.UpsertFinding(ctx, store.Finding{ID: "fnd_scan", TenantID: "ten_a", SiteID: "site_a", DeviceID: dev.ID, ConnectorID: "scan", Rule: "scan.rdp", Key: "tcp/3389", Severity: "high", Title: "Remotedesktop"}, *now))
+	must(t, st.ClearPatchOrg(ctx, "ten_a"))
+	*now = now.Add(time.Hour)
+	must(t, svc.Sync(ctx))
+	if open, _ := st.OpenFindings(ctx, ""); len(open) != 1 || open[0].ID != "fnd_scan" {
+		t.Errorf("open: %+v", open)
+	}
+}

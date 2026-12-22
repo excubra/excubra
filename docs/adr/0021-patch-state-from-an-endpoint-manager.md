@@ -86,6 +86,13 @@ manager's own portal, which was the point. Three additions, same rules:
 A sync that could not read every machine of an organization does not delete
 anything: a gap in our own run must not look like a machine that was retired.
 
+*Amended 2026-12-22:* the findings follow the machines. A machine that was retired
+in the manager, or assigned to another device, lost its row here, but its finding
+stayed open on the old device for good, because only the machine itself could close
+it. After a whole run the findings of devices no machine stands behind are closed;
+cutting the link closes those of the customer at once. Closing them by age instead
+was rejected: a manager that does not answer for a week would close them too.
+
 ## Consequences
 
 - A Windows machine's patch state appears in Prävention as source „Patch-Stand",

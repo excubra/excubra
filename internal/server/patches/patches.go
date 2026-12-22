@@ -140,10 +140,12 @@ func (s *Service) Sync(ctx context.Context) error {
 	}
 	now := s.Now()
 	st := Status{At: now, Unmatched: []string{}}
+	linked := map[string]bool{}
 	for _, link := range links {
 		if link.Provider != Provider {
 			continue
 		}
+		linked[link.TenantID] = true
 		st.Tenants++
 		n, matched, unmatched, err := s.syncTenant(ctx, link, now)
 		if err != nil {
@@ -159,6 +161,28 @@ func (s *Service) Sync(ctx context.Context) error {
 	s.mu.Lock()
 	s.status = st
 	s.mu.Unlock()
+	return CloseFindings(ctx, s.Store, "", now, func(f store.Finding) bool { return !linked[f.TenantID] })
+}
+
+// CloseFindings resolves the open findings of the endpoint manager that nothing
+// stands behind any more, for one customer or for all when tenantID is empty.
+func CloseFindings(ctx context.Context, st *store.Store, tenantID string, now time.Time, over func(store.Finding) bool) error {
+	open, err := st.OpenFindings(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	for _, f := range open {
+		if f.ConnectorID != Source || !over(f) {
+			continue
+		}
+		resolved, err := st.SyncDeviceFindings(ctx, f.DeviceID, Source, nil, now)
+		if err != nil {
+			return err
+		}
+		for _, fid := range resolved {
+			_ = st.DeleteAck(ctx, store.AckFinding, fid)
+		}
+	}
 	return nil
 }
 
@@ -191,7 +215,8 @@ func (s *Service) syncTenant(ctx context.Context, link store.PatchOrg, now time.
 		}
 	}
 
-	whole := true // a partial run must not delete what it did not get to see
+	whole := true             // a partial run must not delete what it did not get to see
+	held := map[string]bool{} // devices a machine stands behind
 	for _, ep := range eps {
 		machines++
 		// Every machine is read, placed or not. The software inventory is what
@@ -214,6 +239,7 @@ func (s *Service) syncTenant(ctx context.Context, link store.PatchOrg, now time.
 			// invent a device, because a device is what the box saw.
 			unmatched = append(unmatched, ep.Name)
 		}
+		held[dev.ID] = true
 		if err := s.save(ctx, link, m, dev.ID, now); err != nil {
 			s.Log.Error("patch machine", "endpoint", ep.Name, "err", err)
 		}
@@ -224,6 +250,10 @@ func (s *Service) syncTenant(ctx context.Context, link store.PatchOrg, now time.
 	if whole {
 		if err := s.Store.DropPatchMachines(ctx, Provider, link.OrgID, now); err != nil {
 			s.Log.Warn("patch state: cleanup", "err", err)
+		}
+		// a machine that was retired over there or belongs to another device now
+		if err := CloseFindings(ctx, s.Store, link.TenantID, now, func(f store.Finding) bool { return !held[f.DeviceID] }); err != nil {
+			s.Log.Error("patch findings", "tenant", link.TenantID, "err", err)
 		}
 	}
 	return machines, matched, unmatched, nil
