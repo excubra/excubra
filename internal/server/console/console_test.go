@@ -365,8 +365,10 @@ func TestWorkflowsOverTheAPI(t *testing.T) {
 	if status, _ := f.get("/static/style.css"); status != 200 {
 		t.Fatal("login stylesheet missing")
 	}
-	if status, _ := f.get("/static/mark.svg"); status != 200 {
-		t.Fatal("mark missing")
+	for _, p := range []string{"mark.svg", "wordmark.svg", "favicon-32.png", "apple-touch-icon.png"} {
+		if status, _ := f.get("/static/" + p); status != 200 {
+			t.Fatalf("%s missing", p)
+		}
 	}
 }
 

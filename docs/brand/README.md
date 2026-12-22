@@ -22,6 +22,9 @@ Strichen, und die Null ist ein grünes Feld, in dem ihr Schrägstrich offen blei
 Im Code steht die Marke in `web/src/components/logo.tsx`. `mark.svg` und
 `wordmark.svg` unter `internal/server/console/static/` sind dieselbe Zeichnung als
 Datei, für das Favicon und die Anmeldeseite, die ohne die App auskommen.
+`favicon-32.png` und `apple-touch-icon.png` daneben sind daraus gerechnet, für
+Browser ohne SVG-Favicon und den Startbildschirm. Wer die Zeichnung ändert, zählt
+das `?v=` in `web/index.html` und `templates/layout.html` hoch.
 
 Grün ist der Akzent der Konsole und heißt „läuft". Rot ist für „dringend"
 reserviert und kommt in der Marke nicht vor.
