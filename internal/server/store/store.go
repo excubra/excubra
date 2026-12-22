@@ -268,9 +268,7 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	target := filepath.Join(dir, "main.db")
-	_ = os.Remove(target)
-	if _, err := s.main.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
+	if err := snapshot(ctx, s.main, filepath.Join(dir, "main.db")); err != nil {
 		return fmt.Errorf("store: backup main.db: %w", err)
 	}
 	today := DayOf(now)
@@ -299,12 +297,41 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) error {
 			if _, err := os.Stat(out); err == nil {
 				continue // already backed up; past days never change
 			}
-			if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, out); err != nil {
+			if err := snapshot(ctx, db, out); err != nil {
 				return fmt.Errorf("store: backup %s/%s: %w", t.Name(), d, err)
 			}
 		}
 	}
 	return copyDir(filepath.Join(s.dir, "ca"), filepath.Join(dir, "ca"))
+}
+
+// partSuffix marks a snapshot that is still being written.
+const partSuffix = ".part"
+
+// snapshot writes a consistent copy of db to out. The copy gets its name only once
+// it is complete: a run that breaks off neither costs the last good copy nor leaves
+// half a file that the next run takes for a finished one.
+func snapshot(ctx context.Context, db *sql.DB, out string) error {
+	part := out + partSuffix
+	if err := os.Remove(part); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, part); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	f, err := os.OpenFile(part, os.O_RDWR, 0) //nolint:gosec // the operator's backup dir plus a validated name
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(part, out)
 }
 
 func copyDir(src, dst string) error {
@@ -348,12 +375,18 @@ var (
 func validID(id string) bool { return idRe.MatchString(id) }
 func validDay(d string) bool { return dayRe.MatchString(d) }
 
+// tsLayout is RFC 3339 in UTC with all nine digits of the fraction. The queries
+// compare stored times as text, and RFC3339Nano drops trailing zeros: "12:00:05Z"
+// sorts after "12:00:05.3Z", so whoever asked for the events since a whole second
+// never got those of that second.
+const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
+
 // ts formats a time for storage; zero times become "".
 func ts(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return t.UTC().Format(tsLayout)
 }
 
 // tsp formats an optional time; nil becomes NULL.

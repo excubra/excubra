@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/secretbox"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/wire"
@@ -538,7 +539,6 @@ func TestRollupsPruneBackup(t *testing.T) {
 // plain, and plain ones from before a key are sealed once.
 func TestSecretSettingsAreSealed(t *testing.T) {
 	st := open(t)
-	ctx := context.Background()
 	must(t, st.SetSetting(ctx, "netbird.operator.token", "nbp_plain_before_key"))
 	must(t, st.SetSetting(ctx, "channel.stable", "0.7.5"))
 	box, err := secretbox.FromBytes([]byte("test key material"))
@@ -707,5 +707,80 @@ func TestDeviceGuests(t *testing.T) {
 	must(t, s.DeleteConnector(ctx, "con_pve"))
 	if d, _ := s.Device(ctx, vm.ID); d.GuestConnector != "" || d.GuestName != "" {
 		t.Fatalf("a note from a connector that is gone: %+v", d)
+	}
+}
+
+// A caller that asks since a whole second gets the events of that second. The CRM
+// sends seconds without a fraction, and the stored time has one.
+func TestEventsSinceAWholeSecond(t *testing.T) {
+	st := open(t)
+	at := time.Date(2026, 12, 20, 12, 0, 5, 300_000_000, time.UTC)
+	ev := event.Event{ID: id.NewSortable("evt", at), Type: event.HostDown, OccurredAt: at, ReceivedAt: at, TenantID: "ten_a"}
+	if err := st.InsertEvent(ctx, ev, []byte("{}"), nil, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name         string
+		since, until time.Time
+		want         int
+	}{
+		{"the second it happened in", at.Truncate(time.Second), at.Add(time.Minute), 1},
+		{"its very moment", at, at.Add(time.Minute), 1},
+		{"a moment later", at.Add(time.Nanosecond), at.Add(time.Minute), 0},
+		{"until its second", at.Add(-time.Minute), at.Truncate(time.Second), 0},
+		{"until the next second", at.Add(-time.Minute), at.Truncate(time.Second).Add(time.Second), 1},
+	} {
+		got, err := st.Events(ctx, "ten_a", c.since, c.until, "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != c.want {
+			t.Errorf("%s: %d events, want %d", c.name, len(got), c.want)
+		}
+	}
+}
+
+// A backup that fails leaves the last good one in place, and what an interrupted
+// run left behind is never taken for a finished file.
+func TestBackupSurvivesAnInterruptedRun(t *testing.T) {
+	st := open(t)
+	now := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
+	yesterday := now.Add(-24 * time.Hour)
+	ev := event.Event{ID: id.NewSortable("evt", yesterday), Type: event.HostDown, OccurredAt: yesterday, ReceivedAt: yesterday, TenantID: "ten_a"}
+	if err := st.InsertEvent(ctx, ev, []byte("{}"), nil, yesterday); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.db"), []byte("the last good backup"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := st.Backup(gone, dir, now); err == nil {
+		t.Fatal("a cancelled backup reported success")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "main.db")); err != nil || string(b) != "the last good backup" {
+		t.Fatalf("the last good main.db is gone after a failed run: %q %v", b, err)
+	}
+	// The power went while the day file was being written.
+	day := filepath.Join(dir, "tenants", "ten_a", DayOf(yesterday)+".db")
+	if err := os.MkdirAll(filepath.Dir(day), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(day+partSuffix, []byte("half a file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Backup(ctx, dir, now); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := openDB(ctx, day)
+	must(t, err)
+	defer restored.Close() //nolint:errcheck
+	var n int
+	if err := restored.QueryRowContext(ctx, `SELECT count(*) FROM events`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the day file in the backup holds %d events (%v), want 1", n, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "tenants", "ten_a", "*"+partSuffix)); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 }

@@ -57,6 +57,14 @@ Litestream pattern). Restore = put the files back. `deploy/restore-test.sh` rest
 a temporary directory and starts a throwaway server against it; it runs monthly from a
 timer and fails loudly.
 
+*Amendment 2026-12-22.* Every snapshot is written as `<name>.part` and renamed once it is
+complete and synced. A run that breaks off (power, full disk) keeps the last good `main.db`,
+and half a day file never counts as backed up. Stored times carry all nine digits of the
+fraction, because the queries compare them as text: with trailing zeros dropped,
+`12:00:05Z` sorted after `12:00:05.3Z`, and a caller of `/events?since=` with a whole second
+missed what happened in it. Rows from before keep their shorter form and compare correctly
+against the new bounds.
+
 **Schema migrations** are numbered SQL files embedded in the binary, applied at start,
 tracked in `schema_version`. Only additive migrations are allowed inside a MAJOR
 version.
