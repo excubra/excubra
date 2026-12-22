@@ -1,7 +1,7 @@
 import { Link, useParams, useSearchParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Eye, EyeOff, MoreHorizontal, Network, Radar, SlidersHorizontal } from "lucide-react"
+import { Activity, Cable, Eye, EyeOff, HeartPulse, History, Info, Lock, LockOpen, MoreHorizontal, Network, PackageCheck, Radar, ScrollText, ShieldAlert, SlidersHorizontal } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -9,6 +9,7 @@ import { StatCard, StatGrid } from "@/components/stat-card"
 import { DataTable } from "@/components/data-table"
 import { StateBadge } from "@/components/status"
 import { DeviceMark } from "@/components/kind-icon"
+import { Sign } from "@/components/sign"
 import { ConnectIP, ServicePort } from "@/components/connect"
 import { Ago } from "@/components/clock"
 import { Button } from "@/components/ui/button"
@@ -51,7 +52,7 @@ export default function DevicePage() {
   const deviceWays = d?.device.Ways ?? []
   const svcCols: ColumnDef<ServiceRow, unknown>[] = [
     { id: "port", header: "Port", accessorFn: (r) => r.Port, cell: ({ row }) => <ServicePort proto={row.original.Proto} port={row.original.Port} ip={deviceIP} ways={deviceWays} gone={!!row.original.GoneAt} /> },
-    { id: "name", header: "Dienst", accessorFn: (r) => r.Name, cell: ({ row }) => <span>{row.original.Name || "–"}{row.original.New && <Badge variant="outline" className="ml-2 border-primary/40 text-primary">neu</Badge>}{row.original.GoneAt && <Badge variant="secondary" className="ml-2">weg</Badge>}</span> },
+    { id: "name", header: "Dienst", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="flex items-center gap-2"><Guard s={row.original} />{row.original.Name || "–"}{row.original.New && <Badge variant="outline" className="ml-2 border-primary/40 text-primary">neu</Badge>}{row.original.GoneAt && <Badge variant="secondary" className="ml-2">weg</Badge>}</span> },
     { id: "product", header: "Produkt", accessorFn: (r) => `${r.Product} ${r.Version}`, cell: ({ row }) => <span>{row.original.Product ? <>{row.original.Product}{row.original.Version && <span className="font-mono text-xs text-muted-foreground"> {row.original.Version}</span>}</> : <span className="text-muted-foreground">–</span>}</span> },
     { id: "banner", header: "Meldet sich als", accessorFn: (r) => r.Title || r.Banner, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="line-clamp-2 max-w-md break-words whitespace-normal text-muted-foreground" title={String(getValue() || "")}>{String(getValue() || "–")}</span> },
     { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", meta: { className: "hidden md:table-cell" }, cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${-days} Tagen` : `läuft in ${days} Tagen ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
@@ -69,7 +70,7 @@ export default function DevicePage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.tenant.Name, to: `/tenants/${d.tenant.ID}` }, { label: d.site.Name, to: `/sites/${d.site.ID}` }, { label: dev.Name }]}
-        title={<><DeviceMark kind={dev.Kind} vendor={dev.Vendor} className={"size-6 " + (dev.Monitored ? "text-primary" : "text-muted-foreground")} />{dev.Name}</>}
+        title={<><Sign tone={!dev.Monitored ? "plain" : dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : "plain"} className="size-11 rounded-xl [&>svg]:size-6"><DeviceMark kind={dev.Kind} vendor={dev.Vendor} className="size-6" /></Sign>{dev.Name}</>}
         extra={<>{dev.Monitored && <StateBadge cls={dev.StateClass} label={dev.StateLabel} />}{dev.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}{dev.IsBox && <Badge variant="secondary">diese Box</Badge>}{src && <Badge variant="outline">meldet sich selbst</Badge>}{dev.Ignored && <Badge variant="secondary">ignoriert</Badge>}</>}
         sub={<span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{dev.KindLabel} · <ConnectIP ip={dev.IP} ways={ways} />{!src && dev.Vendor && <> · {dev.Vendor}</>}</span>}
         actions={!dev.IsBox && !src && <>
@@ -85,26 +86,26 @@ export default function DevicePage() {
 
       <StatGrid>
         {src ? <>
-          <StatCard label="Meldet sich" value={src.silent ? "still" : "ja"} tone={src.silent ? "bad" : "ok"} line={<Ago t={src.lastContact} />} />
-          <StatCard label="Offene Befunde" value={src.openFindings} tone={src.openFindings > 0 ? "bad" : undefined} active={tab === "praevention"} onClick={() => setTab("praevention")} />
+          <StatCard icon={HeartPulse} label="Meldet sich" value={src.silent ? "still" : "ja"} tone={src.silent ? "bad" : "ok"} line={<Ago t={src.lastContact} />} />
+          <StatCard icon={ShieldAlert} label="Offene Befunde" value={src.openFindings} tone={src.openFindings > 0 ? "bad" : undefined} active={tab === "praevention"} onClick={() => setTab("praevention")} />
         </> : <>
-          <StatCard label="Zustand" value={dev.IsBox ? "unsere Box" : dev.Monitored ? dev.StateLabel : dev.GoneAt ? "weg" : "im Netz"} tone={dev.Monitored ? (dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : undefined) : undefined}
+          <StatCard icon={HeartPulse} label="Zustand" value={dev.IsBox ? "unsere Box" : dev.Monitored ? dev.StateLabel : dev.GoneAt ? "weg" : "im Netz"} tone={dev.Monitored ? (dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : undefined) : undefined}
             line={host && !host.State.Since.startsWith("0001") ? <>seit <Ago t={host.State.Since} bare /></> : <>gesehen <Ago t={dev.GoneAt ?? dev.LastSeen} /></>} />
-          <StatCard label="Letzte 24 h" value={host ? share(host.Avail.Pct) : "–"} tone={host && host.Avail.Pct >= 0 && host.Avail.Pct < 90 ? "bad" : undefined} line={!host ? "nicht beobachtet" : host.Avail.Rounds ? `${host.Avail.Failed} von ${n(host.Avail.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
-          <StatCard label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || "noch kein Scan"} />
+          <StatCard icon={History} label="Letzte 24 h" value={host ? share(host.Avail.Pct) : "–"} tone={host && host.Avail.Pct >= 0 && host.Avail.Pct < 90 ? "bad" : undefined} bar={host && host.Avail.Rounds ? [{ n: host.Avail.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: host.Avail.Rounds - host.Avail.Failed, tone: "ok", label: "beantwortet" }] : undefined} line={!host ? "nicht beobachtet" : host.Avail.Rounds ? `${host.Avail.Failed} von ${n(host.Avail.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
+          <StatCard icon={Network} label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || "noch kein Scan"} />
         </>}
-        <StatCard label="Ereignisse 24 h" value={d.events?.length ?? 0} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.events?.[0] ? <>{d.events[0].Title} <Ago t={d.events[0].occurred_at} /></> : "keine"} />
+        <StatCard icon={Activity} label="Ereignisse 24 h" value={d.events?.length ?? 0} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.events?.[0] ? <>{d.events[0].Title} <Ago t={d.events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="uebersicht">Übersicht</TabsTrigger>
-          <TabsTrigger value="praevention">Prävention</TabsTrigger>
-          {!src && <TabsTrigger value="dienste">Dienste</TabsTrigger>}
-          <TabsTrigger value="ereignisse">Ereignisse</TabsTrigger>
-          {(src || tab === "logs") && <TabsTrigger value="logs">Logs</TabsTrigger>}
-          {!src && <TabsTrigger value="konnektor">Konnektor</TabsTrigger>}
-          {!src && (hasPatch || tab === "patch") && <TabsTrigger value="patch">Patchstand</TabsTrigger>}
+          <TabsTrigger value="uebersicht"><Info />Übersicht</TabsTrigger>
+          <TabsTrigger value="praevention"><ShieldAlert />Prävention</TabsTrigger>
+          {!src && <TabsTrigger value="dienste"><Network />Dienste</TabsTrigger>}
+          <TabsTrigger value="ereignisse"><Activity />Ereignisse</TabsTrigger>
+          {(src || tab === "logs") && <TabsTrigger value="logs"><ScrollText />Logs</TabsTrigger>}
+          {!src && <TabsTrigger value="konnektor"><Cable />Konnektor</TabsTrigger>}
+          {!src && (hasPatch || tab === "patch") && <TabsTrigger value="patch"><PackageCheck />Patchstand</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="uebersicht" className="mt-4 grid items-start gap-4 @4xl/main:grid-cols-2">
@@ -162,6 +163,15 @@ export default function DevicePage() {
   )
 }
 
+
+const OPEN = /^(telnet|ftp|http|ldap|vnc|winrm|smtp|pop3|imap|snmp)$/i
+
+/** Whether what goes over this service can be read on the way: a closed or an open lock. */
+function Guard({ s }: { s: ServiceRow }) {
+  if (s.TLSInfo || /^(ssh|https|ldaps|imaps|smtps)$/i.test(s.Name)) return <Lock className="size-4 shrink-0 text-muted-foreground" aria-label="verschlüsselt" />
+  if (OPEN.test(s.Name)) return <LockOpen className="size-4 shrink-0 text-foreground" aria-label="unverschlüsselt" />
+  return <span className="size-4 shrink-0" />
+}
 
 // guestOf reads "qemu/100@pve1" as a person says it: VM 100 on pve1.
 function guestOf(ref: string): string {

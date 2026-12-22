@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Eye, EyeOff, LayoutGrid, List, Plus, Radar, Wrench, X } from "lucide-react"
+import { Activity, Bot, Box, Eye, EyeOff, LayoutGrid, List, MonitorSmartphone, Network, Plus, Radar, SlidersHorizontal, Wrench, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -12,6 +12,8 @@ import { DataTable } from "@/components/data-table"
 import { StateBadge, LiveDot } from "@/components/status"
 import { Ago } from "@/components/clock"
 import { DeviceMark, KindIcon } from "@/components/kind-icon"
+import { NetPicture } from "@/components/net-picture"
+import { watched } from "@/components/sign"
 import { DeviceCardView } from "@/components/device-card"
 import { BoxTech } from "@/components/box-tech"
 import { TaskMenu } from "@/components/task-menu"
@@ -109,20 +111,20 @@ export default function SitePage() {
         actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<MaintenanceDialog scope="site" targetId={d.Site.ID} targetName={d.Site.Name} onDone={refresh} trigger={<Button variant="outline" size="sm"><Wrench />Wartung</Button>} /></>} />
 
       <StatGrid>
-        <StatCard label="Box" value={d.Box ? (online ? "online" : "schweigt") : "keine"} tone={d.Box ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
-        <StatCard label="Geräte" value={d.Devices?.length ?? 0} active={tab === "netz"} onClick={() => setTab("netz")} line={[...(d.Kinds ?? [])].sort((a, b) => b.N - a.N).slice(0, 2).map((k) => `${k.N} ${k.Label}`).join(", ") || "noch keine"} />
-        <StatCard label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
+        <StatCard icon={Box} label="Box" value={d.Box ? (online ? "online" : "schweigt") : "keine"} tone={d.Box ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
+        <StatCard icon={MonitorSmartphone} label="Geräte" value={d.Devices?.length ?? 0} active={tab === "netz"} onClick={() => setTab("netz")} line={d.Kinds?.length ? <span className="flex items-center gap-3">{[...d.Kinds].sort((a, b) => b.N - a.N).slice(0, 4).map((k) => <span key={k.Key} className="flex items-center gap-1 tabular-nums" title={`${k.N} ${k.Label}`}><KindIcon kind={k.Key} className="size-3.5" />{k.N}</span>)}</span> : "noch keine"} />
+        <StatCard icon={Eye} bar={d.Monitored ? watched({ up: d.Up, down: d.Down, total: d.Monitored, blind }) : undefined} label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
           line={blind ? "niemand prüft" : !d.Monitored ? "noch nichts" : `${d.Up} von ${d.Monitored} erreichbar${d.Maint ? `, ${d.Maint} in Wartung` : d.Unknown ? `, ${d.Unknown} offen` : ""}`} />
-        <StatCard label="Ereignisse 24 h" value={d.Events?.length ?? 0} tone={d.Red ? "bad" : undefined} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.Events?.[0] ? <>{d.Events[0].Title} <Ago t={d.Events[0].occurred_at} /></> : "keine"} />
+        <StatCard icon={Activity} label="Ereignisse 24 h" value={d.Events?.length ?? 0} tone={d.Red ? "bad" : undefined} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.Events?.[0] ? <>{d.Events[0].Title} <Ago t={d.Events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="netz">Netz</TabsTrigger>
-          <TabsTrigger value="ueberwachung">Überwachung</TabsTrigger>
-          <TabsTrigger value="ereignisse">Ereignisse</TabsTrigger>
-          <TabsTrigger value="technik">Technik</TabsTrigger>
-          <TabsTrigger value="ki">KI</TabsTrigger>
+          <TabsTrigger value="netz"><Network />Netz</TabsTrigger>
+          <TabsTrigger value="ueberwachung"><Eye />Überwachung</TabsTrigger>
+          <TabsTrigger value="ereignisse"><Activity />Ereignisse</TabsTrigger>
+          <TabsTrigger value="technik"><SlidersHorizontal />Technik</TabsTrigger>
+          <TabsTrigger value="ki"><Bot />KI</TabsTrigger>
         </TabsList>
 
         <TabsContent value="ki" className="mt-4">
@@ -131,11 +133,13 @@ export default function SitePage() {
 
         <TabsContent value="netz" className="mt-4 flex flex-col gap-4">
           {noBox}
+          <NetPicture d={d} kind={kind} onKind={setKind} />
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup type="single" value={kind} onValueChange={(v) => v && setKind(v)} variant="outline" size="sm" className="flex-wrap">
               <ToggleGroupItem value="all">Alle <span className="ml-1 text-muted-foreground">{d.Devices?.length ?? 0}</span></ToggleGroupItem>
-              {(d.Kinds ?? []).map((k) => <ToggleGroupItem key={k.Key} value={k.Key}><KindIcon kind={k.Key} className="size-3.5" />{k.Label} <span className="ml-1 text-muted-foreground">{k.N}</span></ToggleGroupItem>)}
-              <ToggleGroupItem value="mon">Beobachtet <span className="ml-1 text-muted-foreground">{d.Monitored}</span></ToggleGroupItem>
+              {/* the picture above filters by kind; without a box there is no picture */}
+              {!d.Box && (d.Kinds ?? []).map((k) => <ToggleGroupItem key={k.Key} value={k.Key}><KindIcon kind={k.Key} className="size-3.5" />{k.Label} <span className="ml-1 text-muted-foreground">{k.N}</span></ToggleGroupItem>)}
+              <ToggleGroupItem value="mon"><Eye className="size-3.5" />Beobachtet <span className="ml-1 text-muted-foreground">{d.Monitored}</span></ToggleGroupItem>
             </ToggleGroup>
             <div className="ml-auto flex items-center gap-2">
               {d.Box && <SuggestWatchButton siteId={id} onDone={refresh} />}

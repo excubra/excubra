@@ -128,7 +128,7 @@ export interface Overview {
 }
 export interface AckView { actor: string; at: string; note: string }
 export interface Attention { kind: string; since: string; tenant: string; tenantId: string; site: string; siteId: string; name: string; address: string; id: string; href: string; detail: string; ack?: AckView }
-export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; hosts: number; down: number; devices: number; attention: number }
+export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; hosts: number; up: number; down: number; devices: number; attention: number }
 export interface TenantDetail { tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean

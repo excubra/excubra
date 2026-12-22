@@ -122,4 +122,9 @@ matters off the screen, on a phone more than anywhere. From now on:
   the server refuses. A step that cannot be taken back asks first and names what it touches;
   one that can be offers "undo".
 - Every page works at 390 pixels and by keyboard. What a row opens is a real link.
+- State is a picture before it is a word: the same thing has the same sign on every page
+  (`components/sign.tsx`, `lib/finding-kind.ts`), a few watched devices are a field each,
+  many are a bar, and a site is drawn from the internet through its firewall to the box
+  and the devices (`components/net-picture.tsx`). Colour never stands alone: a label, a
+  shape or a number says the same. What a silent box cannot see is never drawn green.
 - A page that breaks takes itself down, not the console (`components/crash.tsx`).

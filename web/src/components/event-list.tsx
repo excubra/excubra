@@ -1,9 +1,11 @@
 import { Link } from "react-router"
 import { Bell, CheckCircle2, CircleAlert, CircleMinus, CirclePlus, ShieldAlert, Wifi, WifiOff, Wrench } from "lucide-react"
 import { Ago } from "@/components/clock"
+import { Sign } from "@/components/sign"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { cn } from "@/lib/utils"
 import { fmtDateTime } from "@/lib/format"
+import { findingKind } from "@/lib/finding-kind"
 import type { EventRow } from "@/lib/api"
 
 // One vocabulary for events, in words instead of type names. The server already
@@ -38,6 +40,13 @@ const tint = (cls: string) => (cls === "down" ? "text-destructive" : cls === "ok
 
 const hrefOf = (e: EventRow) => (e.host_id ? `/hosts/${e.host_id}` : e.device_id ? `/devices/${e.device_id}` : e.site_id ? `/sites/${e.site_id}` : "")
 
+/** The sign of an event in the colour the server gave it. */
+export function EventSign({ e, className }: { e: Pick<EventRow, "type" | "Class" | "details">; className?: string }) {
+  const rule = e.type === "security.alert" ? e.details?.rule : undefined // a security event looks like its finding
+  const k = typeof rule === "string" ? findingKind(rule) : eventKinds[e.type] ?? fallback
+  return <Sign icon={k.icon} label={k.label} tone={e.Class === "down" ? "bad" : e.Class === "ok" ? "ok" : "plain"} className={className} />
+}
+
 /** Events as a day-by-day feed: what happened, where, when. The colour is the server's
  *  verdict on this event, so what looks red here is what the count above calls red. */
 export function EventList({ events, showWhere = true, emptyTitle = "Alles ruhig", footer }: { events: EventRow[]; showWhere?: boolean; emptyTitle?: string; footer?: React.ReactNode }) {
@@ -51,12 +60,11 @@ export function EventList({ events, showWhere = true, emptyTitle = "Alles ruhig"
           const k = eventKinds[e.type] ?? fallback
           const day = dayLabel(e.occurred_at)
           const head = i === 0 || day !== dayLabel(events[i - 1].occurred_at)
-          const Icon = k.icon
           const to = hrefOf(e)
           const where = showWhere ? [e.TenantName, e.SiteName].filter(Boolean).join(" · ") : ""
           const row = (
             <>
-              <Icon className={cn("mt-0.5 size-4 shrink-0", tint(e.Class))} aria-label={k.label} />
+              <EventSign e={e} />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium wrap-anywhere">{e.Title || k.label}</span>
                 {(where || e.Info) && <span className="line-clamp-2 text-xs wrap-anywhere text-muted-foreground" title={e.Info}>{[where, e.Info].filter(Boolean).join(" · ")}</span>}

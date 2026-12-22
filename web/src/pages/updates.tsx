@@ -9,6 +9,7 @@ import { Confirm } from "@/components/confirm"
 import { Hint } from "@/components/hint"
 import { DataTable } from "@/components/data-table"
 import { Ago } from "@/components/clock"
+import { Split } from "@/components/sign"
 import { StateBadge } from "@/components/status"
 import { Waiting } from "@/components/waiting"
 import { Button } from "@/components/ui/button"
@@ -118,6 +119,7 @@ function ChannelCard({ channel, current, auto, versions, boxes, pending, onSet, 
     <Card>
       <CardHead icon={channel === "canary" ? Bird : Boxes} title={channel === "canary" ? "Canary" : "Stable"} badge={<><Badge variant="outline" className="font-mono">{current || "keine"}</Badge>{auto && <Badge variant="secondary">automatisch</Badge>}</>} hint={channel === "canary" ? "Bekommt neue Versionen zuerst." : "Alle Boxen, die nicht auf Canary stehen."} />
       <CardContent className="flex flex-col gap-3 text-sm">
+        {boxes.length > 0 && <Split parts={[{ n: behind.length, tone: "bad", label: "veraltet" }, { n: current ? boxes.length - behind.length : 0, tone: "ok", label: "aktuell" }, { n: current ? 0 : boxes.length, tone: "none", label: "ohne Version" }]} />}
         <p className={behind.length ? "text-destructive" : "text-muted-foreground"}>{!boxes.length ? "Keine Box" : behind.length ? `${behind.length} von ${count(boxes.length, "Box", "Boxen")} veraltet` : `${count(boxes.length, "Box", "Boxen")}, ${current ? "alle aktuell" : "ohne Version"}`}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={v} onValueChange={setV}>

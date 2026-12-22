@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronsDownUp, ChevronsUpDown, List, Map as MapIcon, MapPin, Search, X } from "lucide-react"
+import { ChevronsDownUp, ChevronsUpDown, List, Map as MapIcon, MapPin, MonitorSmartphone, Search, ShieldAlert, X } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { Group, useGroups } from "@/components/group"
 import { SiteMap, type MapPoint } from "@/components/site-map"
-import { SiteState } from "@/components/site-state"
+import { SiteCells, SiteState } from "@/components/site-state"
 import { Ago } from "@/components/clock"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -159,10 +159,11 @@ export default function SitesPage() {
                   <li key={s.Site.ID} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 transition-colors hover:bg-muted/40">
                     {/* the whole row is the link to the site; what stands above it keeps its own click */}
                     <Link to={`/sites/${s.Site.ID}`} className="min-w-0 flex-1 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset">{s.Site.Name}</Link>
-                    {s.findings > 0 && <Link to={`/findings?site=${s.Site.ID}`} className="relative z-10 text-xs font-semibold text-destructive hover:underline">{count(s.findings, "Befund", "Befunde")}</Link>}
+                    {s.findings > 0 && <Link to={`/findings?site=${s.Site.ID}`} className="relative z-10 flex items-center gap-1 text-xs font-semibold text-destructive hover:underline" title={count(s.findings, "Befund", "Befunde")} aria-label={count(s.findings, "Befund", "Befunde")}><ShieldAlert className="size-3.5" />{s.findings}</Link>}
                     <SiteState s={s} />
-                    <span className="w-full text-xs text-muted-foreground sm:w-52 sm:text-right">
-                      {s.Monitored} beobachtet · {count(s.Devices, "Gerät", "Geräte")}
+                    <span className="flex w-full items-center gap-4 text-xs text-muted-foreground sm:w-56 sm:justify-end">
+                      {s.Monitored > 0 && <SiteCells s={s} />}
+                      <span className="flex items-center gap-1 tabular-nums" title={count(s.Devices, "Gerät im Netz", "Geräte im Netz")}><MonitorSmartphone className="size-3.5" />{s.Devices}</span>
                     </span>
                   </li>
                 ))}

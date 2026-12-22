@@ -1,13 +1,14 @@
 import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Plus } from "lucide-react"
+import { Headset, Plus } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
 import { StateBadge, boxClass } from "@/components/status"
 import { Ago } from "@/components/clock"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Split } from "@/components/sign"
 import { get, type BoxRow, type BoxesData } from "@/lib/api"
 import { gb } from "@/lib/format"
 
@@ -28,8 +29,8 @@ export default function BoxesPage() {
     { id: "state", header: "Zustand", accessorFn: (r) => boxClass(r.State.Status, r.State.LastHeartbeat), cell: ({ row }) => <BoxState b={row.original} /> },
     { id: "hb", header: "Gemeldet", accessorFn: (r) => r.State.LastHeartbeat, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.LastHeartbeat} /></span> },
     { id: "agent", header: "Version", accessorFn: (r) => r.AgentVersion, meta: quiet, cell: ({ row }) => <span className="flex items-center gap-1.5"><span className="font-mono text-xs">{row.original.AgentVersion || "–"}</span>{row.original.Channel && row.original.Channel !== "stable" && <Badge variant="secondary">{row.original.Channel}</Badge>}</span> },
-    { id: "nb", header: "Techniker-Zugang", accessorFn: (r) => r.NetbirdOpStatus ?? "", meta: quiet, cell: ({ row }) => row.original.NetbirdOpStatus === "connected" ? <span className="font-mono text-xs">{row.original.NetbirdOpIP}</span> : <span className="text-muted-foreground">nicht verbunden</span> },
-    { id: "disk", header: "Platte frei", accessorFn: (r) => r.DiskFreeBytes, meta: { align: "right", className: "hidden lg:table-cell" }, cell: ({ row }) => <span className={row.original.DiskTotalBytes && row.original.DiskFreeBytes / row.original.DiskTotalBytes < 0.1 ? "font-semibold text-destructive" : "text-muted-foreground"}>{row.original.DiskTotalBytes ? `${gb(row.original.DiskFreeBytes)} von ${gb(row.original.DiskTotalBytes)} GB` : "–"}</span> },
+    { id: "nb", header: "Techniker-Zugang", accessorFn: (r) => r.NetbirdOpStatus ?? "", meta: quiet, cell: ({ row }) => row.original.NetbirdOpStatus === "connected" ? <span className="flex items-center gap-1.5 font-mono text-xs"><Headset className="size-4 text-primary" />{row.original.NetbirdOpIP}</span> : <span className="text-muted-foreground">nicht verbunden</span> },
+    { id: "disk", header: "Platte", accessorFn: (r) => (r.DiskTotalBytes ? r.DiskFreeBytes / r.DiskTotalBytes : 1), meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => { const b = row.original, free = b.DiskTotalBytes ? b.DiskFreeBytes / b.DiskTotalBytes : 1, tight = free < 0.1; return b.DiskTotalBytes ? <span className="flex items-center gap-2"><Split className="w-16" parts={[{ n: Math.round((1 - free) * 100), tone: tight ? "bad" : "plain", label: "% belegt" }, { n: Math.round(free * 100), tone: "none", label: "% frei" }]} /><span className={tight ? "font-semibold text-destructive" : "text-muted-foreground"}>{gb(b.DiskFreeBytes)} GB frei</span></span> : <span className="text-muted-foreground">–</span> } },
   ]
   const add = <Button asChild size="sm"><Link to="/keys"><Plus />Neue Box</Link></Button>
   return (

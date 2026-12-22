@@ -1,14 +1,15 @@
 import { useState } from "react"
 import { useNavigate } from "react-router"
 import { useMutation } from "@tanstack/react-query"
-import { Ban, Box as BoxIcon, KeyRound, MapPin, MoreHorizontal, SlidersHorizontal, Trash2, TriangleAlert } from "lucide-react"
+import { Ban, Box as BoxIcon, HardDrive, Headset, KeyRound, MapPin, MoreHorizontal, SlidersHorizontal, Tag, Trash2, TriangleAlert, Wifi, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { CardHead, Fact, Fold } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { CopyId } from "@/components/copy"
 import { FormDialog } from "@/components/form-dialog"
 import { Hint } from "@/components/hint"
-import { StateBadge } from "@/components/status"
+import { StatCard, StatGrid } from "@/components/stat-card"
+import { StateBadge, boxClass } from "@/components/status"
 import { Ago } from "@/components/clock"
 import { SealFingerprint } from "@/components/seal-fingerprint"
 import { Button } from "@/components/ui/button"
@@ -40,9 +41,19 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
     onError: (e) => toast.error(e.message),
   })
   const changed = v.name !== saved.name || v.channel !== saved.channel || v.mode !== saved.mode || v.subs !== saved.subs
+  const cls = boxClass(box.State.Status, box.State.LastHeartbeat), linked = box.NetbirdOpStatus === "connected", free = box.DiskFreeBytes, full = !!box.DiskTotalBytes && free / box.DiskTotalBytes < 0.1
   const old = !!box.Caps?.length && !box.Caps.includes("CAP_NET_BIND_SERVICE")
   const options = sites.map((s) => ({ id: s.ID, label: `${tenantNames[s.TenantID] ?? ""} · ${s.Name}` })).sort((a, b) => a.label.localeCompare(b.label, "de"))
   return (
+    <div className="flex flex-col gap-4">
+    <StatGrid>
+      <StatCard icon={cls === "silent" ? WifiOff : Wifi} label="Gemeldet" value={<Ago t={box.State.LastHeartbeat} />} tone={cls === "silent" ? "bad" : cls === "online" ? "ok" : undefined} line={box.UptimeS ? `läuft seit ${humanDur(box.UptimeS * 1000)}` : undefined} />
+      <StatCard icon={Headset} label="Techniker-Zugang" value={linked ? "verbunden" : box.NetbirdOpStatus === "not_configured" ? "wartet auf Key" : "nicht verbunden"} tone={linked ? "ok" : undefined}
+        line={linked && <span className="flex items-center gap-1 font-mono">{box.NetbirdOpIP}<CopyId id={`ssh root@${box.NetbirdOpIP}`} label="SSH-Befehl" /></span>} />
+      <StatCard icon={Tag} label="Version" value={box.AgentVersion || "–"} line={box.Channel || "stable"} />
+      <StatCard icon={HardDrive} label="Platte" value={box.DiskTotalBytes ? `${gb(free)} GB frei` : "–"} tone={full ? "bad" : undefined} line={box.DiskTotalBytes ? `von ${gb(box.DiskTotalBytes)} GB` : undefined}
+        bar={box.DiskTotalBytes ? [{ n: Math.round((1 - free / box.DiskTotalBytes) * 100), tone: full ? "bad" : "plain", label: "% belegt" }, { n: Math.round((free / box.DiskTotalBytes) * 100), tone: "none", label: "% frei" }] : undefined} />
+    </StatGrid>
     <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
       <Card>
         <CardHead icon={BoxIcon} title="Box" badge={<CopyId id={box.ID} label="Kennung der Box" />} action={
@@ -55,9 +66,6 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           </DropdownMenu>} />
         <CardContent className="flex flex-col gap-3">
           {old && <p className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />Die Installation ist älter als 0.5. Der Installer muss auf der Box einmal neu laufen, der Befehl steht am Standort unter „DNS-Sensor“.</p>}
-          <Fact k="Gemeldet"><Ago t={box.State.LastHeartbeat} /></Fact>
-          <Fact k="Version"><span className="font-mono text-[13px]">{box.AgentVersion || "–"}</span></Fact>
-          <Fact k={<span className="flex items-center gap-1.5">Techniker<Hint>Der Weg, über den Techniker auf die Box und ins Kundennetz kommen.</Hint></span>}>{box.NetbirdOpStatus === "connected" ? <span className="flex flex-wrap items-center gap-1"><StateBadge cls="ok" label="verbunden" /><span className="font-mono text-[13px]">{box.NetbirdOpIP}</span><CopyId id={`ssh root@${box.NetbirdOpIP}`} label="SSH-Befehl" /></span> : box.NetbirdOpStatus === "not_configured" ? none("wartet auf den Schlüssel") : none(box.NetbirdOpStatus || "nicht eingerichtet")}</Fact>
           <Fact k={<span className="flex items-center gap-1.5">Kunden-VPN<Hint>Hat der Kunde ein eigenes NetBird, verbindet ein Setup-Key die Box damit. Sie holt ihn genau einmal ab.</Hint></span>}>
             <span className="flex flex-wrap items-center gap-2">
               {box.NetbirdStatus === "connected" ? <><StateBadge cls="ok" label="verbunden" /><span className="font-mono text-[13px]">{box.NetbirdIP}</span></> : netbird ? none(netbird.ClaimedAt ? "Key abgeholt" : "Key wartet auf die Box") : box.NetbirdStatus && box.NetbirdStatus !== "not_configured" ? none(box.NetbirdStatus) : none("keines")}
@@ -71,8 +79,6 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           </Fact>
           <Fact k="Netz">{box.LAN?.length ? <span className="font-mono text-[13px]">{box.LAN.join(", ")}</span> : none("noch nicht gemeldet")}</Fact>
           <Fact k="Adresse">{box.LANIP ? <span className="font-mono text-[13px]">{box.LANIP}</span> : none("–")}</Fact>
-          <Fact k="Platte">{box.DiskTotalBytes ? `${gb(box.DiskFreeBytes)} von ${gb(box.DiskTotalBytes)} GB frei` : none("–")}</Fact>
-          <Fact k="Läuft seit">{box.UptimeS ? humanDur(box.UptimeS * 1000) : none("–")}</Fact>
           <Fold title="Technische Angaben">
             <Fact k="System" mono>{platform(box.OS, box.Arch)}</Fact>
             <Fact k="Angemeldet">{fmtDateTime(box.EnrolledAt)}</Fact>
@@ -118,6 +124,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
       </div>
       <Confirm open={ask === "revoke"} onOpenChange={(o) => { if (!o) setAsk(null) }} title="Box sperren?" action="Sperren" onConfirm={() => m.mutate({ path: `/api/boxes/${box.ID}/revoke` })}>Sie kann sich danach nicht mehr melden. Zurück geht es nur mit einem neuen Key.</Confirm>
       <Confirm open={ask === "delete"} onOpenChange={(o) => { if (!o) setAsk(null) }} title="Box löschen?" action="Löschen" onConfirm={() => m.mutate({ path: `/api/boxes/${box.ID}/delete` })}>Alles, was sie beobachtet, wird mit gelöscht. Die Geräteliste des Standorts bleibt.</Confirm>
+    </div>
     </div>
   )
 }

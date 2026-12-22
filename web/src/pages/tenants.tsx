@@ -7,6 +7,7 @@ import { StateBadge } from "@/components/status"
 import { CreateTenant } from "@/components/create"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Cells, watched } from "@/components/sign"
 import { get, type TenantRow } from "@/lib/api"
 import { count } from "@/lib/format"
 
@@ -16,10 +17,10 @@ export default function TenantsPage() {
   const q = useQuery({ queryKey: ["tenants"], queryFn: () => get<TenantRow[]>("/api/tenants") })
   const cols: ColumnDef<TenantRow, unknown>[] = [
     { id: "name", header: "Kunde", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="font-medium">{row.original.Name}</span> },
-    { id: "state", header: "Zustand", accessorFn: (r) => (r.attention ? r.attention + 1 : r.boxes ? 1 : 0), cell: ({ row }) => { const r = row.original; return r.attention ? <StateBadge cls="down" label={count(r.attention, "Störung", "Störungen")} /> : r.boxes ? <StateBadge cls="ok" label="alles online" /> : <Badge variant="secondary">keine Box</Badge> } },
+    { id: "state", header: "Zustand", accessorFn: (r) => (r.attention ? r.attention + 1 : r.boxes ? 1 : 0), cell: ({ row }) => { const r = row.original; return r.attention ? <StateBadge cls="down" label={count(r.attention, "Störung", "Störungen")} /> : r.boxes ? <StateBadge cls="ok" label="online" /> : <Badge variant="secondary">keine Box</Badge> } },
     { id: "sites", header: "Standorte", accessorFn: (r) => r.sites, meta: { align: "right", ...quiet } },
-    { id: "boxes", header: "Boxen online", accessorFn: (r) => r.boxesOnline, meta: { align: "right", ...quiet }, cell: ({ row }) => <span className={row.original.boxesOnline < row.original.boxes ? "font-semibold text-destructive" : ""}>{row.original.boxes ? `${row.original.boxesOnline} / ${row.original.boxes}` : "–"}</span> },
-    { id: "hosts", header: "Beobachtet", accessorFn: (r) => r.hosts, meta: { align: "right", ...quiet } },
+    { id: "boxes", header: "Boxen", accessorFn: (r) => r.boxesOnline, meta: quiet, cell: ({ row }) => <Cells parts={[{ n: row.original.boxes - row.original.boxesOnline, tone: "bad", label: "schweigt" }, { n: row.original.boxesOnline, tone: "ok", label: "online" }]} /> },
+    { id: "hosts", header: "Beobachtet", accessorFn: (r) => r.hosts, meta: quiet, cell: ({ row }) => <Cells parts={watched({ up: row.original.up, down: row.original.down, total: row.original.hosts })} /> },
     { id: "devices", header: "Geräte", accessorFn: (r) => r.devices, meta: { align: "right", ...quiet } },
   ]
   return (

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { Link, useNavigate } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Plus } from "lucide-react"
+import { Activity, Eye, MapPin, Plus, Siren } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
 import { StatCard, StatGrid } from "@/components/stat-card"
@@ -10,6 +10,7 @@ import { DataTable } from "@/components/data-table"
 import { siteColumns } from "@/components/site-state"
 import { CreateTenant } from "@/components/create"
 import { Ago } from "@/components/clock"
+import { watched } from "@/components/sign"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -49,11 +50,11 @@ export default function OverviewPage() {
 
       {!d ? (q.error ? <Waiting q={q} /> : <StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</StatGrid>) : (
         <StatGrid>
-          <StatCard label="Offene Störungen" value={open.length} tone={open.length ? "bad" : "ok"}
+          <StatCard icon={Siren} label="Offene Störungen" value={open.length} tone={open.length ? "bad" : "ok"}
             line={open.length ? [down && count(down, "Gerät ausgefallen", "Geräte ausgefallen"), silent && count(silent, "Box still", "Boxen still")].filter(Boolean).join(", ") : attention.length ? `${attention.length} quittiert` : "Alles ruhig"} />
-          <StatCard label="Beobachtet" value={n(d.Total)} to="/sites" line={d.Total ? `${d.Up} erreichbar${d.Maint ? `, ${d.Maint} in Wartung` : ""}` : `von ${count(d.Devices, "Gerät", "Geräten")}`} />
-          <StatCard label="Standorte" value={d.SitesTotal} to="/sites" line={d.Unassigned?.length ? `${count(d.Unassigned.length, "Box", "Boxen")} ohne Standort` : `${d.SitesOnline} von ${count(d.SitesWithBox, "Box", "Boxen")} online`} />
-          <StatCard label="Ereignisse 24 h" value={n(d.Events24h)} to="/events" line={d.Recent?.[0] ? <>{d.Recent[0].Title} <Ago t={d.Recent[0].occurred_at} /></> : "Keine"} />
+          <StatCard icon={Eye} label="Beobachtet" value={n(d.Total)} to="/sites" bar={d.Total ? [...watched({ up: d.Up, down: d.Down, total: d.Total - d.Maint }), { n: d.Maint, tone: "plain", label: "in Wartung" }] : undefined} line={d.Total ? `${d.Up} erreichbar${d.Maint ? `, ${d.Maint} in Wartung` : ""}` : `von ${count(d.Devices, "Gerät", "Geräten")}`} />
+          <StatCard icon={MapPin} label="Standorte" value={d.SitesTotal} to="/sites" bar={d.SitesTotal ? [{ n: d.SitesWithBox - d.SitesOnline, tone: "bad", label: "Box schweigt" }, { n: d.SitesOnline, tone: "ok", label: "online" }, { n: d.SitesTotal - d.SitesWithBox, tone: "none", label: "ohne Box" }] : undefined} line={d.Unassigned?.length ? `${count(d.Unassigned.length, "Box", "Boxen")} ohne Standort` : `${d.SitesOnline} von ${count(d.SitesWithBox, "Box", "Boxen")} online`} />
+          <StatCard icon={Activity} label="Ereignisse 24 h" value={n(d.Events24h)} to="/events" line={d.Recent?.[0] ? <>{d.Recent[0].Title} <Ago t={d.Recent[0].occurred_at} /></> : "Keine"} />
         </StatGrid>
       )}
 
@@ -95,8 +96,8 @@ export default function OverviewPage() {
       {d && (
         <Tabs defaultValue="sites">
           <TabsList>
-            <TabsTrigger value="sites">Standorte <Badge variant="secondary" className="ml-1">{d.SitesTotal}</Badge></TabsTrigger>
-            <TabsTrigger value="events">Ereignisse <Badge variant="secondary" className="ml-1">{d.Events24h}</Badge></TabsTrigger>
+            <TabsTrigger value="sites"><MapPin />Standorte <Badge variant="secondary" className="ml-1">{d.SitesTotal}</Badge></TabsTrigger>
+            <TabsTrigger value="events"><Activity />Ereignisse <Badge variant="secondary" className="ml-1">{d.Events24h}</Badge></TabsTrigger>
           </TabsList>
           <TabsContent value="sites" className="mt-3">
             <DataTable columns={siteColumns(true)} data={d.Cards ?? []} search={(r) => `${r.Site.Name} ${r.Tenant.Name} ${r.Box?.Name ?? ""}`} searchPlaceholder="Standort oder Kunde" rowTo={(r) => `/sites/${r.Site.ID}`} rowClass={(r) => r.Down ? "border-l-2 border-l-destructive" : ""} initialSort={[{ id: "state", desc: true }]}

@@ -1,13 +1,14 @@
 import type { ReactNode } from "react"
 import { Link } from "react-router"
 import { ChevronRight } from "lucide-react"
+import { Split, type Icon, type Part } from "@/components/sign"
 import { cn } from "@/lib/utils"
 
 // The numbers at the top of a page: label, big value, one line of what is behind it. A
 // card that leads somewhere is a link, one that filters the list below is a button that
 // stays pressed. `tone` is for what needs a person (bad) or is fine (ok).
-export function StatCard({ label, value, badge, line, tone, to, onClick, active }: {
-  label: string; value: ReactNode; badge?: ReactNode; line?: ReactNode; tone?: "ok" | "bad"; to?: string; onClick?: () => void; active?: boolean
+export function StatCard({ label, icon: I, sign, value, badge, line, bar, tone, to, onClick, active }: {
+  label: string; icon?: Icon; sign?: ReactNode; bar?: Part[]; value: ReactNode; badge?: ReactNode; line?: ReactNode; tone?: "ok" | "bad"; to?: string; onClick?: () => void; active?: boolean
 }) {
   const words = typeof value === "string" && value.length > 7 // a state or a date, not a number
   const cls = cn("group flex h-full min-w-0 flex-col gap-1 rounded-xl bg-card p-3 text-left ring-1 ring-foreground/10 sm:p-4",
@@ -16,10 +17,11 @@ export function StatCard({ label, value, badge, line, tone, to, onClick, active 
   const body = (
     <>
       <span className="flex min-h-5 items-center justify-between gap-2 text-xs text-muted-foreground sm:text-sm">
-        <span className="truncate">{label}</span>
+        <span className="flex min-w-0 items-center gap-1.5">{sign ?? (I && <I className={cn("size-4 shrink-0", tone === "bad" && "text-destructive", tone === "ok" && "text-primary")} />)}<span className="truncate">{label}</span></span>
         {badge ? <span className="hidden shrink-0 @3xl/main:inline-flex">{badge}</span> : to ? <ChevronRight className="size-4 shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100 motion-reduce:transition-none" /> : null}
       </span>
       <span className={cn("font-semibold tabular-nums", words ? "text-lg leading-8 @5xl/main:text-xl" : "text-2xl @5xl/main:text-3xl", tone === "bad" && "text-destructive", tone === "ok" && "text-primary")}>{value}</span>
+      {bar && <Split parts={bar} className="my-1" />}
       {line && <span className="mt-auto truncate text-xs text-muted-foreground sm:text-sm">{line}</span>}
     </>
   )

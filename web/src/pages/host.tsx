@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { EyeOff, Monitor, Wrench } from "lucide-react"
+import { Box, EyeOff, HeartPulse, History, Monitor, Radar, Wrench } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -58,11 +58,11 @@ export default function HostPage() {
         </div>
       ))}
       <StatGrid>
-        <StatCard label="Letzte 24 h" value={share(d.Availability)} tone={d.Availability >= 99.5 ? "ok" : d.Availability >= 0 && d.Availability < 90 ? "bad" : undefined} line={d.Rounds ? `${d.Failed} von ${n(d.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
-        {v.State.Since.startsWith("0001") ? <StatCard label="Zustand" value={d.Row.StateLabel} line="noch nicht geprüft" />
-          : <StatCard label={d.Row.StateLabel} value={<Ago t={v.State.Since} />} line={fmtDateTime(v.State.Since)} tone={d.Row.StateClass === "down" ? "bad" : undefined} />}
-        <StatCard label="Geprüft" value={!v.State.LastBoxTime || v.State.LastBoxTime.startsWith("0001") ? "noch nicht" : <Ago t={v.State.LastBoxTime} />} line={d.Row.Checks} />
-        <StatCard label="Box" value={<Ago t={d.Box.LastSeen} />} line={v.Suppressed ? `unterdrückt: ${v.Suppressed}` : behind ? `hinter ${behind}` : "gemeldet"} to={`/boxes/${d.Box.ID}`} />
+        <StatCard icon={History} bar={d.Rounds ? [{ n: d.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: d.Rounds - d.Failed, tone: "ok", label: "beantwortet" }] : undefined} label="Letzte 24 h" value={share(d.Availability)} tone={d.Availability >= 99.5 ? "ok" : d.Availability >= 0 && d.Availability < 90 ? "bad" : undefined} line={d.Rounds ? `${d.Failed} von ${n(d.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
+        {v.State.Since.startsWith("0001") ? <StatCard icon={HeartPulse} label="Zustand" value={d.Row.StateLabel} line="noch nicht geprüft" />
+          : <StatCard icon={HeartPulse} label={d.Row.StateLabel} value={<Ago t={v.State.Since} />} line={fmtDateTime(v.State.Since)} tone={d.Row.StateClass === "down" ? "bad" : undefined} />}
+        <StatCard icon={Radar} label="Geprüft" value={!v.State.LastBoxTime || v.State.LastBoxTime.startsWith("0001") ? "noch nicht" : <Ago t={v.State.LastBoxTime} />} line={d.Row.Checks} />
+        <StatCard icon={Box} label="Box" value={<Ago t={d.Box.LastSeen} />} line={v.Suppressed ? `unterdrückt: ${v.Suppressed}` : behind ? `hinter ${behind}` : "gemeldet"} to={`/boxes/${d.Box.ID}`} />
       </StatGrid>
       <Card><CardHead title="Erreichbarkeit" sub="je Stunde" /><CardContent><Hours hours={d.Hours ?? []} /></CardContent></Card>
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">

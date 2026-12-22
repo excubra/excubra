@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Ago } from "@/components/clock"
+import { Level } from "@/components/sign"
 import { Waiting } from "@/components/waiting"
 import { actorName } from "@/lib/audit"
 import { get, post, type SiteAI } from "@/lib/api"
@@ -27,11 +28,12 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
   if (!d) return <Waiting q={q} className="h-48" />
   const b = d.latest
   const riskCls = (r: string) => r === "hoch" ? "border-destructive/40 text-destructive" : r === "niedrig" ? "border-primary/40 text-primary" : "border-foreground/40"
+  const level = (r: string) => <Level s={r === "hoch" ? "high" : r === "niedrig" ? "low" : "medium"} />
   const sevCls = (s: string) => s === "high" ? "text-destructive" : s === "low" ? "text-muted-foreground" : ""
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={riskCls(b.Risk)}>Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
+        <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={"h-6 " + riskCls(b.Risk)}>{level(b.Risk)}Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
           hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}
           action={!d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">Anbieter einrichten</Link></Button> : d.scope !== "facts" ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
             : <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || d.busy}>{d.busy && <Spinner />}{d.busy ? "liest …" : "Jetzt einschätzen"}</Button>} />
@@ -42,7 +44,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
               <ol className="flex flex-col gap-2">
                 {b.Result.priorities.map((p, i) => (
                   <li key={i} className="grid grid-cols-[24px_1fr] gap-2 text-sm">
-                    <span className="font-mono text-xs text-muted-foreground">{i + 1}.</span>
+                    <span className="pt-0.5"><Level s={p.severity === "high" ? "high" : p.severity === "low" ? "low" : "medium"} /></span>
                     <div><div className={"font-medium " + sevCls(p.severity)}>{p.title}{p.device_id && <> · <Link className="font-normal underline" to={`/devices/${p.device_id}`}>Gerät</Link></>}</div><div className="text-muted-foreground">{p.why}</div><div>{p.action}</div></div>
                   </li>
                 ))}

@@ -8,19 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Ago } from "@/components/clock"
+import { Level, Sign } from "@/components/sign"
+import { findingKind } from "@/lib/finding-kind"
 import { failText, type FindingView } from "@/lib/api"
 import { fmtDateTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
-
-const SEVERITY: Record<FindingView["severity"], { label: string; cls: string }> = {
-  high: { label: "hoch", cls: "border-destructive/50 text-destructive" },
-  medium: { label: "mittel", cls: "border-foreground/40 text-foreground" },
-  low: { label: "niedrig", cls: "text-muted-foreground" },
-}
-
-export function SeverityBadge({ s, className }: { s: FindingView["severity"]; className?: string }) {
-  return <Badge variant="outline" className={cn("w-16 shrink-0", SEVERITY[s].cls, className)}>{SEVERITY[s].label}</Badge>
-}
 
 const target = (f: FindingView): AckTarget => ({ kind: "finding", id: f.id, since: f.firstSeen, title: f.title })
 
@@ -43,14 +35,15 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
   const picked = can.filter((f) => ticked.includes(f.id))
   const tick = (ids: string[], on: boolean) => setTicked((t) => on ? [...new Set([...t, ...ids])] : t.filter((x) => !ids.includes(x)))
   const row = (f: FindingView) => {
-    const shown = open[f.id] ?? (!byDevice && items.length <= 3)
+    const shown = open[f.id] ?? (!byDevice && items.length <= 3), kind = findingKind(f.rule), quiet = f.ack || f.resolvedAt
     return (
       <li key={f.id} className={f.ack || f.resolvedAt ? "opacity-70" : ""}>
         <div className="flex items-start gap-2 px-3 py-1.5 transition-colors hover:bg-muted/40">
           {!f.ack && !f.resolvedAt && <span className="flex h-7 items-center"><Checkbox checked={ticked.includes(f.id)} onCheckedChange={(on) => tick([f.id], !!on)} aria-label={`${f.title} auswählen`} /></span>}
           <button type="button" aria-expanded={shown} onClick={() => setOpen((o) => ({ ...o, [f.id]: !shown }))} className="flex min-h-7 min-w-0 flex-1 items-start gap-2 rounded py-0.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-            <SeverityBadge s={f.severity} className="mt-px" />
-            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{f.title}
+            <Sign icon={kind.icon} label={kind.label} tone={f.severity === "high" && !quiet ? "bad" : "plain"} className="size-6 rounded-md [&>svg]:size-3.5" />
+            <span className="flex h-6 items-center"><Level s={f.severity} /></span>
+            <span className="min-w-0 flex-1 pt-0.5 text-sm font-medium wrap-anywhere">{f.title}
               {f.ackLapsed && <Badge variant="outline" className="ml-2 border-destructive/40 text-destructive">wieder offen</Badge>}
               {f.awaySince && <Badge variant="secondary" className="ml-2">Gerät aus</Badge>}
             </span>
@@ -62,11 +55,12 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
             : <Button variant="outline" size="icon-sm" title="Quittieren" aria-label={`Quittieren: ${f.title}`} onClick={() => setAck([target(f)])}><Check /></Button>)}
         </div>
         {shown && (
-          <div className="flex flex-col gap-1.5 px-3 pb-3 text-sm sm:pl-10">
+          <div className="flex flex-col gap-1.5 px-3 pb-3 text-sm sm:pl-[4.75rem]">
             <p className="max-w-[80ch] wrap-anywhere text-muted-foreground">{f.detail}</p>
             {f.ackLapsed && <p>War quittiert von {f.ackLapsed.actor}{f.ackLapsed.note ? `: „${f.ackLapsed.note}“` : ""}. {f.ackLapsed.why}.</p>}
             {f.ack && <p>{f.ack.actor}{f.ack.note ? `: „${f.ack.note}“` : " hat quittiert"}</p>}
             <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+              <span>{kind.label}</span>
               {f.source && <span>{f.source}</span>}
               <span>seit {fmtDateTime(f.firstSeen)}</span>
               {f.resolvedAt ? <span>behoben {fmtDateTime(f.resolvedAt)}</span> : f.awaySince ? <span>Gerät zuletzt im Netz <Ago t={f.awaySince} /></span> : <span>geprüft <Ago t={f.lastSeen} /></span>}

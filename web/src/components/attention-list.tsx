@@ -1,17 +1,19 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { AlertTriangle, Check, Undo2 } from "lucide-react"
+import { AlertTriangle, Check, ListX, MapPinOff, PlugZap, Undo2, Unplug, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { AckDialog, undoAck, type AckTarget } from "@/components/ack-dialog"
 import { CardHead } from "@/components/card-head"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Dot } from "@/components/status"
+import { Sign, type Icon } from "@/components/sign"
 import { Ago } from "@/components/clock"
 import { failText, type Attention } from "@/lib/api"
 
 const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort", connector_failed: "Konnektor liest nicht", blocklist_stale: "veraltet" }
+
+const KIND_ICON: Record<string, Icon> = { host_down: Unplug, box_silent: WifiOff, box_unassigned: MapPinOff, connector_failed: PlugZap, blocklist_stale: ListX }
 
 // The problems that need a person, with a way to say "seen". Acknowledged ones stay
 // listed but muted; the server drops the acknowledgement when the problem ends.
@@ -27,7 +29,7 @@ export function AttentionCard({ items, onChanged }: { items: Attention[]; onChan
       <CardContent className="grid grid-cols-1 gap-2 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3">
         {[...open, ...items.filter((a) => a.ack)].map((a) => (
           <div key={a.kind + a.id} className={"relative flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-muted/40 " + (a.ack ? "opacity-60" : "")}>
-            <Dot cls={a.ack ? "" : "down"} className="shrink-0" />
+            <Sign icon={KIND_ICON[a.kind] ?? AlertTriangle} tone={a.ack ? "plain" : "bad"} className="size-10 [&>svg]:size-5" />
             <div className="min-w-0 flex-1">
               {/* the whole tile is the link; the button beside it keeps its own click */}
               <Link to={a.href} className="block truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50">{a.name}</Link>

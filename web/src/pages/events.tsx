@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { X } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { EventLegend, EventList, eventKinds } from "@/components/event-list"
+import { EventStrip } from "@/components/event-strip"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
@@ -45,13 +46,16 @@ export default function EventsPage() {
           <SelectTrigger size="sm" aria-label="Art" className="min-w-36 flex-1 sm:w-52 sm:flex-none"><SelectValue placeholder="Alle Arten" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__all">Alle Arten</SelectItem>
-            {Object.entries(eventKinds).map(([t, k]) => <SelectItem key={t} value={t}>{k.label}</SelectItem>)}
+            {Object.entries(eventKinds).map(([t, k]) => <SelectItem key={t} value={t}><k.icon className="size-4" />{k.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Gerät, Kunde, Standort" aria-label="Ereignisse durchsuchen" className="h-8 w-full sm:w-56" />
         {site && <Button variant="secondary" size="sm" onClick={() => set("site", "")}>{all[0]?.SiteName || "Standort"}<X /></Button>}
         {narrowed && <Button variant="ghost" size="sm" onClick={() => { setFilter(""); setParams(range === "24h" ? {} : { range }, { replace: true }) }}>Zurücksetzen</Button>}
       </div>
+
+      {/* only when every event is here: a part of them would draw a quiet past */}
+      {q.data && all.length > 0 && total <= all.length && <EventStrip events={rows} range={range} now={q.dataUpdatedAt} />}
 
       {!q.data ? <Waiting q={q} className="h-96" /> : <EventList events={rows} emptyTitle={all.length || narrowed ? "Nichts gefunden" : "Alles ruhig"} />}
     </>

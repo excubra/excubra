@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Bot, FileText, Plus, ShieldAlert } from "lucide-react"
+import { Activity, Bot, FileText, MapPin, Plus, ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { PinButton } from "@/components/pin-button"
@@ -41,12 +41,12 @@ export default function TenantPage() {
           <CreateSite tenantId={d.tenant.ID} trigger={<Button size="sm"><Plus />Standort anlegen</Button>} />
         </>} />
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">Standorte</h2>
+        <h2 className="flex items-center gap-2 text-base font-semibold"><MapPin className="size-4" />Standorte</h2>
         <DataTable columns={siteColumns(false)} data={d.sites ?? []} rowTo={(r) => `/sites/${r.Site.ID}`} rowClass={(r) => r.Down ? "border-l-2 border-l-destructive" : ""} initialSort={[{ id: "state", desc: true }]}
           emptyTitle="Noch kein Standort" emptyAction={<CreateSite tenantId={d.tenant.ID} trigger={<Button size="sm"><Plus />Ersten Standort anlegen</Button>} />} />
       </section>
       <section className="flex flex-col gap-3">
-        <h2 className="text-base font-semibold">Ereignisse, letzte 24 Stunden</h2>
+        <h2 className="flex items-center gap-2 text-base font-semibold"><Activity className="size-4" />Ereignisse, letzte 24 Stunden</h2>
         <EventList events={d.events ?? []} footer={<Link className="underline" to={`/events?tenant=${d.tenant.ID}`}>Alle Ereignisse</Link>} />
       </section>
       <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />
