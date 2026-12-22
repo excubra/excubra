@@ -200,6 +200,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/tenants/{id}", s.auth(s.apiTenant))
 	mux.Handle("GET /api/tenants/{id}/report", s.auth(s.apiTenantReport))
 	mux.Handle("GET /api/tenants/{id}/report.md", s.auth(s.tenantReportMarkdown))
+	mux.Handle("GET /api/tenants/{id}/prevention", s.auth(s.apiPrevention))
+	mux.Handle("GET /api/tenants/{id}/prevention.pdf", s.auth(s.preventionPDF))
 	mux.Handle("POST /api/tenants", s.auth(s.tenantCreate))
 	mux.Handle("POST /api/tenants/{id}/sites", s.auth(s.siteCreate))
 	mux.Handle("GET /api/sites/{id}", s.auth(s.apiSite))

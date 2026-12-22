@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Download, Printer } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { Wordmark } from "@/components/logo"
+import { PrintSheet } from "@/components/print-sheet"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -70,7 +71,7 @@ export default function ReportPage() {
       {q.isError && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
       {!r && !q.isError && <Skeleton className="h-96" />}
       {r && (
-        <article className="ex0-report flex max-w-5xl flex-col gap-6">
+        <PrintSheet><article className="ex0-report flex max-w-5xl flex-col gap-6">
           <header>
             <Wordmark className="mb-6 hidden h-6 print:block" />
             <h1 className="text-xl font-semibold">Monatsbericht {new Date(r.from).toLocaleDateString("de-DE", { month: "long", year: "numeric" })} · {r.tenantName}</h1>
@@ -105,7 +106,7 @@ export default function ReportPage() {
             {r.security.open?.length ? <Table head={["Stufe", "Was", "Gerät", "Standort", "seit"]} rows={r.security.open.map((f) => [sev[f.severity] ?? f.severity, f.title, f.device || "–", siteName(f.siteId), day(f.firstSeen)])} /> : <p className="text-sm text-muted-foreground">Keine.</p>}
           </section>
           <p className="text-xs text-muted-foreground">Verfügbarkeit ist der Anteil der überwachten Zeit, in der ein System erreichbar war. Geplante Wartungsfenster zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag.</p>
-        </article>
+        </article></PrintSheet>
       )}
     </>
   )

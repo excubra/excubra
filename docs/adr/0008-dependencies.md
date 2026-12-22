@@ -43,6 +43,7 @@ Explicitly **not** used, and why:
 | `x/crypto` (argon2/bcrypt) | `crypto/pbkdf2` (SHA-256, 600 000 iterations) — OWASP-acceptable, stdlib since Go 1.24 |
 | a TOTP library | RFC 6238 is 40 lines on `crypto/hmac` |
 | cosign / Sigstore clients | `crypto/ecdsa` verification of cosign's blob signature (ADR-0006) |
+| a PDF library | `internal/server/pdf`: text, lines and shapes on A4, standard fonts only (ADR-0028) |
 | a UUID/ULID library | `internal/id` (crypto/rand + base32) |
 | a JS framework on the server | `html/template` for login and status pages; the console itself is a React app built at build time and embedded (ADR-0013) |
 

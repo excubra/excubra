@@ -832,7 +832,7 @@ func finding(sv rules.Service, q Query, r *Result) rules.Finding {
 			p += fmt.Sprintf(" (CVSS %.1f)", c.Score)
 		}
 		if c.Summary != "" {
-			p += ": " + c.Summary
+			p += ": " + strings.TrimSuffix(c.Summary, ".") // the sentence around it ends with one
 		}
 		parts = append(parts, p)
 	}

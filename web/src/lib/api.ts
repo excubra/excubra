@@ -209,6 +209,11 @@ export interface FindingView {
   rule: string; key: string; severity: "high" | "medium" | "low"; title: string; detail: string; evidence: Record<string, unknown>
   firstSeen: string; lastSeen: string; resolvedAt: string | null; ack?: AckView
 }
+export interface PreventionPoint { n?: number; title: string; detail: string; refs?: string[]; devices: string[]; since: string }
+export interface PreventionSheet {
+  tenantId: string; tenant: string; generated: string; box: string[]; boxNote: string; decoyNote: string; known: PreventionPoint[]
+  levels: { severity: FindingView["severity"]; label: string; what: string; points: PreventionPoint[] }[]
+}
 export interface FindingsData { open: FindingView[]; resolved?: FindingView[]; counts: Record<string, number> }
 export interface SamplePoint { at: string; value: number }
 export interface RemoteAccessRow { SiteID: string; TenantID: string; BoxID: string; CIDR: string; Enabled: boolean; State: "key" | "joining" | "wiring" | "active" | "off" | "error"; Detail: string; PeerID: string; PeerIP: string; NetworkID: string; ResourceID: string; RouterID: string; RequestedBy: string; CreatedAt: string; UpdatedAt: string }

@@ -41,18 +41,28 @@ maintenance windows as events.
    CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at
    the moment of the request and says so. The Markdown is German and has a
    golden file (`fixtures/report/monthly.md`).
-5. **The prevention list prints the same way** (added 2026-12-22). Console:
-   Prävention → PDF at the customer, or Kunde → Präventionsliste: the customer's
-   open findings as a sheet to go through together, worst first, the same finding
-   on several devices as one point, with a box to tick for what was decided. It
-   reads `/api/findings`, stores nothing, and leaves out what is the house's own:
-   who acknowledged a point and the note they left, and how EX0 itself is set up.
-   Findings on our own box stand apart, next to why its decoy ports look open.
+5. **The prevention list** (added 2026-12-22, the file the same day). Console:
+   Prävention → PDF at the customer downloads it, Kunde → Präventionsliste shows it
+   first: the customer's open findings as a sheet to go through together, worst
+   first, the same finding on several devices as one point, with a box to tick for
+   what was decided. It stores nothing and leaves out what is the house's own: who
+   acknowledged a point and the note they left, and how EX0 itself is set up. Known
+   vulnerabilities say in one German sentence what to do instead of quoting the
+   database. Findings on our own box stand apart, next to why its decoy ports look
+   open. The server decides what is on the sheet; page and file show the same.
+6. **The file comes from the server** (`GET /api/tenants/{id}/prevention.pdf`,
+   audited as `prevention.download`). The first version left it to the browser's
+   print and lost its margins as soon as the dialog said "no margins": what a
+   customer gets must not hang on a setting we do not see. `internal/server/pdf`
+   writes it with the standard library: text in the two Helvetica faces every
+   reader has, lines, filled shapes; a test measures that nothing leaves the
+   margins. Pages that are still printed carry their margins in the sheet.
 
 ## Rejected
 
-- **A report generator with templates or PDF rendering on the server.** A
-  dependency (ADR-0008) for what the browser's print does.
+- **A report generator with templates, or a PDF library.** A dependency (ADR-0008)
+  for a few pages of text. Rendering a PDF on the server at all was rejected here
+  too at first; §6 says what changed that.
 - **Storing monthly figures.** A second truth beside the events that drifts from
   them the first time a host is renamed.
 - **Sending it by mail on the first of the month.** The server sends nothing to

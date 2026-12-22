@@ -183,10 +183,22 @@ html { color-scheme: dark; }
 /* A light console (someone switched the theme) wants the tiles as they are. */
 html[data-theme="light"] .ex0-map .leaflet-tile-pane, .light .ex0-map .leaflet-tile-pane { filter: none; }
 
+@media screen {
+  .ex0-sheet, .ex0-sheet > tbody, .ex0-sheet > tbody > tr, .ex0-sheet > tbody > tr > td { display: block; }
+  .ex0-sheet > thead, .ex0-sheet > tfoot { display: none; }
+}
+
 /* What a customer gets prints on paper: no sidebar, no frame, black on white; only
    the zero of the mark and the severity keep their colour. */
 @media print {
-  @page { size: A4; margin: 16mm 14mm; @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 8pt "Geist Variable", sans-serif; color: #777; } }
+  /* only the room for the page number is asked for; the margins are in the sheet */
+  @page { size: A4; margin: 0 0 11mm; @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 8pt "Geist Variable", sans-serif; color: #777; padding-right: 15mm; } }
+  .ex0-sheet { width: 100%; table-layout: fixed; }
+  .ex0-sheet > thead, .ex0-sheet > tfoot { break-inside: avoid; }
+  .ex0-sheet > thead > tr > td { height: 14mm; }
+  .ex0-sheet > tfoot > tr > td { height: 6mm; }
+  .ex0-sheet > tbody > tr, .ex0-sheet > tbody > tr > td { break-inside: auto; }
+  .ex0-sheet > tbody > tr > td { padding: 0 15mm; }
   [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sonner-toaster] { display: none !important; }
   html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
   .ex0-report, .ex0-report * { color: #000 !important; border-color: #bbb !important; }

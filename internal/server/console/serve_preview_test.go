@@ -130,6 +130,32 @@ func seedPreview(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
+	// Old software with known vulnerabilities, as the CVE match words it: the long
+	// English text stays in the console, the customer's sheet says what to do.
+	onDevices, err := f.st.OpenFindings(ctx, "ten_muster")
+	must(t, err)
+	old := []struct{ name, title, more string }{
+		{"dropbear 2016.73", "11 bekannte Schwachstellen, höchste CVSS 9.8", ""},
+		{"lighttpd 1.4.38", "2 bekannte Schwachstellen, höchste CVSS 9.8", ""},
+		{"OpenSSH 7.6", "40 bekannte Schwachstellen, eine wird aktiv ausgenutzt", `"exploited":["CVE-2026-0002"],`},
+		{"nginx 1.14.0", "9 bekannte Schwachstellen, höchste CVSS 7.7", `"package":"Debian:10 nginx 1.14.0","fixedby":1,`},
+	}
+	for i, o := range old {
+		ids := map[string]bool{}
+		for _, fd := range onDevices {
+			if len(ids) < 1+i%3 && !ids[fd.DeviceID] {
+				ids[fd.DeviceID] = true
+				fix := ""
+				if strings.Contains(o.more, "fixedby") {
+					fix = `,"fixed":"1.14.0-3"`
+				}
+				must(t, f.st.UpsertFinding(ctx, store.Finding{ID: fmt.Sprintf("fnd_preview%d%s", i, fd.DeviceID), TenantID: fd.TenantID, SiteID: fd.SiteID, DeviceID: fd.DeviceID, ConnectorID: "vuln", Rule: "vuln.known", Key: o.name, Severity: "high", Title: o.name + ": " + o.title,
+					Detail:   "Für " + o.name + " sind Schwachstellen bekannt (Quelle: NVD). Die wichtigsten: CVE-2026-0001 (CVSS 9.8): The server in this product allows remote attackers to execute arbitrary code via a crafted request. Auf eine aktuelle Version bringen.",
+					Evidence: json.RawMessage(`{` + o.more + `"cves":[{"id":"CVE-2026-0001","score":9.8` + fix + `},{"id":"CVE-2026-0002","score":8.8},{"id":"CVE-2026-0003","score":7.5},{"id":"CVE-2026-0004"}]}`)}, now))
+			}
+		}
+	}
+
 	// One point everybody knows about already.
 	found, err := f.st.OpenFindings(ctx, "ten_muster")
 	must(t, err)

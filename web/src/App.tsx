@@ -66,7 +66,7 @@ export default function App() {
           <div className="hidden sm:block"><Clock /></div>
         </header>
         <main id="main" className="flex-1 overflow-y-auto print:overflow-visible">
-          <div className="flex flex-col gap-6 p-4 md:p-6 print:p-0">
+          <div className="flex flex-col gap-6 p-4 md:p-6 print:block print:p-0">
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/tenants" element={<TenantsPage />} />

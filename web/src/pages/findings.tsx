@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react"
-import { Link } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronsDownUp, ChevronsUpDown, FileDown, Search } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
@@ -96,7 +95,7 @@ export default function FindingsPage() {
           {groups.map((g) => (
             <Group key={g.id} open={isOpen(g.id)} onToggle={() => toggle(g.id)} tone={g.high ? "bad" : "plain"}
               title={g.name}
-              action={<Button size="sm" variant="ghost" asChild><Link to={`/tenants/${g.id}/prevention`} title="Liste für das Kundengespräch, als PDF"><FileDown />PDF</Link></Button>}
+              action={<Button size="sm" variant="ghost" asChild><a href={`/api/tenants/${g.id}/prevention.pdf`} title="Liste für das Kundengespräch herunterladen"><FileDown />PDF</a></Button>}
               meta={<>{g.items.length} Finding{g.items.length === 1 ? "" : "s"}{g.high ? <span className="text-destructive"> · {g.high} hoch</span> : null}{g.unacked !== g.items.length ? ` · ${g.items.length - g.unacked} quittiert` : ""}</>}>
               <div className="p-3">
                 <FindingsList items={g.items} onChanged={refresh} />
