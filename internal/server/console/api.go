@@ -244,10 +244,18 @@ func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
 			out.Sites = append(out.Sites, c)
 		}
 	}
-	for _, e := range d.Recent {
-		if e.TenantID == t.ID {
-			out.Events = append(out.Events, e)
-		}
+	now := s.Now()
+	evs, err := s.Store.RecentEvents(ctx, t.ID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(time.Minute), Limit: recentShown})
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	siteNames := map[string]string{}
+	for _, c := range out.Sites {
+		siteNames[c.Site.ID] = c.Site.Name
+	}
+	for _, ev := range evs {
+		out.Events = append(out.Events, recentEvent{Event: ev, TenantName: t.Name, SiteName: siteNames[ev.SiteID], Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -381,23 +389,25 @@ func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 5000 {
 		limit = n
 	}
+	want := store.EventQuery{Since: since, Until: now.Add(time.Minute), SiteID: q.Get("site"), HostID: q.Get("host"), Type: event.Type(q.Get("type")), Limit: limit}
 	var out []recentEvent
+	total := 0
 	for _, t := range tm {
 		if tid := q.Get("tenant"); tid != "" && t.ID != tid {
 			continue
 		}
-		evs, err := s.Store.Events(ctx, t.ID, since, now.Add(time.Minute), q.Get("host"), limit)
+		evs, err := s.Store.RecentEvents(ctx, t.ID, want)
 		if err != nil {
 			s.fail(w, r, err, http.StatusInternalServerError)
 			return
 		}
+		n, err := s.Store.CountEvents(ctx, t.ID, want)
+		if err != nil {
+			s.fail(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		total += n
 		for _, ev := range evs {
-			if ty := q.Get("type"); ty != "" && string(ev.Type) != ty {
-				continue
-			}
-			if sid := q.Get("site"); sid != "" && ev.SiteID != sid {
-				continue
-			}
 			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
 			if site, ok := sm[ev.SiteID]; ok {
 				re.SiteName = site.Name
@@ -409,7 +419,7 @@ func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 	if len(out) > limit {
 		out = out[:limit]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"range": rng, "events": out})
+	writeJSON(w, http.StatusOK, map[string]any{"range": rng, "events": out, "total": total})
 }
 
 // ---- boxes -------------------------------------------------------------------------------

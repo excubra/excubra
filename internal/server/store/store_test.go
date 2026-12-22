@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -741,6 +742,53 @@ func TestEventsSinceAWholeSecond(t *testing.T) {
 		}
 		if len(got) != c.want {
 			t.Errorf("%s: %d events, want %d", c.name, len(got), c.want)
+		}
+	}
+}
+
+// A list for a person starts with the newest event, also across days; the limit
+// leaves out the oldest, and the filters see everything in the range.
+func TestRecentEventsNewestFirst(t *testing.T) {
+	st := open(t)
+	day := time.Date(2026, 12, 20, 23, 59, 0, 0, time.UTC)
+	add := func(after time.Duration, ty event.Type, site, host string) string {
+		at := day.Add(after)
+		ev := event.Event{ID: id.NewSortable("evt", at), Type: ty, OccurredAt: at, ReceivedAt: at, TenantID: "ten_a", SiteID: site, HostID: host}
+		must(t, st.InsertEvent(ctx, ev, []byte("{}"), nil, at))
+		return ev.ID
+	}
+	down := add(0, event.HostDown, "site_a", "host_a")
+	fresh := add(30*time.Second, event.DeviceNew, "site_b", "")
+	up := add(2*time.Minute, event.HostUp, "site_a", "host_a") // the next day
+	window := add(3*time.Minute, event.MaintenanceStarted, "", "")
+	for _, c := range []struct {
+		name string
+		q    EventQuery
+		want []string
+		all  int
+	}{
+		{"everything", EventQuery{}, []string{window, up, fresh, down}, 4},
+		{"the newest three", EventQuery{Limit: 3}, []string{window, up, fresh}, 4},
+		{"a site", EventQuery{SiteID: "site_a"}, []string{up, down}, 2},
+		{"a site and its customer", EventQuery{SiteID: "site_a", TenantWide: true}, []string{window, up, down}, 3},
+		{"a host", EventQuery{HostID: "host_a", Limit: 1}, []string{up}, 2},
+		{"a kind", EventQuery{Type: event.HostDown}, []string{down}, 1},
+		{"the first day", EventQuery{Until: day.Add(time.Minute)}, []string{fresh, down}, 2},
+	} {
+		c.q.Since = day.Add(-time.Hour)
+		if c.q.Until.IsZero() {
+			c.q.Until = day.Add(time.Hour)
+		}
+		evs, err := st.RecentEvents(ctx, "ten_a", c.q)
+		must(t, err)
+		n, err := st.CountEvents(ctx, "ten_a", c.q)
+		must(t, err)
+		got := make([]string, 0, len(evs))
+		for _, e := range evs {
+			got = append(got, e.ID)
+		}
+		if !slices.Equal(got, c.want) || n != c.all {
+			t.Errorf("%s: %v of %d, want %v of %d", c.name, got, n, c.want, c.all)
 		}
 	}
 }

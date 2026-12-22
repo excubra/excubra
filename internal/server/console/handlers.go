@@ -70,6 +70,9 @@ type statusData struct {
 	Chart        chartData
 }
 
+// recentShown is how many events the overview and a customer's page list.
+const recentShown = 20
+
 // recentEvent is an event with the names the dashboard shows.
 type recentEvent struct {
 	event.Event
@@ -334,10 +337,16 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 			tb.Sites = append(tb.Sites, siteBlock{Site: st, Boxes: boxesBySite[st.ID], Hosts: hostsBySite[st.ID]})
 		}
 		d.Tenants = append(d.Tenants, tb)
-		evs, err := s.Store.Events(ctx, t.ID, now.Add(-24*time.Hour), now.Add(time.Minute), "", 50)
+		day := store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(time.Minute), Limit: recentShown}
+		evs, err := s.Store.RecentEvents(ctx, t.ID, day)
 		if err != nil {
 			return d, err
 		}
+		total, err := s.Store.CountEvents(ctx, t.ID, day)
+		if err != nil {
+			return d, err
+		}
+		d.Events24h += total
 		for _, ev := range evs {
 			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
 			if site, ok := sm[ev.SiteID]; ok {
@@ -347,9 +356,8 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 		}
 	}
 	sort.Slice(d.Recent, func(i, j int) bool { return d.Recent[i].OccurredAt.After(d.Recent[j].OccurredAt) })
-	d.Events24h = len(d.Recent)
-	if len(d.Recent) > 20 {
-		d.Recent = d.Recent[:20]
+	if len(d.Recent) > recentShown {
+		d.Recent = d.Recent[:recentShown]
 	}
 	if err := s.siteCards(ctx, &d); err != nil {
 		return d, err
@@ -513,12 +521,12 @@ func (s *Server) buildHost(ctx context.Context, hostID, tab string) (hostData, e
 		return hostData{}, err
 	}
 	d.Rounds, d.Failed, d.Availability, d.Hours = av.Rounds, av.Failed, av.Pct, av.Hours
-	evs, err := s.Store.Events(ctx, v.TenantID, now.Add(-24*time.Hour), now.Add(time.Minute), v.ID, 100)
+	evs, err := s.Store.RecentEvents(ctx, v.TenantID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(time.Minute), HostID: v.ID, Limit: 100})
 	if err != nil {
 		return hostData{}, err
 	}
-	for i := len(evs) - 1; i >= 0; i-- { // newest first
-		d.Events = append(d.Events, recentEvent{Event: evs[i], TenantName: d.Tenant.Name, SiteName: d.Site.Name, Class: eventClass(evs[i]), Title: eventTitle(evs[i]), Info: eventInfo(evs[i])})
+	for _, ev := range evs {
+		d.Events = append(d.Events, recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: d.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)})
 	}
 	d.Tab = tab
 	if d.Tab != "verlauf" && d.Tab != "einstellungen" {

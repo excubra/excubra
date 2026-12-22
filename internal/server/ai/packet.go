@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -168,11 +169,9 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 			pk.Findings = append(pk.Findings, PFinding{DeviceID: f.DeviceID, Source: source(f.ConnectorID), Rule: f.Rule, Severity: f.Severity, Title: f.Title, Detail: f.Detail, Since: rel(f.FirstSeen, now), Acked: acked})
 		}
 	}
-	if evs, err := s.Store.Events(ctx, tenant.ID, now.Add(-24*time.Hour), now, "", 500); err == nil {
+	if evs, err := s.Store.RecentEvents(ctx, tenant.ID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now, SiteID: site.ID, Limit: maxEvents}); err == nil {
+		slices.Reverse(evs) // the latest of the day, told in the order they happened
 		for _, e := range evs {
-			if e.SiteID != site.ID || len(pk.Events) >= maxEvents {
-				continue
-			}
 			pk.Events = append(pk.Events, PEvent{At: e.OccurredAt.In(s.Loc).Format("15:04"), Type: string(e.Type), DeviceID: e.DeviceID, HostID: e.HostID, Severity: string(e.Severity)})
 		}
 	}

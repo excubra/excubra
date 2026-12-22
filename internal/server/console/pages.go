@@ -434,22 +434,17 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		}
 	}
 
-	evs, err := s.Store.Events(ctx, site.TenantID, now.Add(-24*time.Hour), now.Add(time.Minute), "", 300)
+	evs, err := s.Store.RecentEvents(ctx, site.TenantID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(time.Minute), SiteID: site.ID, TenantWide: true, Limit: 300})
 	if err != nil {
 		return siteData{}, err
 	}
-	for i := len(evs) - 1; i >= 0; i-- {
-		ev := evs[i]
-		if ev.SiteID != "" && ev.SiteID != site.ID {
-			continue
-		}
+	for _, ev := range evs {
 		re := recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
 		if re.Class == "down" {
 			d.Red++
 		}
 		d.Events = append(d.Events, re)
 	}
-	sort.SliceStable(d.Events, func(i, j int) bool { return d.Events[i].OccurredAt.After(d.Events[j].OccurredAt) })
 
 	if d.Chart, err = s.buildChart(ctx, []string{site.TenantID}, "", rng, now); err != nil {
 		return siteData{}, err
@@ -672,11 +667,13 @@ func (s *Server) siteCards(ctx context.Context, d *statusData) error {
 			default:
 				c.Class = "ok"
 			}
-			for i := range d.Recent {
-				if d.Recent[i].SiteID == sb.Site.ID {
-					c.Last = &d.Recent[i]
-					break
-				}
+			now := s.Now()
+			last, err := s.Store.RecentEvents(ctx, tb.Tenant.ID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now.Add(time.Minute), SiteID: sb.Site.ID, Limit: 1})
+			if err != nil {
+				return err
+			}
+			for _, ev := range last {
+				c.Last = &recentEvent{Event: ev, TenantName: tb.Tenant.Name, SiteName: sb.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
 			}
 			d.Cards = append(d.Cards, c)
 		}

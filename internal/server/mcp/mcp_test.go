@@ -9,10 +9,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
+
+// More events than one answer holds: the oldest are left out, not the outage of a
+// minute ago.
+func TestTheNewestEventsReachASession(t *testing.T) {
+	r := newRollout(t)
+	ctx := context.Background()
+	must(t, r.st.CreateTenant(ctx, store.Tenant{ID: "ten_muster", Name: "Muster GmbH", CreatedAt: r.now}))
+	must(t, r.st.SetTenantAI(ctx, "ten_muster", store.AIScopeFacts))
+	add := func(ty event.Type, at time.Time) {
+		must(t, r.st.InsertEvent(ctx, event.Event{ID: id.NewSortable("evt", at), Type: ty, OccurredAt: at, TenantID: "ten_muster"}, []byte("{}"), nil, at))
+	}
+	for i := range 310 {
+		add(event.DeviceNew, r.now.Add(-20*time.Hour).Add(time.Duration(i)*time.Second))
+	}
+	add(event.HostDown, r.now.Add(-time.Minute))
+	out, err := r.s.call(ctx, "ex0_events", map[string]any{"tenant_id": "ten_muster"})
+	must(t, err)
+	var evs []struct{ Type string }
+	must(t, json.Unmarshal([]byte(out), &evs))
+	if len(evs) != 300 || evs[0].Type != string(event.HostDown) {
+		t.Fatalf("%d events, the first is %+v; the outage of a minute ago comes first", len(evs), evs[0])
+	}
+}
 
 // A session talks to the server over a pipe: initialize, list the tools, read a
 // site's situation, store an assessment, see it as a brief and as findings.

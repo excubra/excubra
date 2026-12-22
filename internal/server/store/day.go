@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -132,6 +133,104 @@ func (s *Store) Events(ctx context.Context, tenantID string, since, until time.T
 		}
 	}
 	return out, nil
+}
+
+// EventQuery says which of a tenant's events a list for a person shows. Empty
+// fields do not filter.
+type EventQuery struct {
+	Since, Until time.Time // since <= occurred_at < until (zero until = now+1h)
+	SiteID       string
+	TenantWide   bool // with SiteID: also what concerns the whole tenant and no site
+	HostID       string
+	Type         event.Type
+	Limit        int // at most this many (0 = 500)
+}
+
+func (q EventQuery) where() (string, []any) {
+	cond, args := ` WHERE occurred_at >= ? AND occurred_at < ?`, []any{ts(q.Since), ts(q.Until)}
+	switch {
+	case q.SiteID != "" && q.TenantWide:
+		cond, args = cond+` AND site_id IN (?, '')`, append(args, q.SiteID)
+	case q.SiteID != "":
+		cond, args = cond+` AND site_id = ?`, append(args, q.SiteID)
+	}
+	if q.HostID != "" {
+		cond, args = cond+` AND host_id = ?`, append(args, q.HostID)
+	}
+	if q.Type != "" {
+		cond, args = cond+` AND type = ?`, append(args, string(q.Type))
+	}
+	return cond, args
+}
+
+// RecentEvents returns a tenant's events newest first, at most Limit: what a
+// person looks at. When there are more, the oldest are left out. Events is for a
+// reader that follows along and needs them oldest first.
+func (s *Store) RecentEvents(ctx context.Context, tenantID string, q EventQuery) ([]event.Event, error) {
+	if q.Limit <= 0 {
+		q.Limit = 500
+	}
+	var out []event.Event
+	err := s.eventDays(tenantID, &q, func(db *sql.DB) (bool, error) {
+		cond, args := q.where()
+		rows, err := db.QueryContext(ctx, `SELECT body FROM events`+cond+` ORDER BY occurred_at DESC, event_id DESC LIMIT ?`, append(args, q.Limit-len(out))...)
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var body string
+			if err := rows.Scan(&body); err != nil {
+				return false, err
+			}
+			var ev event.Event
+			if err := json.Unmarshal([]byte(body), &ev); err != nil {
+				return false, err
+			}
+			out = append(out, ev)
+		}
+		return len(out) < q.Limit, rows.Err()
+	})
+	return out, wrap("recent events", err)
+}
+
+// CountEvents counts what RecentEvents would return without a limit.
+func (s *Store) CountEvents(ctx context.Context, tenantID string, q EventQuery) (int, error) {
+	total := 0
+	err := s.eventDays(tenantID, &q, func(db *sql.DB) (bool, error) {
+		cond, args := q.where()
+		var n int
+		err := db.QueryRowContext(ctx, `SELECT count(*) FROM events`+cond, args...).Scan(&n)
+		total += n
+		return true, err
+	})
+	return total, wrap("count events", err)
+}
+
+// eventDays calls fn for the tenant's day files a query touches, newest day
+// first, until fn says that is enough.
+func (s *Store) eventDays(tenantID string, q *EventQuery, fn func(*sql.DB) (more bool, err error)) error {
+	if q.Until.IsZero() {
+		q.Until = time.Now().Add(time.Hour)
+	}
+	days, err := s.Days(tenantID)
+	if err != nil {
+		return err
+	}
+	from, to := DayOf(q.Since), DayOf(q.Until)
+	for i := len(days) - 1; i >= 0; i-- {
+		if days[i] < from || days[i] > to {
+			continue
+		}
+		db, err := s.day(tenantID, days[i])
+		if err != nil {
+			return err
+		}
+		if more, err := fn(db); err != nil || !more {
+			return err
+		}
+	}
+	return nil
 }
 
 // ---- deliveries ------------------------------------------------------------------------

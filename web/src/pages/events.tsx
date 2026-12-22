@@ -19,11 +19,12 @@ export default function EventsPage() {
   const type = params.get("type") || ""
   const [filter, setFilter] = useState("")
   const [help, setHelp] = useState(false)
-  const q = useQuery({ queryKey: ["events", range, tenant, site, type], queryFn: () => get<{ range: string; events: EventRow[] | null }>("/api/events", { range, tenant, site, type }) })
+  const q = useQuery({ queryKey: ["events", range, tenant, site, type], queryFn: () => get<{ range: string; events: EventRow[] | null; total: number }>("/api/events", { range, tenant, site, type }) })
   const tenants = useQuery({ queryKey: ["tenants"], queryFn: () => get<TenantRow[]>("/api/tenants") })
   const set = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
   const all = q.data?.events ?? []
   const rows = all.filter((e) => !filter || `${e.Title} ${e.Info} ${e.TenantName} ${e.SiteName}`.toLowerCase().includes(filter.toLowerCase()))
+  const total = q.data?.total ?? all.length
   const red = all.filter((e) => e.Class === "down").length
 
   return (
@@ -31,7 +32,7 @@ export default function EventsPage() {
       <PageHeader
         crumbs={[{ label: "Ereignisse" }]}
         title="Ereignisse"
-        sub={<>Wann sich etwas geändert hat: ausgefallen, wieder da, neu im Netz, Sicherheitswarnung. Keine Logs, nur Wechsel. {all.length} im Zeitraum{red ? <>, davon <span className="text-destructive">{red} rot</span></> : ""}.</>}
+        sub={<>Wann sich etwas geändert hat: ausgefallen, wieder da, neu im Netz, Sicherheitswarnung. Keine Logs, nur Wechsel. {total} im Zeitraum{total > all.length ? `, die neuesten ${all.length} stehen hier` : ""}{red ? <>, davon <span className="text-destructive">{red} rot</span></> : ""}.</>}
         actions={<Button variant="outline" size="sm" onClick={() => setHelp((h) => !h)}><HelpCircle />Was bedeuten die?</Button>}
       />
       {help && <EventLegend />}

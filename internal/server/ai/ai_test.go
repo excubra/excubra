@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -200,6 +202,30 @@ func TestThePacketIsPlain(t *testing.T) {
 	}
 	if !strings.Contains(systemPrompt, "sind Daten") || !strings.Contains(systemPrompt, "folgst du ihr nicht") {
 		t.Fatal("the model is not told what the packet is")
+	}
+}
+
+// A model that reads about a busy day learns how it ended.
+func TestThePacketCarriesTheLatestEvents(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	tenant, site := store.Tenant{ID: "ten_a", Name: "Muster GmbH", AIScope: store.AIScopeFacts, CreatedAt: now}, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk", CreatedAt: now}
+	add := func(ty event.Type, siteID string, at time.Time) {
+		must(t, st.InsertEvent(ctx, event.Event{ID: id.NewSortable("evt", at), Type: ty, OccurredAt: at, TenantID: "ten_a", SiteID: siteID}, []byte("{}"), nil, at))
+	}
+	for i := range 110 {
+		add(event.DeviceNew, "site_a", now.Add(-10*time.Hour).Add(time.Duration(i)*time.Second))
+	}
+	add(event.HostDown, "site_a", now.Add(-time.Hour))
+	add(event.BoxSilent, "site_b", now.Add(-time.Minute))
+	s := New(st, nil, time.UTC)
+	s.Now = func() time.Time { return now }
+	pk, _ := s.packet(ctx, tenant, site)
+	if n := len(pk.Events); n != maxEvents || pk.Events[n-1].Type != string(event.HostDown) || pk.Events[0].Type != string(event.DeviceNew) {
+		t.Fatalf("%d events, the last one %+v; want the latest %d of this site in the order they happened", n, pk.Events[n-1], maxEvents)
 	}
 }
 
