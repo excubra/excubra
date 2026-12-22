@@ -3,6 +3,7 @@ package console_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -212,5 +213,69 @@ func TestTasksAndUpdatesAPI(t *testing.T) {
 	}
 	if status, _ := f.postJSON("/api/updates/rollout", url.Values{"channel": {"canary"}}, f.csrf); status != 400 {
 		t.Fatalf("rollout on a channel without a version must be refused: %d", status)
+	}
+}
+
+// A box that still works for another site stays where it is, and the answer names
+// what hangs on it and where to end that.
+func TestABoxInUseSaysWhatHangsOnIt(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f) // host_x "Firewall" at site_x, checked by box_x
+	ctx := context.Background()
+	now := time.Now()
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_y", Name: "Muster und Söhne", CreatedAt: now}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_y", TenantID: "ten_y", Name: "Praxis", CreatedAt: now}, "test"))
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:00:5e:00:53:02", IP: "192.0.2.20", Hostname: "fw01", LastSeen: now}, now)
+	must(t, err)
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_x", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", DeviceID: dev.ID, Kind: wire.ConnectorFortiGate, URL: "https://192.0.2.20", CreatedAt: now}))
+	site, err := f.st.Site(ctx, "site_x")
+	must(t, err)
+
+	assign := func() (int, string) {
+		return f.postJSON("/api/boxes/box_x/assign", url.Values{"site_id": {"site_y"}}, f.csrf)
+	}
+	status, body := assign()
+	for _, want := range []string{"Firewall (" + site.Name + ")", "Konnektor FortiGate an fw01 (" + site.Name + ")", "Seite des Hosts", "Reiter „Konnektor“"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%d %s: does not say %q", status, body, want)
+		}
+	}
+	if box, _ := f.st.Box(ctx, "box_x"); status != http.StatusBadRequest || box.SiteID != "site_x" || strings.Contains(body, "core:") {
+		t.Errorf("%d %s, the box is at %s", status, body, box.SiteID)
+	}
+	must(t, f.eng.DeleteHost(ctx, "host_x", "test"))
+	if _, body := assign(); strings.Contains(body, "Seite des Hosts") || !strings.Contains(body, "Reiter „Konnektor“") {
+		t.Errorf("only the connector is left: %s", body)
+	}
+	must(t, f.st.DeleteConnector(ctx, "con_x"))
+	if status, body := assign(); status != http.StatusOK {
+		t.Errorf("nothing is left: %d %s", status, body)
+	}
+}
+
+// Two technicians, or one old page, switch the same device on: it is watched once
+// and the second click hears that it is, which is no failure.
+func TestWatchingAWatchedDeviceIsNoFailure(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now()
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:00:5e:00:53:02", IP: "192.0.2.20", Hostname: "srv01", LastSeen: now}, now)
+	must(t, err)
+	if status, body := f.postJSON("/api/devices/"+dev.ID+"/watch", url.Values{}, f.csrf); status != http.StatusOK {
+		t.Fatalf("%d %s", status, body)
+	}
+	for path, form := range map[string]url.Values{"/watch": {}, "/monitor": {"box_id": {"box_x"}, "name": {"Dateiserver"}, "tcp_port": {"445"}}} {
+		status, body := f.postJSON("/api/devices/"+dev.ID+path, form, f.csrf)
+		if status != http.StatusOK || !strings.Contains(body, "wird schon beobachtet") || strings.Contains(body, "core:") {
+			t.Errorf("%s: %d %s", path, status, body)
+		}
+	}
+	hosts, err := f.st.Hosts(ctx, "ten_x", "box_x")
+	must(t, err)
+	if len(hosts) != 2 { // the seeded one and srv01
+		t.Errorf("%d hosts, want one for srv01: %+v", len(hosts), hosts)
 	}
 }

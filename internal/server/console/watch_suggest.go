@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/watch"
 	"github.com/excubra/excubra/internal/wire"
@@ -126,7 +127,9 @@ func (s *Server) WatchSuggested(ctx context.Context, siteID, actor string) (watc
 			IsUplink: isUplinkKind(c.Kind),
 			Checks:   []wire.CheckConfig{{Type: wire.CheckICMP}}, CreatedAt: s.Now(),
 		}
-		if err := s.Engine.CreateHost(ctx, h, actor); err != nil {
+		if err := s.Engine.CreateHost(ctx, h, actor); errors.Is(err, core.ErrAlreadyWatched) {
+			continue // somebody was faster
+		} else if err != nil {
 			out.Failed = append(out.Failed, c.Name+": "+err.Error())
 			s.Log.Warn("suggested watch", "device", c.ID, "err", err)
 			continue
@@ -225,7 +228,10 @@ func (s *Server) WatchDevices(ctx context.Context, siteID, actor string, picks [
 			h.Name = p.Name
 		}
 		h.ParentID = parentID
-		if err := s.Engine.CreateHost(ctx, h, actor); err != nil {
+		if err := s.Engine.CreateHost(ctx, h, actor); errors.Is(err, core.ErrAlreadyWatched) {
+			out.Failed = append(out.Failed, c.Name+": wird seit eben schon beobachtet, die Prüfungen sind geblieben, wie sie waren")
+			continue
+		} else if err != nil {
 			out.Failed = append(out.Failed, c.Name+": "+err.Error())
 			continue
 		}

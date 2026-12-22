@@ -2,12 +2,14 @@ package console
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -540,7 +542,10 @@ func (s *Server) deviceWatch(w http.ResponseWriter, r *http.Request) {
 	name := deviceName(dev)
 	h := store.Host{ID: id.New("host"), TenantID: dev.TenantID, SiteID: dev.SiteID, BoxID: box.ID, DeviceID: dev.ID, Name: name, Address: dev.IP,
 		MAC: dev.MAC, Vendor: dev.Vendor, IsUplink: r.PostForm.Get("uplink") == "1", Checks: []wire.CheckConfig{{Type: wire.CheckICMP}}, CreatedAt: s.Now()}
-	if err := s.Engine.CreateHost(ctx, h, actor(r)); err != nil {
+	if err := s.Engine.CreateHost(ctx, h, actor(r)); errors.Is(err, core.ErrAlreadyWatched) {
+		s.flash(w, r, alreadyWatched(name, err), back)
+		return
+	} else if err != nil {
 		s.flashErr(w, r, "Nicht eingeschaltet: "+err.Error(), back)
 		return
 	}

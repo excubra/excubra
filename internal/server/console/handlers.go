@@ -682,7 +682,10 @@ func (s *Server) buildBox(ctx context.Context, boxID string) (boxData, error) {
 func (s *Server) boxAssign(w http.ResponseWriter, r *http.Request) {
 	boxID := r.PathValue("id")
 	siteID := strings.TrimSpace(r.PostForm.Get("site_id"))
-	if err := s.Engine.AssignBox(r.Context(), boxID, siteID, actor(r)); err != nil {
+	if err := s.Engine.AssignBox(r.Context(), boxID, siteID, actor(r)); errors.Is(err, core.ErrBoxInUse) {
+		s.flashErr(w, r, s.boxInUse(r.Context(), boxID, siteID), "/boxes/"+boxID)
+		return
+	} else if err != nil {
 		s.flashErr(w, r, "Zuordnung fehlgeschlagen: "+err.Error(), "/boxes/"+boxID)
 		return
 	}
@@ -691,6 +694,49 @@ func (s *Server) boxAssign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, "Box zugeordnet. Die Box holt die neue Konfiguration mit dem nächsten Heartbeat.", "/boxes/"+boxID)
+}
+
+// boxInUse names what a box still does for other sites than the one it should go
+// to, and where a person ends it.
+func (s *Server) boxInUse(ctx context.Context, boxID, siteID string) string {
+	at := func(id string) string {
+		site, _ := s.Store.Site(ctx, id)
+		return " (" + firstNonEmpty(site.Name, id) + ")"
+	}
+	var names, where []string
+	hosts, _ := s.Store.Hosts(ctx, "", boxID)
+	for _, h := range hosts {
+		if h.SiteID != siteID {
+			names = append(names, h.Name+at(h.SiteID))
+		}
+	}
+	watched := len(names)
+	if watched > 0 {
+		where = append(where, "die Überwachung auf der Seite des Hosts")
+	}
+	cons, _ := s.Store.ConnectorsForBox(ctx, boxID)
+	for _, c := range cons {
+		if dev, err := s.Store.Device(ctx, c.DeviceID); err == nil && dev.SiteID != siteID {
+			names = append(names, "Konnektor "+ConnectorLabel(c.Kind)+" an "+deviceName(dev)+at(dev.SiteID))
+		}
+	}
+	if len(names) > watched {
+		where = append(where, "Konnektoren am Gerät im Reiter „Konnektor“")
+	}
+	if n := len(names) - 5; n > 0 {
+		names = append(names[:5], fmt.Sprintf("%d weitere", n))
+	}
+	return "Nicht zugeordnet: Die Box prüft noch für einen anderen Standort: " + strings.Join(names, ", ") + ". Erst dort beenden: " + strings.Join(where, " und ") + "."
+}
+
+// alreadyWatched says that a device is watched: somebody else was faster, or the
+// page was old. What the person wanted is the case, so it is no failure.
+func alreadyWatched(name string, err error) string {
+	_, as, _ := strings.Cut(err.Error(), core.ErrAlreadyWatched.Error()+": ")
+	if as != "" && as != name {
+		return name + " wird schon beobachtet, als „" + as + "“."
+	}
+	return name + " wird schon beobachtet."
 }
 
 func (s *Server) boxSettings(w http.ResponseWriter, r *http.Request) {
@@ -881,7 +927,10 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Gerät hat keine IP-Adresse; erst abwarten, bis eine gesehen wurde.", back)
 		return
 	}
-	if err := s.Engine.CreateHost(ctx, h, actor(r)); err != nil {
+	if err := s.Engine.CreateHost(ctx, h, actor(r)); errors.Is(err, core.ErrAlreadyWatched) {
+		s.flash(w, r, alreadyWatched(name, err)+" Die Prüfungen sind geblieben, wie sie waren.", back)
+		return
+	} else if err != nil {
 		s.flashErr(w, r, "Nicht angelegt: "+err.Error(), back)
 		return
 	}
