@@ -80,7 +80,7 @@ export default function ReportPage() {
           <section className="flex flex-col gap-2">
             <h2 className="font-medium">Zusammenfassung</h2>
             <Table head={["Standort", "Systeme", "Verfügbarkeit", "Ausfälle", "Ausfallzeit", "Box ohne Verbindung"]} right={[1, 2, 3, 4, 5]}
-              rows={r.sites.map((s) => [<Link key={s.id} className="underline print:no-underline" to={`/sites/${s.id}`}>{s.name}</Link>, s.hosts?.length ?? 0, pct(s.uptime, (s.hosts?.length ?? 0) > 0), s.outages?.length ?? 0, dur(s.downTotal), dur(s.silentTotal)])} />
+              rows={r.sites.map((s) => [<Link key={s.id} className="underline print:no-underline" to={`/sites/${s.id}`}>{s.name}</Link>, s.hosts?.length ?? 0, pct(s.uptime, s.measured > 0), s.outages?.length ?? 0, dur(s.downTotal), dur(s.silentTotal)])} />
             <p className="text-sm">Sicherheit: {r.security.alerts?.length ? `${r.security.alerts.length} ${r.security.alerts.length === 1 ? "Warnung" : "Warnungen"}` : "keine Warnung"}. Befunde: {r.security.opened} neu, {r.security.resolved} behoben, {r.security.open?.length ?? 0} offen.</p>
           </section>
           {r.sites.map((s) => (
@@ -88,7 +88,7 @@ export default function ReportPage() {
               <h2 className="font-medium">{s.name}</h2>
               <p className="text-sm text-muted-foreground">{s.boxes?.length ? s.boxes.map((b) => `Box ${b.name || b.id}, EX0 ${b.version || "unbekannt"}`).join(" · ") : "Keine Box an diesem Standort."} · Wartungsfenster: {s.maintenance} · Neue Geräte im Netz: {s.newDevices}</p>
               <h3 className="text-sm font-medium">Verfügbarkeit</h3>
-              {s.hosts?.length ? <Table head={["System", "Adresse", "Verfügbarkeit", "Ausfälle", "Ausfallzeit"]} right={[2, 3, 4]} rows={s.hosts.map((h) => [<span key={h.id}>{h.name}{h.sinceDay && <span className="text-muted-foreground"> (seit {h.sinceDay})</span>}</span>, <span key="a" className="font-mono text-xs">{h.address}</span>, pct(h.uptime, true), h.outages, dur(h.down)])} /> : <p className="text-sm text-muted-foreground">Keine Systeme in der Überwachung.</p>}
+              {s.hosts?.length ? <Table head={["System", "Adresse", "Verfügbarkeit", "Ausfälle", "Ausfallzeit"]} right={[2, 3, 4]} rows={s.hosts.map((h) => [<span key={h.id}>{h.name}{h.sinceDay && <span className="text-muted-foreground"> (seit {h.sinceDay})</span>}</span>, <span key="a" className="font-mono text-xs">{h.address}</span>, h.measured ? pct(h.uptime, true) : "nicht gemessen", h.outages, dur(h.down)])} /> : <p className="text-sm text-muted-foreground">Keine Systeme in der Überwachung.</p>}
               <h3 className="text-sm font-medium">Ausfälle</h3>
               {s.outages?.length ? <Table head={["System", "von", "bis", "Dauer"]} right={[3]} rows={outageRows(s.outages)} /> : <p className="text-sm text-muted-foreground">Keine.</p>}
               {s.silences?.length ? <>

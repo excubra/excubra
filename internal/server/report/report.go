@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -39,7 +40,8 @@ type Site struct {
 	Silences    []Outage `json:"silences"`    // a box could not report, oldest first
 	Maintenance int      `json:"maintenance"` // windows that began this month
 	NewDevices  int      `json:"newDevices"`
-	Uptime      float64  `json:"uptime"` // of all watched hosts together, percent
+	Measured    int      `json:"measured"` // hosts a box checked at least once in this time
+	Uptime      float64  `json:"uptime"`   // of the measured hosts together, percent
 	DownTotal   Duration `json:"downTotal"`
 	SilentTotal Duration `json:"silentTotal"`
 }
@@ -59,7 +61,8 @@ type Host struct {
 	Watched  Duration `json:"watched"`
 	Down     Duration `json:"down"`
 	Outages  int      `json:"outages"`
-	Uptime   float64  `json:"uptime"` // percent of the watched time
+	Measured bool     `json:"measured"` // a box checked it at least once in this time
+	Uptime   float64  `json:"uptime"`   // percent of the watched time, 0 when not measured
 	SinceDay string   `json:"sinceDay,omitempty"`
 }
 
@@ -181,6 +184,13 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 	// outages per host and silences per box, from the transitions
 	hostOut := outages(evs, event.HostDown, event.HostUp, func(e event.Event) string { return e.HostID }, from, to)
 	boxOut := outages(evs, event.BoxSilent, event.BoxBack, func(e event.Event) string { return e.BoxID }, from, to)
+	measured, err := st.MeasuredHosts(ctx, tenantID, from, to)
+	if err != nil {
+		return r, err
+	}
+	if err := overAll(ctx, st, tenantID, evs, hostOut, boxOut, measured, from, to, now); err != nil {
+		return r, err
+	}
 	for _, e := range evs {
 		site := bySite[e.SiteID]
 		switch e.Type {
@@ -219,7 +229,7 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 		if !start.Before(to) {
 			continue
 		}
-		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Address: h.Address, Watched: D(to.Sub(start))}
+		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Address: h.Address, Watched: D(to.Sub(start)), Measured: measured[h.ID]}
 		if start.After(from) {
 			line.SinceDay = start.In(loc).Format("02.01.")
 		}
@@ -238,7 +248,10 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 			site.Outages = append(site.Outages, o)
 		}
 		line.Down = D(down)
-		line.Uptime = uptime(to.Sub(start), down)
+		if line.Measured {
+			line.Uptime = uptime(to.Sub(start), down)
+			site.Measured++
+		}
 		site.Hosts = append(site.Hosts, line)
 		site.DownTotal += line.Down
 	}
@@ -246,10 +259,14 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 		site := &r.Sites[i]
 		var watched, down time.Duration
 		for _, h := range site.Hosts {
-			watched += h.Watched.Std()
-			down += h.Down.Std()
+			if h.Measured {
+				watched += h.Watched.Std()
+				down += h.Down.Std()
+			}
 		}
-		site.Uptime = uptime(watched, down)
+		if site.Measured > 0 {
+			site.Uptime = uptime(watched, down)
+		}
 		for _, b := range site.Boxes {
 			for _, o := range boxOut[b.ID] {
 				o.ID, o.Name, o.Duration = b.ID, names[b.ID], D(o.To.Sub(o.From))
@@ -304,6 +321,47 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 	return r, nil
 }
 
+// overAll adds to hostOut and boxOut what was down before the report began and still
+// is at its end. A host nobody measured in that time is left out: what it was before
+// says nothing about it now (§3).
+func overAll(ctx context.Context, st *store.Store, tenantID string, evs []event.Event, hostOut, boxOut map[string][]Outage, measured map[string]bool, from, to, now time.Time) error {
+	var later []event.Event
+	if to.Before(now) {
+		var err error
+		if later, err = st.Events(ctx, tenantID, to, now, "", maxEvents); err != nil {
+			return err
+		}
+	}
+	hs, err := st.HostStates(ctx)
+	if err != nil {
+		return err
+	}
+	bs, err := st.BoxStates(ctx)
+	if err != nil {
+		return err
+	}
+	hostSince, boxSince := map[string]time.Time{}, map[string]time.Time{}
+	for id, h := range hs {
+		if h.Reported == state.Down && !h.DownSince.IsZero() {
+			hostSince[id] = h.DownSince
+		}
+	}
+	for id, b := range bs {
+		if b.Status == state.Silent && !b.SilentSince.IsZero() {
+			boxSince[id] = b.SilentSince
+		}
+	}
+	for id, o := range through(evs, later, event.HostDown, event.HostUp, func(e event.Event) string { return e.HostID }, hostSince, from, to) {
+		if measured[id] {
+			hostOut[id] = []Outage{o}
+		}
+	}
+	for id, o := range through(evs, later, event.BoxSilent, event.BoxBack, func(e event.Event) string { return e.BoxID }, boxSince, from, to) {
+		boxOut[id] = []Outage{o}
+	}
+	return nil
+}
+
 // outages pairs the down and up transitions of each subject into stretches
 // inside [from, to). A stretch that began before the month starts at from, one
 // that has not ended by to ends there and is open.
@@ -330,7 +388,7 @@ func outages(evs []event.Event, down, up event.Type, key func(event.Event) strin
 			if !ok {
 				// the outage began before the month: up says how long it lasted
 				start = from
-				if s := upStart(e); !s.IsZero() && s.After(from) {
+				if s := e.Began(); !s.IsZero() && s.After(from) {
 					start = s
 				}
 			}
@@ -357,20 +415,37 @@ func outages(evs []event.Event, down, up event.Type, key func(event.Event) strin
 	return out
 }
 
-// upStart is when the stretch an up event ends began, from what it carries.
-func upStart(e event.Event) time.Time {
-	if e.Type == event.BoxBack && e.Since != nil {
-		return *e.Since
-	}
-	if e.Type == event.HostUp && e.Since != nil {
-		if s, ok := e.Details["down_for_s"].(float64); ok && s > 0 {
-			return e.Since.Add(-time.Duration(s) * time.Second)
-		}
-		if s, ok := e.Details["down_for_s"].(int64); ok && s > 0 {
-			return e.Since.Add(-time.Duration(s) * time.Second)
+// through finds the subjects that were down over the whole report: they made no
+// transition in it, so evs says nothing about them. What came after does. The next
+// transition is an up whose stretch began before from; and where there is none, now
+// says it: since when it is down.
+func through(evs, later []event.Event, down, up event.Type, key func(event.Event) string, since map[string]time.Time, from, to time.Time) map[string]Outage {
+	seen := map[string]bool{}
+	for _, e := range evs {
+		if e.Type == down || e.Type == up {
+			seen[key(e)] = true
 		}
 	}
-	return time.Time{}
+	out := map[string]Outage{}
+	for _, e := range later {
+		if e.Type != down && e.Type != up {
+			continue
+		}
+		k := key(e)
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		if began := e.Began(); e.Type == up && !began.IsZero() && began.Before(from) {
+			out[k] = Outage{From: from, To: to, Open: true}
+		}
+	}
+	for k, s := range since {
+		if !seen[k] && s.Before(from) {
+			out[k] = Outage{From: from, To: to, Open: true}
+		}
+	}
+	return out
 }
 
 func uptime(watched, down time.Duration) float64 {

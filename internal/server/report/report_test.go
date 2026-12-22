@@ -5,10 +5,12 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -52,6 +54,9 @@ func month(t *testing.T) (*store.Store, *time.Location) {
 		{ID: "hst_new", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "drucker", Address: "192.0.2.30", CreatedAt: at("2026-11-20 00:00")},
 	} {
 		must(t, st.CreateHost(ctx, h))
+	}
+	for _, h := range []string{"hst_fs", "hst_fw", "hst_nas", "hst_new"} {
+		must(t, st.AddRollup(ctx, "ten_m", h, at("2026-11-25 12:00"), wire.CheckICMP, true, nil))
 	}
 	n := 0
 	put := func(e event.Event) {
@@ -191,5 +196,106 @@ func TestMonthlyReportWhileTheMonthRuns(t *testing.T) {
 	}
 	if _, err := Build(ctx, st, "ten_m", "11/2026", loc, now); err == nil {
 		t.Fatal("a month in the wrong form")
+	}
+}
+
+// small is a customer with one site, one box and one host, watched since September.
+func small(t *testing.T) (*store.Store, *time.Location, func(string) time.Time) {
+	t.Helper()
+	loc, err := time.LoadLocation("Europe/Berlin")
+	must(t, err)
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	at := func(s string) time.Time {
+		v, err := time.ParseInLocation("2006-01-02 15:04", s, loc)
+		must(t, err)
+		return v.UTC()
+	}
+	ctx, t0 := context.Background(), at("2026-09-01 08:00")
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_m", Name: "Muster GmbH", CreatedAt: t0}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_w", TenantID: "ten_m", Name: "Werk", CreatedAt: t0}))
+	must(t, st.CreateBox(ctx, store.Box{ID: "box_w", SiteID: "site_w", Name: "muster-box", HWID: "hw", CertSerial: "1", CertNotAfter: t0.Add(1000 * time.Hour), EnrolledAt: t0}))
+	must(t, st.UpdateBoxHeartbeat(ctx, "box_w", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
+	must(t, st.CreateHost(ctx, store.Host{ID: "hst_nas", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "nas", Address: "192.0.2.20", CreatedAt: t0}))
+	return st, loc, at
+}
+
+func check(t *testing.T, st *store.Store, host string, at time.Time, ok bool) {
+	t.Helper()
+	must(t, st.AddRollup(context.Background(), "ten_m", host, at, wire.CheckICMP, ok, nil))
+}
+
+// An outage that covers the whole month makes no event in it. What came after says
+// it, and while it lasts the present state does.
+func TestAnOutageOverTheWholeMonth(t *testing.T) {
+	for name, after := range map[string]string{"still down": "", "back in December": "2026-12-01 18:00"} {
+		t.Run(name, func(t *testing.T) {
+			st, loc, at := small(t)
+			ctx := context.Background()
+			since := at("2026-10-28 10:00")
+			check(t, st, "hst_nas", at("2026-11-15 12:00"), false)
+			down := event.New(event.HostDown, since.Add(3*time.Minute))
+			down.TenantID, down.SiteID, down.BoxID, down.HostID, down.Since = "ten_m", "site_w", "box_w", "hst_nas", &since
+			must(t, st.InsertEvent(ctx, down, []byte("{}"), nil, down.OccurredAt))
+			if after == "" {
+				must(t, st.SaveHostState(ctx, state.Host{ID: "hst_nas", Observed: state.Down, Reported: state.Down, DownSince: since, Since: since}, time.Now()))
+			} else {
+				back := at(after)
+				up := event.New(event.HostUp, back.Add(2*time.Minute))
+				up.TenantID, up.SiteID, up.BoxID, up.HostID, up.Since = "ten_m", "site_w", "box_w", "hst_nas", &back
+				up.Details = map[string]any{"down_for_s": int64(back.Sub(since) / time.Second)}
+				must(t, st.InsertEvent(ctx, up, []byte("{}"), nil, up.OccurredAt))
+				must(t, st.SaveHostState(ctx, state.Host{ID: "hst_nas", Observed: state.Up, Reported: state.Up, Since: back}, time.Now()))
+			}
+			r, err := Build(ctx, st, "ten_m", "2026-11", loc, at("2026-12-02 08:00"))
+			must(t, err)
+			h := r.Sites[0].Hosts[0]
+			if h.Uptime != 0 || h.Outages != 1 || len(r.Sites[0].Outages) != 1 || !r.Sites[0].Outages[0].Open || !r.Sites[0].Outages[0].From.Equal(r.From) {
+				t.Fatalf("nas was down the whole November: uptime %.1f %%, %+v", h.Uptime, r.Sites[0].Outages)
+			}
+		})
+	}
+}
+
+// A host that failed after the month was up in it.
+func TestALaterOutageIsNotThisMonths(t *testing.T) {
+	st, loc, at := small(t)
+	ctx := context.Background()
+	check(t, st, "hst_nas", at("2026-11-15 12:00"), true)
+	since := at("2026-12-01 10:00")
+	e := event.New(event.HostDown, since.Add(3*time.Minute))
+	e.TenantID, e.SiteID, e.BoxID, e.HostID, e.Since = "ten_m", "site_w", "box_w", "hst_nas", &since
+	must(t, st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+	must(t, st.SaveHostState(ctx, state.Host{ID: "hst_nas", Observed: state.Down, Reported: state.Down, DownSince: since, Since: since}, time.Now()))
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, at("2026-12-02 08:00"))
+	must(t, err)
+	if h := r.Sites[0].Hosts[0]; h.Uptime != 100 || h.Outages != 0 {
+		t.Fatalf("nas was up in November: %+v", h)
+	}
+}
+
+// A box that was silent the whole month measured nothing: the report shows the
+// silence, and no figure for the host, whatever its last state was.
+func TestABoxSilentOverTheWholeMonth(t *testing.T) {
+	st, loc, at := small(t)
+	ctx := context.Background()
+	since := at("2026-10-28 10:00")
+	e := event.New(event.BoxSilent, since.Add(4*time.Minute))
+	e.TenantID, e.SiteID, e.BoxID, e.Since = "ten_m", "site_w", "box_w", &since
+	must(t, st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+	must(t, st.SaveBoxState(ctx, state.Box{ID: "box_w", Status: state.Silent, LastHeartbeat: since, SilentSince: since}, time.Now()))
+	must(t, st.SaveHostState(ctx, state.Host{ID: "hst_nas", Observed: state.Down, Reported: state.Down, DownSince: since.Add(-time.Hour), Since: since}, time.Now()))
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, at("2026-12-02 08:00"))
+	must(t, err)
+	s := r.Sites[0]
+	if len(s.Silences) != 1 || s.SilentTotal.Std() != 30*24*time.Hour {
+		t.Fatalf("silences: %+v", s.Silences)
+	}
+	if s.Measured != 0 || s.Hosts[0].Measured || len(s.Outages) != 0 {
+		t.Fatalf("nobody measured nas: %+v %+v", s.Hosts[0], s.Outages)
+	}
+	if md := r.Markdown(); !strings.Contains(md, "| nas | 192.0.2.20 | nicht gemessen | 0 | – |") || strings.Contains(md, "100,00") {
+		t.Fatalf("markdown gives a figure for a host nobody measured:\n%s", md)
 	}
 }

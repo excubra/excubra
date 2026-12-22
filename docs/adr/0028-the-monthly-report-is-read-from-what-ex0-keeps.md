@@ -35,7 +35,11 @@ maintenance windows as events.
    from that moment. Maintenance windows suppress transitions (ADR-0004), so
    they never count as outages. While a box is silent its hosts are frozen: the
    report shows the silence on its own, with the note that outages in it could
-   not be seen, and does not guess.
+   not be seen, and does not guess. *Amended 2026-12-22:* an outage that lasts the
+   whole month makes no event in it. The next transition after the month says it, or the
+   present state where there is none; the first version printed 100 %. A host no box
+   checked in the month has no figure, "nicht gemessen", and does not count into the
+   site's.
 4. **Where.** Console: Kunde → Monatsbericht, a page that prints (the browser's
    print to paper or PDF) and a Markdown download, audited as `report.download`.
    CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at

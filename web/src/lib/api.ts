@@ -235,8 +235,8 @@ export interface SiteAI { available: boolean; scope: string; latest: AIBriefView
 
 // The monthly report of a customer (GET /api/tenants/{id}/report?month=YYYY-MM); durations in seconds.
 export interface ReportOutage { id: string; name: string; from: string; to: string; open: boolean; duration: number }
-export interface ReportHost { id: string; name: string; address: string; watched: number; down: number; outages: number; uptime: number; sinceDay?: string }
-export interface ReportSite { id: string; name: string; boxes: { id: string; name: string; version: string }[] | null; hosts: ReportHost[] | null; outages: ReportOutage[] | null; silences: ReportOutage[] | null; maintenance: number; newDevices: number; uptime: number; downTotal: number; silentTotal: number }
+export interface ReportHost { id: string; name: string; address: string; watched: number; down: number; outages: number; measured: boolean; uptime: number; sinceDay?: string }
+export interface ReportSite { id: string; name: string; boxes: { id: string; name: string; version: string }[] | null; hosts: ReportHost[] | null; outages: ReportOutage[] | null; silences: ReportOutage[] | null; maintenance: number; newDevices: number; measured: number; uptime: number; downTotal: number; silentTotal: number }
 export interface MonthlyReport {
   tenantId: string; tenantName: string; month: string; from: string; to: string; partial: boolean; generated: string; sites: ReportSite[]
   security: { alerts: { at: string; siteId: string; severity: string; title: string; device: string }[] | null; opened: number; resolved: number; open: { siteId: string; severity: string; title: string; device: string; firstSeen: string }[] | null; openCount: Record<string, number> }

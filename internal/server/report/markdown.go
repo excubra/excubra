@@ -34,7 +34,7 @@ func (r Monthly) Markdown() string {
 	w("## Zusammenfassung\n\n")
 	w("| Standort | Systeme | Verfügbarkeit | Ausfälle | Ausfallzeit | Box ohne Verbindung |\n|---|---:|---:|---:|---:|---:|\n")
 	for _, s := range r.Sites {
-		w("| %s | %d | %s | %d | %s | %s |\n", cell(site[s.ID]), len(s.Hosts), pct(s.Uptime, len(s.Hosts) > 0), len(s.Outages), dur(s.DownTotal), dur(s.SilentTotal))
+		w("| %s | %d | %s | %d | %s | %s |\n", cell(site[s.ID]), len(s.Hosts), pct(s.Uptime, s.Measured > 0), len(s.Outages), dur(s.DownTotal), dur(s.SilentTotal))
 	}
 	sec := r.Security
 	alerts := "keine Warnung"
@@ -64,7 +64,11 @@ func (r Monthly) Markdown() string {
 				if h.SinceDay != "" {
 					name += " (seit " + h.SinceDay + ")"
 				}
-				w("| %s | %s | %s | %d | %s |\n", name, cell(h.Address), pct(h.Uptime, true), h.Outages, dur(h.Down))
+				up := "nicht gemessen"
+				if h.Measured {
+					up = pct(h.Uptime, true)
+				}
+				w("| %s | %s | %s | %d | %s |\n", name, cell(h.Address), up, h.Outages, dur(h.Down))
 			}
 		}
 		w("\n### Ausfälle\n\n")
@@ -127,9 +131,9 @@ func until(o Outage) string {
 	return o.To.Format("02.01. 15:04")
 }
 
-// pct is 99,82 %, German style; "–" when nothing was watched.
-func pct(v float64, watched bool) string {
-	if !watched {
+// pct is 99,82 %, German style; "–" when nothing was measured.
+func pct(v float64, measured bool) string {
+	if !measured {
 		return "–"
 	}
 	s := strconv.FormatFloat(v, 'f', 2, 64)
