@@ -298,8 +298,15 @@ func tokenCmd(args []string) error {
 		if *name == "" {
 			return fmt.Errorf("--name is required")
 		}
+		scope, unknown, err := st.TokenScope(ctx, *tenants)
+		if err != nil {
+			return err
+		}
+		if unknown != "" || len(scope) == 0 {
+			return fmt.Errorf("--tenants needs ids of tenants that exist, or * (got %q)", *tenants)
+		}
 		raw := "ex0_" + id.Secret(32)
-		t := store.APIToken{ID: id.New("tok"), Name: *name, TokenHash: api.HashToken(raw), Tenants: strings.Split(*tenants, ","), CreatedAt: now}
+		t := store.APIToken{ID: id.New("tok"), Name: *name, TokenHash: api.HashToken(raw), Tenants: scope, CreatedAt: now}
 		if err := st.CreateAPIToken(ctx, t); err != nil {
 			return err
 		}

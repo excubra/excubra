@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/secretbox"
@@ -1050,6 +1051,27 @@ func (s *Store) CreateAPIToken(ctx context.Context, t APIToken) error {
 	_, err := s.main.ExecContext(ctx, `INSERT INTO api_tokens (id, name, token_hash, tenants, created_at, device_id) VALUES (?, ?, ?, ?, ?, ?)`,
 		t.ID, t.Name, t.TokenHash, string(tenants), ts(t.CreatedAt), t.DeviceID)
 	return wrap("create api token", err)
+}
+
+// TokenScope reads the customers a token is for as a person writes them: ids with
+// commas between, or * for all. unknown is the first one that does not exist: a
+// token for nobody answers every request with nothing.
+func (s *Store) TokenScope(ctx context.Context, list string) (ids []string, unknown string, err error) {
+	for _, id := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		if id == "*" {
+			return []string{"*"}, "", nil
+		}
+		if slices.Contains(ids, id) {
+			continue
+		}
+		if _, err := s.Tenant(ctx, id); errors.Is(err, ErrNotFound) {
+			return nil, id, nil
+		} else if err != nil {
+			return nil, "", err
+		}
+		ids = append(ids, id)
+	}
+	return ids, "", nil
 }
 
 // APITokenByHash returns a live (unrevoked) token.

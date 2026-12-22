@@ -1317,9 +1317,21 @@ func (s *Server) tokenCreate(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Name ist Pflicht.", "/tokens")
 		return
 	}
-	tenants := r.PostForm["tenants"]
-	if len(tenants) == 0 {
-		tenants = []string{"*"}
+	tenants := []string{"*"}
+	if list, ok := r.PostForm["tenants"]; ok {
+		ids, unknown, err := s.Store.TokenScope(ctx, strings.Join(list, ","))
+		switch {
+		case err != nil:
+			s.fail(w, r, err, http.StatusInternalServerError)
+			return
+		case unknown != "":
+			s.flashErr(w, r, "Den Mandanten „"+unknown+"“ gibt es nicht. Gefragt ist die Kennung, sie steht auf der Seite des Kunden und beginnt mit ten_.", "/tokens")
+			return
+		case len(ids) == 0:
+			s.flashErr(w, r, "Mandanten angeben, oder * für alle.", "/tokens")
+			return
+		}
+		tenants = ids
 	}
 	raw := "ex0_" + id.Secret(32)
 	t := store.APIToken{ID: id.New("tok"), Name: name, TokenHash: api.HashToken(raw), Tenants: tenants, CreatedAt: s.Now()}

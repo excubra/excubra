@@ -342,3 +342,31 @@ func TestTheHostFormKeepsWhatItCannotShow(t *testing.T) {
 		t.Errorf("the last check taken away: %d %s", status, body)
 	}
 }
+
+// A token is for the customers a person wrote down, however they spaced them, and
+// never for somebody who does not exist: such a token would answer with nothing.
+func TestATokenIsForTheCustomersNamed(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := context.Background()
+	for _, id := range []string{"ten_a", "ten_b"} {
+		must(t, f.st.CreateTenant(ctx, store.Tenant{ID: id, Name: "Muster " + id, CreatedAt: time.Now()}))
+	}
+	for list, want := range map[string]string{
+		"ten_a, ten_b": "[ten_a ten_b]", "ten_a,ten_b,": "[ten_a ten_b]", " ten_b ": "[ten_b]", "*": "[*]",
+		"ten_a, ten_c": "„ten_c“ gibt es nicht", "Muster GmbH": "„Muster“ gibt es nicht", " , ": "Mandanten angeben",
+	} {
+		status, body := f.postJSON("/api/tokens", url.Values{"name": {"CRM " + list}, "tenants": {list}}, f.csrf)
+		toks, err := f.st.APITokens(ctx)
+		must(t, err)
+		stored := ""
+		for _, tok := range toks {
+			if tok.Name == strings.TrimSpace("CRM "+list) {
+				stored = fmt.Sprint(tok.Tenants)
+			}
+		}
+		if refused := want[0] != '['; refused && (status != http.StatusBadRequest || stored != "" || !strings.Contains(body, want)) || !refused && (status != http.StatusOK || stored != want) {
+			t.Errorf("%q: %d %s, stored %q, want %s", list, status, body, stored, want)
+		}
+	}
+}
