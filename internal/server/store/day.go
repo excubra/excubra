@@ -173,7 +173,7 @@ func (s *Store) RecentEvents(ctx context.Context, tenantID string, q EventQuery)
 	var out []event.Event
 	err := s.eventDays(tenantID, &q, func(db *sql.DB) (bool, error) {
 		cond, args := q.where()
-		rows, err := db.QueryContext(ctx, `SELECT body FROM events`+cond+` ORDER BY occurred_at DESC, event_id DESC LIMIT ?`, append(args, q.Limit-len(out))...)
+		rows, err := db.QueryContext(ctx, `SELECT body FROM events`+cond+` ORDER BY occurred_at DESC, event_id DESC LIMIT ?`, append(args, q.Limit-len(out))...) //nolint:gosec // cond is built from constants; the values are bound
 		if err != nil {
 			return false, err
 		}
