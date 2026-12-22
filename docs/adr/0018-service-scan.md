@@ -38,6 +38,24 @@ wants. The tool is now the product: open, announced, with the customer's consent
    Webmin, expired or expiring certificates, self-signed certificates, TLS below
    1.2. Findings sync per device under the source `scan`, so they open, stay and
    resolve like connector findings and share the acknowledgement flow.
+   *Amended 2026-12-22:* three things an operator could not rely on.
+   **An acknowledgement covers what was seen.** It keeps the severity, the worst
+   CVSS score and the exploited CVEs of that moment (`acks.basis`). When the
+   finding moves up a level, one more CVE is actively exploited, or the first
+   critical one (9.0) appears, it is open again, and the console says who had
+   acknowledged it and what changed. More of the same does not bring it back.
+   This is compared when it is read, so a finding that eases back is covered again.
+   **A device that was not there closed nothing.** The box reports a device that is
+   switched off without a service, which reads like one that shut every door. If
+   the round brings no service and discovery has not seen the device since the
+   round began (two minutes' grace; twenty for one behind a router, which is only
+   seen when the box asks around), its services, findings and acknowledgements stay
+   as they were, and the console says since when it is away. After 30 days unseen
+   they are closed. The same holds for the outside view while the site's box is
+   silent: nobody answers on an address whose line is down.
+   **A device's versions are judged together.** The scan and a connector both report
+   versions for a firewall, and each judgement replaces the one before it, so they
+   used to close each other's findings and drop the acknowledgements, once a day.
 5. **The outside view comes from an outpost.** The server learns each site's
    public address from where its box's heartbeats arrive (`boxes.public_ip`). A
    box with `role = outpost` — the agent on our own server, enrolled like any box,
@@ -155,6 +173,12 @@ wants. The tool is now the product: open, announced, with the customer's consent
   what the customers run and nothing else.
 - **Exploit checks or credential guessing on the box**: the box must never do harm
   (ADR-0007); it tells, it does not try.
+- **The agent says "did not answer".** It would be the better witness, but it needs
+  every box updated first, and what discovery sees already answers it: the scan
+  itself makes a device in the LAN answer an ARP request (checked on Linux with a
+  device that refuses connections and one that drops them).
+- **Any change lifts an acknowledgement.** A Debian machine collects unrated CVEs
+  every week; a finding that comes back each time teaches people to ignore it.
 
 ## Consequences
 

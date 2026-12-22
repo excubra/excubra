@@ -208,6 +208,10 @@ export interface FindingView {
   id: string; tenantId: string; tenant: string; siteId: string; site: string; deviceId: string; device: string; ownBox: boolean; connectorId: string; source: string
   rule: string; key: string; severity: "high" | "medium" | "low"; title: string; detail: string; evidence: Record<string, unknown>
   firstSeen: string; lastSeen: string; resolvedAt: string | null; ack?: AckView
+  /** it was acknowledged and got worse since, so it counts as open again */
+  ackLapsed?: AckView & { why: string }
+  /** the device has not been in the network since, so no scan could look again */
+  awaySince?: string
 }
 export interface PreventionPoint { n?: number; title: string; detail: string; refs?: string[]; devices: string[]; since: string }
 export interface PreventionSheet {

@@ -165,6 +165,17 @@ func seedPreview(t *testing.T) *fixture {
 		}
 	}
 
+	// One that got worse after somebody had acknowledged it, on a PC that is off.
+	first := found[0]
+	pc, _, _, err := f.st.UpsertSighting(ctx, first.TenantID, first.SiteID, wire.Sighting{MAC: "00:53:00:00:00:77", IP: "192.0.2.77", Hostname: "pc-lager"}, now.Add(-15*time.Hour))
+	must(t, err)
+	worse := store.Finding{ID: "fnd_preview_worse", TenantID: first.TenantID, SiteID: first.SiteID, DeviceID: pc.ID, ConnectorID: "vuln", Rule: "vuln.known", Key: "tcp/22", Severity: "medium",
+		Title: "OpenSSH 8.4: 3 bekannte Schwachstellen", Detail: "Auf eine aktuelle Version bringen.", Evidence: json.RawMessage(`{"max_score":5.3}`)}
+	must(t, f.st.UpsertFinding(ctx, worse, now.Add(-72*time.Hour)))
+	must(t, f.st.SetAck(ctx, store.Ack{Kind: store.AckFinding, TargetID: worse.ID, Since: now.Add(-72 * time.Hour), Actor: "Erika Muster", At: now.Add(-48 * time.Hour), Note: "Update im Januar"}))
+	worse.Severity, worse.Title, worse.Evidence = "high", "OpenSSH 8.4: 4 bekannte Schwachstellen, eine wird aktiv ausgenutzt", json.RawMessage(`{"max_score":8.1,"exploited":["CVE-2026-0002"]}`)
+	must(t, f.st.UpsertFinding(ctx, worse, now.Add(-15*time.Hour)))
+
 	// The DNS blocklist as it stands on a server nobody has given the abuse.ch
 	// key yet (ADR-0020, amendment of 2026-11-11): nothing is asked, and the
 	// settings say what is missing.

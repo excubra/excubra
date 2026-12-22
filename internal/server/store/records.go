@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"time"
 
@@ -448,6 +449,63 @@ type Ack struct {
 	Actor    string
 	At       time.Time
 	Note     string
+	Basis    AckBasis    // what they saw; findings only
+	Lapsed   LapseReason // set by LapsedAcks: why it no longer covers the finding
+}
+
+// AckFinding is the kind of an acknowledgement that is about a finding.
+const AckFinding = "finding"
+
+// AckBasis is how bad a finding was when somebody acknowledged it. SetAck reads
+// it from the finding; nobody has to pass it.
+type AckBasis struct {
+	Severity  string   `json:"severity"`
+	Score     float64  `json:"score"`     // the worst CVSS score
+	Exploited []string `json:"exploited"` // the CVEs that are actively exploited
+	KEV       int      `json:"kev"`       // their number, where the source only counts
+}
+
+// LapseReason says what about a finding got worse after it was acknowledged.
+type LapseReason string
+
+// The reasons an acknowledgement stops covering its finding (ADR-0018 §4).
+const (
+	LapsedSeverity  LapseReason = "severity"  // it moved up a level
+	LapsedExploited LapseReason = "exploited" // one more vulnerability is being exploited
+	LapsedCritical  LapseReason = "critical"  // the first vulnerability with a critical score
+)
+
+// criticalScore is where CVSS starts to call a vulnerability critical.
+const criticalScore = 9.0
+
+func basisOf(f Finding) AckBasis {
+	var ev struct {
+		MaxScore  float64  `json:"max_score"`
+		WorstCVSS float64  `json:"worstCVSS"`
+		Exploited []string `json:"exploited"`
+		KEV       int      `json:"kev"`
+	}
+	_ = json.Unmarshal(f.Evidence, &ev) // evidence without these fields has nothing to compare
+	return AckBasis{Severity: f.Severity, Score: max(ev.MaxScore, ev.WorstCVSS), Exploited: ev.Exploited, KEV: ev.KEV}
+}
+
+var severityRank = map[string]int{"low": 1, "medium": 2, "high": 3}
+
+// worse compares what was acknowledged with what the finding says now. More of the
+// same is not worse: a twenty-first vulnerability nobody has rated yet must not
+// bring back a finding a person has decided on.
+func (b AckBasis) worse(now AckBasis) LapseReason {
+	switch {
+	case b.Severity == "": // acknowledged before anybody kept this
+		return ""
+	case severityRank[now.Severity] > severityRank[b.Severity]:
+		return LapsedSeverity
+	case now.KEV > b.KEV || slices.ContainsFunc(now.Exploited, func(cve string) bool { return !slices.Contains(b.Exploited, cve) }):
+		return LapsedExploited
+	case now.Score >= criticalScore && b.Score < criticalScore:
+		return LapsedCritical
+	}
+	return ""
 }
 
 // Connector is one device the box reads through its API (ADR-0015). Sealed is

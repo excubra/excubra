@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/server/core"
@@ -35,6 +36,32 @@ type findingView struct {
 	LastSeen    time.Time       `json:"lastSeen"`
 	ResolvedAt  *time.Time      `json:"resolvedAt"`
 	Ack         *ackView        `json:"ack,omitempty"`
+	AckLapsed   *lapsedView     `json:"ackLapsed,omitempty"` // it was acknowledged, and got worse since
+	AwaySince   *time.Time      `json:"awaySince,omitempty"` // the device is not in the network, so the scan could not look again
+}
+
+// lapsedView is an acknowledgement that no longer covers its finding, and why.
+type lapsedView struct {
+	ackView
+	Why string `json:"why"`
+}
+
+// deviceAway is how long a device must be unseen before the page says that what the
+// scan found on it could not be checked again: several rounds of asking around.
+const deviceAway = time.Hour
+
+var severityLabel = map[string]string{"high": "hoch", "medium": "mittel", "low": "niedrig"}
+
+func whyLapsed(a store.Ack, severity string) string {
+	switch a.Lapsed {
+	case store.LapsedSeverity:
+		return "Stufe " + severityLabel[a.Basis.Severity] + " → " + severityLabel[severity]
+	case store.LapsedExploited:
+		return "eine weitere Schwachstelle wird aktiv ausgenutzt"
+	case store.LapsedCritical:
+		return "eine kritische Schwachstelle ist dazugekommen"
+	}
+	return ""
 }
 
 type findingsData struct {
@@ -73,8 +100,11 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 		s.Log.Error("lookups", "err", err)
 	}
 	acks, _ := s.Store.Acks(ctx)
+	lapsed, _ := s.Store.LapsedAcks(ctx)
 	own := s.ownBoxes(ctx)
 	isBox := map[string]bool{}
+	away := map[string]*time.Time{}
+	now := s.Now()
 	names := map[string]string{}
 	kinds := map[string]string{}
 	for _, f := range fs {
@@ -98,15 +128,33 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 			}
 			names[f.DeviceID] = v.DeviceName
 			isBox[f.DeviceID] = !dev.External && own[boxAddr{dev.SiteID, dev.IP}]
+			if !dev.External && now.Sub(dev.LastSeen) > deviceAway {
+				away[f.DeviceID] = &dev.LastSeen
+			}
 		}
 		v.OwnBox = isBox[f.DeviceID]
 		v.Source = s.findingSource(ctx, f.ConnectorID, kinds)
 		if f.ResolvedAt == nil {
-			v.Ack = ackFor(acks, "finding", f.ID, f.FirstSeen)
+			v.Ack = ackFor(acks, store.AckFinding, f.ID, f.FirstSeen)
+			if a := ackFor(lapsed, store.AckFinding, f.ID, f.FirstSeen); a != nil {
+				v.AckLapsed = &lapsedView{ackView: *a, Why: whyLapsed(lapsed[store.AckFinding+"/"+f.ID], f.Severity)}
+			}
+			if fromScan(f) {
+				v.AwaySince = away[f.DeviceID]
+			}
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// fromScan says whether only a scan can confirm or close a finding.
+func fromScan(f store.Finding) bool {
+	switch f.ConnectorID {
+	case "scan", "version", core.SourceVuln:
+		return !strings.HasPrefix(f.Key, "connector") // the version a connector read is not the scan's
+	}
+	return false
 }
 
 // apiFindings lists every open finding, worst first.

@@ -1557,9 +1557,21 @@ func (s *Store) LatestBoxNotes(ctx context.Context) (map[string]BoxNote, error) 
 // ---- acknowledgements --------------------------------------------------------------------
 
 // SetAck records an acknowledgement, replacing an older one for the same problem.
+// For a finding it keeps how bad the finding is right now.
 func (s *Store) SetAck(ctx context.Context, a Ack) error {
-	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO acks (kind, target_id, since, actor, at, note) VALUES (?, ?, ?, ?, ?, ?)`,
-		a.Kind, a.TargetID, ts(a.Since), a.Actor, ts(a.At), a.Note)
+	basis := ""
+	if a.Kind == AckFinding {
+		f, err := scanFinding(s.main.QueryRowContext(ctx, `SELECT `+findingCols+` FROM findings WHERE id = ?`, a.TargetID))
+		switch {
+		case err == nil:
+			b, _ := json.Marshal(basisOf(f))
+			basis = string(b)
+		case !errors.Is(err, sql.ErrNoRows):
+			return wrap("set ack", err)
+		}
+	}
+	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO acks (kind, target_id, since, actor, at, note, basis) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		a.Kind, a.TargetID, ts(a.Since), a.Actor, ts(a.At), a.Note, basis)
 	return wrap("set ack", err)
 }
 
@@ -1569,9 +1581,21 @@ func (s *Store) DeleteAck(ctx context.Context, kind, targetID string) error {
 	return wrap("delete ack", err)
 }
 
-// Acks returns every acknowledgement, keyed by kind + "/" + target id.
+// Acks returns every acknowledgement that holds, keyed by kind + "/" + target id.
+// One whose finding got worse since is not among them: the finding counts as open
+// again everywhere, and it is covered again if it eases back to what was seen.
 func (s *Store) Acks(ctx context.Context) (map[string]Ack, error) {
-	rows, err := s.main.QueryContext(ctx, `SELECT kind, target_id, since, actor, at, note FROM acks`)
+	return s.acks(ctx, func(a Ack) bool { return a.Lapsed == "" })
+}
+
+// LapsedAcks returns the others, with the reason, under the same keys.
+func (s *Store) LapsedAcks(ctx context.Context) (map[string]Ack, error) {
+	return s.acks(ctx, func(a Ack) bool { return a.Lapsed != "" })
+}
+
+func (s *Store) acks(ctx context.Context, want func(Ack) bool) (map[string]Ack, error) {
+	rows, err := s.main.QueryContext(ctx, `SELECT a.kind, a.target_id, a.since, a.actor, a.at, a.note, a.basis, COALESCE(f.severity, ''), COALESCE(f.evidence, '')
+		FROM acks a LEFT JOIN findings f ON a.kind = '`+AckFinding+`' AND f.id = a.target_id`)
 	if err != nil {
 		return nil, wrap("acks", err)
 	}
@@ -1579,12 +1603,19 @@ func (s *Store) Acks(ctx context.Context) (map[string]Ack, error) {
 	out := map[string]Ack{}
 	for rows.Next() {
 		var a Ack
-		var since, at string
-		if err := rows.Scan(&a.Kind, &a.TargetID, &since, &a.Actor, &at, &a.Note); err != nil {
+		var f Finding
+		var since, at, basis, evidence string
+		if err := rows.Scan(&a.Kind, &a.TargetID, &since, &a.Actor, &at, &a.Note, &basis, &f.Severity, &evidence); err != nil {
 			return nil, wrap("acks", err)
 		}
 		a.Since, a.At = parseTS(since), parseTS(at)
-		out[a.Kind+"/"+a.TargetID] = a
+		if basis != "" && json.Unmarshal([]byte(basis), &a.Basis) == nil {
+			f.Evidence = json.RawMessage(evidence)
+			a.Lapsed = a.Basis.worse(basisOf(f))
+		}
+		if want(a) {
+			out[a.Kind+"/"+a.TargetID] = a
+		}
 	}
 	return out, wrap("acks", rows.Err())
 }
@@ -2201,6 +2232,24 @@ func (s *Store) ResolveQuietFindings(ctx context.Context, source string, quietSi
 	}
 	_, err = s.main.ExecContext(ctx, `UPDATE findings SET resolved_at = ? WHERE connector_id = ? AND resolved_at IS NULL AND last_seen < ?`, ts(now), source, ts(quietSince))
 	return ids, wrap("resolve quiet findings", err)
+}
+
+// ForgetAbsentDevices closes what the scan found on devices that have not been seen
+// since cutoff: their services are gone, and the findings of the scan and of what it
+// feeds are resolved. It returns the ids of the findings. What a connector reported
+// (its keys begin with "connector") and the site's public address are not a matter of being seen.
+func (s *Store) ForgetAbsentDevices(ctx context.Context, cutoff, now time.Time) ([]string, error) {
+	absent := `(SELECT id FROM devices WHERE external = 0 AND last_seen < ?)`
+	if _, err := s.main.ExecContext(ctx, `UPDATE services SET gone_at = ? WHERE gone_at IS NULL AND device_id IN `+absent, ts(now), ts(cutoff)); err != nil {
+		return nil, wrap("forget absent devices", err)
+	}
+	where := ` WHERE resolved_at IS NULL AND connector_id IN ('scan', 'version', 'vuln') AND key NOT LIKE 'connector%' AND device_id IN ` + absent
+	ids, err := idsOf(s.main.QueryContext(ctx, `SELECT id FROM findings`+where, ts(cutoff)))
+	if err != nil || len(ids) == 0 {
+		return nil, wrap("forget absent devices", err)
+	}
+	_, err = s.main.ExecContext(ctx, `UPDATE findings SET resolved_at = ?`+where, ts(now), ts(cutoff))
+	return ids, wrap("forget absent devices", err)
 }
 
 // SyncDeviceFindings is SyncFindings for findings that come from a source other

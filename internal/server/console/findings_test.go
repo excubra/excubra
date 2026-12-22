@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/seal"
+	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -156,5 +157,82 @@ func TestFindingsKnowOurOwnBox(t *testing.T) {
 	}
 	if len(got) != 2 || !got["ex0-box"] || got["nas"] {
 		t.Fatalf("own box: %v", got)
+	}
+}
+
+// A finding that got worse after somebody acknowledged it is back: open for the
+// console and for the customer's list, with what was said and why it no longer holds.
+// And a device that has not been in the network is said to be away.
+func TestAFindingThatGotWorseIsOpenAgain(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now()
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:50", IP: "10.0.0.50", Hostname: "nas"}, now.Add(-14*time.Hour))
+	must(t, err)
+	found := func(severity, evidence string) {
+		t.Helper()
+		_, err := f.st.SyncDeviceFindings(ctx, dev.ID, "vuln", []store.Finding{{ID: "fnd_1", TenantID: "ten_x", SiteID: "site_x", Rule: "vuln.known", Key: "tcp/22", Severity: severity, Title: "OpenSSH 9.2p1: Schwachstellen", Evidence: json.RawMessage(evidence)}}, now)
+		must(t, err)
+	}
+	type view struct {
+		FirstSeen string
+		AwaySince *time.Time
+		Ack       *struct{ Actor string }
+		AckLapsed *struct{ Actor, Note, Why string }
+	}
+	get := func() view {
+		t.Helper()
+		_, _, body := f.getJSON("/api/findings")
+		var d struct{ Open []view }
+		must(t, json.Unmarshal([]byte(body), &d))
+		if len(d.Open) != 1 {
+			t.Fatalf("findings: %s", body)
+		}
+		return d.Open[0]
+	}
+	decided := func() (known, todo int) { // on the customer's list
+		t.Helper()
+		_, _, body := f.getJSON("/api/tenants/ten_x/prevention")
+		var d struct {
+			Known  []struct{ Title string }
+			Levels []struct{ Points []struct{ Title string } }
+		}
+		must(t, json.Unmarshal([]byte(body), &d))
+		for _, l := range d.Levels {
+			todo += len(l.Points)
+		}
+		return len(d.Known), todo
+	}
+
+	found("medium", `{"max_score":5}`)
+	v := get()
+	if v.AwaySince == nil || now.Sub(*v.AwaySince).Round(time.Hour) != 14*time.Hour {
+		t.Fatalf("the device was last seen 14 hours ago: %+v", v)
+	}
+	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"finding"}, "id": {"fnd_1"}, "since": {v.FirstSeen}, "note": {"Update im Januar"}}, f.csrf); status != 200 {
+		t.Fatalf("ack: %d %s", status, body)
+	}
+	if v = get(); v.Ack == nil || v.AckLapsed != nil {
+		t.Fatalf("acknowledged: %+v", v)
+	}
+	if known, todo := decided(); known != 1 || todo != 0 {
+		t.Fatalf("list after acknowledging: known %d, to decide %d", known, todo)
+	}
+
+	found("high", `{"max_score":8.1,"exploited":["CVE-2026-1"]}`)
+	if v = get(); v.Ack != nil || v.AckLapsed == nil || v.AckLapsed.Actor != userName || v.AckLapsed.Note != "Update im Januar" || v.AckLapsed.Why != "Stufe mittel → hoch" {
+		t.Fatalf("worse: %+v %+v", v, v.AckLapsed)
+	}
+	if known, todo := decided(); known != 0 || todo != 1 {
+		t.Fatalf("list after it got worse: known %d, to decide %d", known, todo)
+	}
+
+	// back in the network: nothing to say about it
+	_, _, _, err = f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:50", IP: "10.0.0.50"}, now)
+	must(t, err)
+	if v = get(); v.AwaySince != nil {
+		t.Fatalf("still away: %+v", v)
 	}
 }

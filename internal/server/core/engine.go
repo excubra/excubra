@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"sort"
@@ -35,6 +36,10 @@ import (
 type Publisher interface {
 	Publish(ctx context.Context, ev event.Event) error
 }
+
+// forgetAfter is how long what a scan found on a device stays open while the device
+// is away: longer than a holiday, not for ever.
+const forgetAfter = 30 * 24 * time.Hour
 
 // DeviceGoneAfter is how long a device may be unseen before device.gone.
 const DeviceGoneAfter = 24 * time.Hour
@@ -469,7 +474,12 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 		e.rollups(ctx, site.TenantID, hb)
 		events = append(events, e.sightings(ctx, site, box.ID, hb.Discovery.Seen, now)...)
 		if hb.Scan != nil {
-			e.absorbScan(ctx, site, box, hb.Scan, now)
+			// the round began that long ago on the box's clock; the sightings are on ours
+			began := now
+			if ago := hb.SentAt.Sub(hb.Scan.StartedAt); ago > 0 {
+				began = now.Add(-ago)
+			}
+			e.absorbScan(ctx, site, box, hb.Scan, began, now)
 		}
 		if len(hb.Signals) > 0 && box.Role != store.RoleOutpost {
 			events = append(events, e.absorbSignals(ctx, site, box, hb.Signals, now)...)
@@ -683,6 +693,14 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 	for _, fid := range quiet {
 		_ = e.Store.DeleteAck(ctx, "finding", fid)
+	}
+	// a device that is not coming back takes what the scan knew about it along
+	left, err := e.Store.ForgetAbsentDevices(ctx, now.Add(-forgetAfter), now)
+	if err != nil {
+		return err
+	}
+	for _, fid := range left {
+		_ = e.Store.DeleteAck(ctx, store.AckFinding, fid)
 	}
 	// sources that went quiet, and their incidents after a quiet day (ADR-0023)
 	events = append(events, e.sourceTick(ctx, now)...)
@@ -954,6 +972,59 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 // like a version the scan found (ADR-0018), on the connector's device.
 var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE"}
 
+// connectorVersion is the software a connector's device runs, or nil if its last
+// reading does not say.
+func connectorVersion(c store.Connector) *rules.Service {
+	if c.DeviceID == "" || connectorProduct[c.Kind] == "" || len(c.Facts) == 0 {
+		return nil
+	}
+	var facts struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(c.Facts, &facts) != nil || facts.Version == "" {
+		return nil
+	}
+	return &rules.Service{Proto: "connector", Product: connectorProduct[c.Kind], Version: facts.Version, Name: c.Kind}
+}
+
+// connectorVersions are those of all connectors in use, by device.
+//
+// A device's versions are always judged together, whether the scan or a connector
+// brought the news: a judgement replaces the one before it, so half of them would
+// close the findings of the other half and drop what a person said about them.
+func (e *Engine) connectorVersions(ctx context.Context) (map[string][]rules.Service, error) {
+	cons, err := e.Store.Connectors(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]rules.Service{}
+	for _, c := range cons {
+		if v := connectorVersion(c); v != nil && !c.Disabled {
+			out[c.DeviceID] = append(out[c.DeviceID], *v)
+		}
+	}
+	return out, nil
+}
+
+// scannedVersions are the services the scan last found on a device.
+func (e *Engine) scannedVersions(ctx context.Context, deviceID string) ([]rules.Service, error) {
+	svcs, err := e.Store.ServicesForDevice(ctx, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	var out []rules.Service
+	for _, sv := range svcs {
+		if sv.GoneAt == nil {
+			out = append(out, versionOf(sv))
+		}
+	}
+	return out, nil
+}
+
+func versionOf(sv store.Service) rules.Service {
+	return rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Version: sv.Version, Banner: sv.Banner}
+}
+
 // evaluateRules runs the prevention rules over the connector's stored facts and the
 // metrics of this reading, and syncs the findings (open, still open, resolved).
 func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics map[string]float64, now time.Time) {
@@ -976,10 +1047,14 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 			e.Log.Error("device guests", "connector", c.ID, "err", err)
 		}
 	}
-	if v, _ := facts["version"].(string); v != "" && connectorProduct[c.Kind] != "" && c.DeviceID != "" {
-		fw := []rules.Service{{Proto: "connector", Product: connectorProduct[c.Kind], Version: v, Name: c.Kind}}
-		e.versionFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, fw, now)
-		e.vulnFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, fw, now)
+	if fw := connectorVersion(c); fw != nil {
+		if scanned, err := e.scannedVersions(ctx, c.DeviceID); err != nil {
+			e.Log.Error("services", "device", c.DeviceID, "err", err)
+		} else {
+			all := append(scanned, *fw)
+			e.versionFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, all, now)
+			e.vulnFindings(ctx, c.TenantID, c.SiteID, c.DeviceID, all, now)
+		}
 	}
 	current := make([]store.Finding, 0, len(found))
 	for _, f := range found {
@@ -1001,7 +1076,11 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 // absorbScan stores what a scan round saw on each device and lets the scan rules
 // speak: services that appeared or disappeared are logged, findings are synced per
 // device, the round is bookkept for "when did we last look".
-func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box, rep *wire.ScanReport, now time.Time) {
+//
+// A device that was not there says nothing: the box reports it without a service,
+// which reads like a device that closed them all. So nothing is concluded from it,
+// and what was found stays as it was until the device can be asked again.
+func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box, rep *wire.ScanReport, began, now time.Time) {
 	if rep.Round == "" || len(rep.Hosts) > wire.MaxScanHosts {
 		return
 	}
@@ -1010,6 +1089,10 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		round = store.ScanRound{ID: rep.Round, BoxID: box.ID, SiteID: site.ID, StartedAt: rep.StartedAt}
 	}
 	decoys := e.decoyPorts(ctx, site.ID)
+	firmware, fwErr := e.connectorVersions(ctx)
+	if fwErr != nil {
+		e.Log.Error("scan: connector versions", "site", site.ID, "err", fwErr)
+	}
 	for _, h := range rep.Hosts {
 		if h.SiteID != "" {
 			e.absorbExternal(ctx, box, rep, h, now)
@@ -1018,6 +1101,10 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		dev, err := e.Store.DeviceByAddress(ctx, site.ID, h.MAC, h.IP)
 		if err != nil {
 			continue // the scan knows a device the inventory does not have yet; the next round will
+		}
+		if len(h.Services) == 0 && absentSince(dev, began) {
+			e.Log.Info("scan: device was not there", "site", site.ID, "device", dev.ID, "last_seen", dev.LastSeen)
+			continue
 		}
 		svcs, facts := scanServices(dev.ID, withoutDecoys(h.Services, decoys[h.IP]))
 		added, gone, err := e.Store.UpsertServices(ctx, dev.ID, svcs, now)
@@ -1044,8 +1131,11 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		for _, fid := range resolved {
 			_ = e.Store.DeleteAck(ctx, "finding", fid)
 		}
-		e.versionFindings(ctx, site.TenantID, site.ID, dev.ID, facts, now)
-		e.vulnFindings(ctx, site.TenantID, site.ID, dev.ID, facts, now)
+		if fwErr == nil {
+			facts = append(facts, firmware[dev.ID]...)
+			e.versionFindings(ctx, site.TenantID, site.ID, dev.ID, facts, now)
+			e.vulnFindings(ctx, site.TenantID, site.ID, dev.ID, facts, now)
+		}
 	}
 	if rep.Final {
 		fin := now
@@ -1054,6 +1144,24 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 	if err := e.Store.SetScanRound(ctx, round); err != nil {
 		e.Log.Error("scan: round", "round", rep.Round, "err", err)
 	}
+}
+
+// How long before a scan round a device may have been seen last and still count as
+// there. The scan itself makes a device in the box's own LAN answer an ARP request,
+// so its sighting falls into the round; one behind a router is only seen when the
+// box asks around, every quarter of an hour.
+const (
+	seenInLAN     = 2 * time.Minute
+	seenElsewhere = 20 * time.Minute
+)
+
+// absentSince says whether a device was off, or away, when a scan round asked it.
+func absentSince(d store.Device, began time.Time) bool {
+	slack := seenInLAN
+	if d.MAC == "" {
+		slack = seenElsewhere
+	}
+	return d.LastSeen.Before(began.Add(-slack))
 }
 
 // decoyPorts are the ports on which the boxes of a site only pretend to have a
@@ -1226,6 +1334,10 @@ func scanServices(deviceID string, in []wire.ScanService) ([]store.Service, []ru
 	return svcs, facts
 }
 
+// siteOffline is how long a site's box may be silent before the outside view stops
+// taking an address without an open port for one that closed them.
+const siteOffline = 5 * time.Minute
+
 // absorbExternal stores what an outpost saw on a site's public address: the
 // outside view. Only an outpost may report it, only for an address the site's own
 // box reported, and it hangs on the device that stands for the site's public
@@ -1238,15 +1350,20 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 	if !ok {
 		return
 	}
-	known := false
+	known, online := false, false
 	if boxes, err := e.Store.Boxes(ctx, h.SiteID); err == nil {
 		for _, b := range boxes {
 			if b.RevokedAt == nil && b.PublicIP == h.IP {
 				known = true
+				online = online || now.Sub(b.LastSeen) < siteOffline
 			}
 		}
 	}
 	if !known {
+		return
+	}
+	if len(h.Services) == 0 && !online { // the line is down: an address nobody answers on has closed nothing
+		e.Log.Info("scan: outside view, site is offline", "site", h.SiteID, "ip", h.IP)
 		return
 	}
 	dev, err := e.Store.EnsureExternalDevice(ctx, target.TenantID, target.ID, h.IP, now)
@@ -1353,38 +1470,23 @@ func (e *Engine) reassessServices(ctx context.Context, judge func(ctx context.Co
 	if err != nil {
 		return
 	}
-	byDevice := map[string][]rules.Service{}
-	var order []string
+	// versions a connector reported (the firewall's firmware) are judged with them
+	byDevice, err := e.connectorVersions(ctx)
+	if err != nil {
+		return
+	}
 	for _, sv := range svcs {
-		if _, ok := byDevice[sv.DeviceID]; !ok {
-			order = append(order, sv.DeviceID)
-		}
-		byDevice[sv.DeviceID] = append(byDevice[sv.DeviceID], rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Version: sv.Version, Banner: sv.Banner})
+		byDevice[sv.DeviceID] = append(byDevice[sv.DeviceID], versionOf(sv))
 	}
 	now := e.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, devID := range order {
+	for _, devID := range slices.Sorted(maps.Keys(byDevice)) {
 		dev, err := e.Store.Device(ctx, devID)
 		if err != nil {
 			continue
 		}
 		judge(ctx, dev.TenantID, dev.SiteID, dev.ID, byDevice[devID], now)
-	}
-	// versions a connector reported (the firewall's firmware) are judged the same way
-	if cons, err := e.Store.Connectors(ctx, ""); err == nil {
-		for _, c := range cons {
-			if c.Disabled || c.DeviceID == "" || len(c.Facts) == 0 {
-				continue
-			}
-			var facts struct {
-				Version string `json:"version"`
-			}
-			if json.Unmarshal(c.Facts, &facts) != nil || facts.Version == "" || connectorProduct[c.Kind] == "" {
-				continue
-			}
-			judge(ctx, c.TenantID, c.SiteID, c.DeviceID, []rules.Service{{Proto: "connector", Product: connectorProduct[c.Kind], Version: facts.Version, Name: c.Kind}}, now)
-		}
 	}
 }
 

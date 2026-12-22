@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -664,6 +665,206 @@ func TestOutpostScansTheSitesPublicAddress(t *testing.T) {
 	_, _ = f.do(boxClient, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.3.2", OS: "linux", Arch: "amd64"}, Scan: rep3}, nil)
 	if svcs, _ := f.st.ServicesForDevice(ctx, ext.ID); len(svcs) != 2 {
 		t.Fatalf("a box reported an outside view: %+v", svcs)
+	}
+}
+
+// A PC that is off during the round comes back from the box without a single
+// service. That is not "all doors closed": its findings and what a person said about
+// them stay. Seen in the network and without services, they are really closed.
+func TestADeviceThatIsAwayKeepsItsFindings(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	pc, far := wire.Sighting{MAC: "00:11:22:33:44:55", IP: "192.168.1.50"}, wire.Sighting{IP: "192.168.7.9"} // far: behind a router, known by address only
+	beat := func(hb wire.Heartbeat) {
+		t.Helper()
+		hb.SentAt, hb.Agent = f.now, wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	telnet := []wire.ScanService{{Port: 23, Proto: "tcp", Name: "telnet"}}
+	n := 0
+	// round lets a scan begin now and arrive five minutes later, with whoever was seen meanwhile
+	round := func(svcs []wire.ScanService, seen ...wire.Sighting) {
+		t.Helper()
+		n++
+		began := f.now
+		f.now = f.now.Add(5 * time.Minute)
+		beat(wire.Heartbeat{Discovery: wire.DiscoveryReport{Seen: seen}, Scan: &wire.ScanReport{Round: fmt.Sprintf("scan_%d", n), StartedAt: began, Final: true, Scanned: 2, Hosts: []wire.ScanHost{
+			{IP: pc.IP, MAC: pc.MAC, Services: svcs}, {IP: far.IP, Services: svcs}}}})
+	}
+	state := func() string {
+		t.Helper()
+		open, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		acks, err := f.st.Acks(ctx)
+		must(t, err)
+		var out []string
+		for _, fd := range open {
+			d, _ := f.st.Device(ctx, fd.DeviceID)
+			_, acked := acks["finding/"+fd.ID]
+			svcs, _ := f.st.ServicesForDevice(ctx, fd.DeviceID)
+			out = append(out, fmt.Sprintf("%s acked=%v listening=%v", d.IP, acked, len(svcs) == 1 && svcs[0].GoneAt == nil))
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	const both = "192.168.1.50 acked=true listening=true, 192.168.7.9 acked=true listening=true"
+	beat(wire.Heartbeat{Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{pc, far}}})
+	round(telnet, pc, far)
+	open, _ := f.st.OpenFindings(ctx, "ten_a")
+	for _, fd := range open {
+		must(t, f.st.SetAck(ctx, store.Ack{Kind: store.AckFinding, TargetID: fd.ID, Since: fd.FirstSeen, Actor: "u", At: f.now}))
+	}
+	if got := state(); got != both {
+		t.Fatalf("found: %s", got)
+	}
+
+	// the next evening both are off
+	f.now = f.now.Add(24 * time.Hour)
+	round(nil)
+	if got := state(); got != both {
+		t.Fatalf("away: %s", got)
+	}
+	// switched off a few minutes before the round began
+	f.now = f.now.Add(24 * time.Hour)
+	beat(wire.Heartbeat{Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{pc}}})
+	f.now = f.now.Add(4 * time.Minute)
+	round(nil)
+	if got := state(); got != both {
+		t.Fatalf("switched off just before: %s", got)
+	}
+	// both are there and closed telnet; the one behind the router was last asked ten minutes before
+	f.now = f.now.Add(24 * time.Hour)
+	beat(wire.Heartbeat{Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{far}}})
+	f.now = f.now.Add(10 * time.Minute)
+	round(nil, pc)
+	if got := state(); got != "" {
+		t.Fatalf("closed: %s", got)
+	}
+	if acks, _ := f.st.Acks(ctx); len(acks) != 0 {
+		t.Fatalf("acknowledgements of closed findings: %+v", acks)
+	}
+
+	// open again, and then the devices never come back: after a month it is over
+	f.now = f.now.Add(24 * time.Hour)
+	round(telnet, pc, far)
+	f.now = f.now.Add(29 * 24 * time.Hour)
+	must(t, f.eng.Tick(ctx))
+	if got := state(); got != "192.168.1.50 acked=false listening=true, 192.168.7.9 acked=false listening=true" {
+		t.Fatalf("after 29 days: %s", got)
+	}
+	f.now = f.now.Add(2 * 24 * time.Hour)
+	must(t, f.eng.Tick(ctx))
+	if got := state(); got != "" {
+		t.Fatalf("after 31 days: %s", got)
+	}
+	if left, _ := f.st.OpenServices(ctx); len(left) != 0 {
+		t.Fatalf("services of devices that left: %+v", left)
+	}
+}
+
+// Nobody answers on the public address of a site whose line is down. The outside
+// view must not take that for a closed remote desktop.
+func TestASiteThatIsOfflineHasNotClosedItsPorts(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	k2, _ := pki.NewEnrollmentKey(f.host, 443, f.ca.Fingerprint())
+	must(t, f.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_out", SecretHash: k2.SecretHash(), SiteID: "site_b", CreatedAt: f.now, ExpiresAt: f.now.Add(24 * time.Hour)}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_b", TenantID: "ten_a", Name: "Außenposten", CreatedAt: f.now}, "test"))
+	outID, outClient, _ := f.enroll(k2.String())
+	must(t, f.st.SetBoxRole(ctx, outID, store.RoleOutpost))
+	beat := func(c *http.Client, rep *wire.ScanReport) {
+		t.Helper()
+		if status, body := f.do(c, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Scan: rep}, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	look := func(round string, svcs ...wire.ScanService) int {
+		t.Helper()
+		beat(outClient, &wire.ScanReport{Round: round, StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{{IP: "127.0.0.1", SiteID: "site_a", Services: svcs}}})
+		open, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		return len(open)
+	}
+	beat(boxClient, nil)
+	if n := look("o1", wire.ScanService{Port: 3389, Proto: "tcp", Name: "rdp"}); n != 1 {
+		t.Fatalf("remote desktop from outside: %d findings", n)
+	}
+	f.now = f.now.Add(time.Hour) // the box has been silent since
+	if n := look("o2"); n != 1 {
+		t.Fatalf("line down: %d findings", n)
+	}
+	f.now = f.now.Add(time.Hour)
+	beat(boxClient, nil)
+	if n := look("o3"); n != 0 {
+		t.Fatalf("closed: %d findings", n)
+	}
+}
+
+// A firewall has two sources of versions: the scan and its connector. Each judges
+// the device anew; neither may close what the other found, or drop what a person
+// said about it.
+func TestScanAndConnectorJudgeADeviceTogether(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	ssh := wire.ScanService{Port: 22, Proto: "tcp", Name: "ssh", Product: "OpenSSH", Version: "9.2p1", Banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u2"}
+	vs := vuln.New(nil, nil)
+	vs.Now = func() time.Time { return f.now }
+	for _, sv := range []rules.Service{{Product: ssh.Product, Version: ssh.Version, Banner: ssh.Banner}, {Product: "FortiOS", Version: "v7.4.12"}} {
+		q, _ := vuln.Identify(sv)
+		vs.Put(&vuln.Result{Key: q.Key(), Product: q.Product, Version: q.Version, FetchedAt: f.now, CVEs: []vuln.CVE{{ID: "CVE-2026-1", Score: 6.1}}})
+	}
+	f.eng.Vuln = vs
+	fw, _, _, err := f.st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:09:0f:aa:bb:cc", IP: "192.168.1.1"}, f.now)
+	must(t, err)
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_fw", TenantID: "ten_a", SiteID: "site_a", BoxID: boxID, DeviceID: fw.ID, Kind: "fortigate", URL: "https://192.168.1.1", Sealed: "x", CreatedAt: f.now}))
+	beat := func(hb wire.Heartbeat) {
+		t.Helper()
+		f.now = f.now.Add(time.Minute)
+		hb.SentAt, hb.Agent = f.now, wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	read := func() {
+		beat(wire.Heartbeat{Connectors: []wire.ConnectorReport{{ID: "con_fw", DeviceID: fw.ID, Kind: "fortigate", OK: true, CollectedAt: f.now, Facts: json.RawMessage(`{"version":"v7.4.12"}`)}}})
+	}
+	scan := func(round string) {
+		beat(wire.Heartbeat{Scan: &wire.ScanReport{Round: round, StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{{IP: "192.168.1.1", MAC: "00:09:0f:aa:bb:cc", Services: []wire.ScanService{ssh}}}}})
+	}
+	read()
+	scan("s1")
+	for _, key := range []string{"connector", "tcp/22"} {
+		fd, err := f.st.OpenFinding(ctx, fw.ID, "vuln.known", key)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		must(t, f.st.SetAck(ctx, store.Ack{Kind: store.AckFinding, TargetID: fd.ID, Since: fd.FirstSeen, Actor: "u", At: f.now}))
+	}
+	for _, step := range []struct {
+		name string
+		do   func()
+	}{{"scan", func() { scan("s2") }}, {"reading", read}, {"new data", func() { f.eng.ReassessVulns(ctx) }}} {
+		step.do()
+		acks, _ := f.st.Acks(ctx)
+		for _, key := range []string{"connector", "tcp/22"} {
+			fd, err := f.st.OpenFinding(ctx, fw.ID, "vuln.known", key)
+			if err != nil {
+				t.Fatalf("after the %s, %s is gone: %v", step.name, key, err)
+			}
+			if _, ok := acks["finding/"+fd.ID]; !ok {
+				t.Fatalf("after the %s, %s lost its acknowledgement", step.name, key)
+			}
+		}
 	}
 }
 

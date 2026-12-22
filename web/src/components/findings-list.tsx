@@ -47,6 +47,8 @@ export function FindingsList({ items, onChanged, showDevice = true, emptyText = 
                   {f.resolvedAt ? <>behoben {fmtDateTime(f.resolvedAt)}, bestand seit {fmtDateTime(f.firstSeen)}</> : <>seit <Ago t={f.firstSeen} /> · zuletzt bestätigt <Ago t={f.lastSeen} /></>}
                   {f.ack && <> · quittiert von {f.ack.actor} <Ago t={f.ack.at} />{f.ack.note ? ` · „${f.ack.note}“` : ""}</>}
                 </div>
+                {f.ackLapsed && <div className="mt-0.5 text-xs text-foreground">Wieder offen: {f.ackLapsed.why}. War quittiert von {f.ackLapsed.actor} <Ago t={f.ackLapsed.at} />{f.ackLapsed.note ? ` · „${f.ackLapsed.note}“` : ""}</div>}
+                {f.awaySince && <div className="mt-0.5 text-xs text-muted-foreground">Gerät zuletzt im Netz <Ago t={f.awaySince} />, seitdem nicht neu geprüft.</div>}
                 <p className="mt-1 text-sm text-muted-foreground">{f.detail}</p>
               </div>
               {!f.resolvedAt && (f.ack
@@ -58,7 +60,8 @@ export function FindingsList({ items, onChanged, showDevice = true, emptyText = 
       </ul>
       <Dialog open={ack !== null} onOpenChange={(o) => { if (!o) setAck(null) }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Finding quittieren</DialogTitle><DialogDescription>{ack?.title}. Bleibt sichtbar, zählt aber nicht mehr als offen. Verschwindet die Ursache, verfällt die Quittierung von selbst.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Finding quittieren</DialogTitle><DialogDescription>{ack?.title}. Bleibt sichtbar, zählt aber nicht mehr als offen. Verschwindet die Ursache oder wird es schlimmer, verfällt die Quittierung von selbst.</DialogDescription></DialogHeader>
+          <p className="text-sm text-muted-foreground">Schon behoben? Dann nicht quittieren. Die nächste Prüfung schließt das Finding von selbst, wenn die Ursache weg ist.</p>
           <div className="grid gap-2"><Label htmlFor="fnd-note">Notiz (optional)</Label><Input id="fnd-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. bewusst so, Kunde will Fernwartung über WAN" maxLength={200} /></div>
           <DialogFooter><Button variant="outline" onClick={() => setAck(null)}>Abbrechen</Button><Button onClick={() => ack && m.mutate({ path: "/api/ack", form: { kind: "finding", id: ack.id, since: ack.firstSeen, note } })} disabled={m.isPending}>Quittieren</Button></DialogFooter>
         </DialogContent>
