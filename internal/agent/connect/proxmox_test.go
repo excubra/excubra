@@ -211,7 +211,7 @@ func werk(t *testing.T) *fakePVE {
 
 	f.set("/nodes/pve1/disks/list", []map[string]any{
 		{"devpath": "/dev/nvme0n1", "model": "Example NVMe 1TB", "type": "nvme", "health": "PASSED", "wearout": 97, "size": 1000 * gb, "serial": "S0000001", "gpt": 1, "used": "LVM"},
-		{"devpath": "/dev/sda", "model": "Example HDD 4TB", "type": "hdd", "health": "FAILED", "wearout": "N/A", "size": 4000 * gb, "serial": "S0000002"},
+		{"devpath": "/dev/sda", "model": "Example HDD 4TB", "type": "hdd", "health": "FAILED!", "wearout": "N/A", "size": 4000 * gb, "serial": "S0000002"},
 	})
 	f.set("/nodes/pve2/disks/list", []map[string]any{{"devpath": "/dev/sda", "model": "Example SSD 480GB", "type": "ssd", "health": "PASSED", "wearout": "8", "size": 480 * gb}})
 	f.set("/nodes/pve1/disks/zfs", []map[string]any{{"name": "rpool", "health": "ONLINE", "size": 1000 * gb, "alloc": 410 * gb, "free": 590 * gb, "frag": 12, "dedup": 1}})
@@ -348,7 +348,7 @@ func TestProxmoxReadsACluster(t *testing.T) {
 
 	// the hourly parts
 	d := rows(t, facts["disks"])
-	if len(d) != 3 || facts["disks_total"] != 3.0 || d[0]["dev"] != "/dev/nvme0n1" || d[0]["wear_pct"] != 3.0 || d[1]["health"] != "FAILED" || d[1]["wear_pct"] != nil || d[2]["node"] != "pve2" || d[2]["wear_pct"] != 92.0 {
+	if len(d) != 3 || facts["disks_total"] != 3.0 || d[0]["dev"] != "/dev/nvme0n1" || d[0]["wear_pct"] != 3.0 || d[1]["health"] != "FAILED!" || d[1]["wear_pct"] != nil || d[2]["node"] != "pve2" || d[2]["wear_pct"] != 92.0 {
 		t.Fatalf("disks — Proxmox reports the life that is left, the fact is the life that is used: %v", d)
 	}
 	for _, x := range d {

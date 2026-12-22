@@ -94,7 +94,7 @@ func proxmox(in Input) []Finding {
 			continue
 		}
 		switch wear, worn := number(d["wear_pct"]); {
-		case health == "FAILED":
+		case strings.HasPrefix(health, "FAIL"): // smartctl prints "FAILED!", for a SAS disk "FAILURE PREDICTION …"
 			out = append(out, Finding{Rule: "pve.disk_failing", Key: node + " " + dev, Severity: High, Title: fmt.Sprintf("Platte %s auf %s meldet ihren Ausfall", dev, orNamed(node)),
 				Detail:   fmt.Sprintf("SMART sagt FAILED%s. Die Platte kann jederzeit ausfallen; tauschen, solange der Verbund noch vollständig ist.", modelText(model)),
 				Evidence: map[string]any{"node": node, "dev": dev, "model": model, "health": health}})

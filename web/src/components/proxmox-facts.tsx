@@ -14,6 +14,8 @@ type Guest = { id: number; name: string; kind: string; node: string; status: str
 type Job = { id: string; enabled: boolean; schedule?: string; storage?: string; all?: boolean; pool?: string; guests?: number }
 type Backup = { jobs: Job[]; jobs_known: boolean; jobs_total: number; jobs_enabled: number; coverage: string; uncovered: number; runs: string; runs_seen: number; runs_read: number; partial: boolean; history_days: number; last_run?: string; last_run_ok?: boolean }
 type Disk = { node: string; dev: string; model?: string; type?: string; health: string; wear_pct?: number; size_gb?: number }
+// SMART prints "FAILED!", a SAS disk "FAILURE PREDICTION …"
+const failing = (d: Disk) => d.health.startsWith("FAIL")
 type Pool = { node: string; pool: string; health: string; used_pct?: number }
 type Facts = {
   version?: string; cluster?: { name: string; quorate: boolean; nodes: number }
@@ -88,7 +90,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
   const b = f.backup
   const running = guests.filter((g) => g.status === "running").length
   const down = nodes.filter((n) => !n.online).length
-  const badDisks = disks.filter((d) => d.health === "FAILED" || (d.wear_pct ?? 0) >= 90)
+  const badDisks = disks.filter((d) => failing(d) || (d.wear_pct ?? 0) >= 90)
   const quietDisks = disks.length - badDisks.length
   // An auditor may not ask for waiting updates; that is how the token is meant
   // to be, the column says so, and it is no line under "not readable".
@@ -183,7 +185,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                 <tr key={`${d.node} ${d.dev}`} className="border-t">
                   <td className={`${td} font-medium`}><span className="font-mono text-xs">{d.dev}</span>{d.model && <span className="ml-2 text-xs font-normal text-muted-foreground">{d.model}</span>}</td>
                   <td className={`${td} font-mono text-xs`}>{d.node}</td>
-                  <td className={td}>{d.health === "FAILED" ? <StateBadge cls="bad" label="SMART: FAILED" /> : d.health === "PASSED" || d.health === "OK" ? <StateBadge cls="ok" label="SMART ok" /> : <span className="text-xs text-muted-foreground">{d.health || "unbekannt"}</span>}</td>
+                  <td className={td}>{failing(d) ? <StateBadge cls="bad" label="SMART: FAILED" /> : d.health === "PASSED" || d.health === "OK" ? <StateBadge cls="ok" label="SMART ok" /> : <span className="text-xs text-muted-foreground">{d.health || "unbekannt"}</span>}</td>
                   <td className={td}>{d.wear_pct === undefined ? <span className="text-muted-foreground">–</span> : <span className={d.wear_pct >= 90 ? "font-mono text-xs text-destructive" : "font-mono text-xs"}>{d.wear_pct} % verbraucht</span>}</td>
                 </tr>
               ))}

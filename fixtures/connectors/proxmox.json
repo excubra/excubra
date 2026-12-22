@@ -59,7 +59,7 @@
         "dev": "/dev/sda",
         "model": "Example HDD 4TB",
         "type": "hdd",
-        "health": "FAILED",
+        "health": "FAILED!",
         "size_gb": 4000
       },
       {

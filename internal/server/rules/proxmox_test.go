@@ -30,7 +30,7 @@ func TestProxmoxRulesOnWhatTheReaderReports(t *testing.T) {
 	want := strings.Join([]string{
 		"pve.backup_failed[101]",          // fs01 failed last night
 		"pve.backup_uncovered[102]",       // app01 runs and is in no job; the stopped test container beside it is nobody's worry
-		"pve.disk_failing[pve1 /dev/sda]", // SMART says FAILED
+		"pve.disk_failing[pve1 /dev/sda]", // SMART says FAILED!
 		"pve.node_offline[pve3]",
 		"pve.zfs_degraded[pve2/tank]",
 		"pve.backup_stale[104]",           // erp: in a job, last finished nine days ago
@@ -100,6 +100,7 @@ func TestProxmoxRules(t *testing.T) {
 
 		{"storages: 84 is fine, 85 a look, 95 urgent; one that is away has no fill", `{"storages":[{"name":"a","node":"pve1","active":true,"used_pct":84},{"name":"b","node":"pve1","active":true,"used_pct":85},{"name":"c","shared":true,"active":true,"used_pct":95,"backup":true},{"name":"d","active":false}]}`, "pve.storage_full[c] pve.storage_full[b@pve1]"},
 		{"pools and disks", `{"zfs":[{"node":"pve1","pool":"rpool","health":"ONLINE"},{"node":"pve1","pool":"tank","health":"FAULTED"}],"disks":[{"node":"pve1","dev":"/dev/sda","health":"FAILED","wear_pct":95},{"node":"pve1","dev":"/dev/sdb","health":"PASSED","wear_pct":90},{"node":"pve1","dev":"/dev/sdc","health":"UNKNOWN"},{"node":"pve1","dev":"/dev/sdd","health":"OK","wear_pct":89}]}`, "pve.disk_failing[pve1 /dev/sda] pve.zfs_degraded[pve1/tank] pve.disk_failing[pve1 /dev/sdb]"},
+		{"a failing disk as smartctl prints it, and a SAS disk", `{"disks":[{"node":"pve1","dev":"/dev/sda","health":"FAILED!"},{"node":"pve1","dev":"/dev/sdb","health":"FAILURE PRED"}]}`, "pve.disk_failing[pve1 /dev/sda] pve.disk_failing[pve1 /dev/sdb]"},
 		{"updates where the token may ask", `{"nodes":[{"name":"pve1","online":true,"updates":12},{"name":"pve2","online":true,"updates":0},{"name":"pve3","online":true}]}`, "pve.updates[pve1]"},
 		{"administrators without a second factor", `{"tfa":{"known":true,"admins":3,"without":["admin@pve","root@pam"]}}`, "pve.no_tfa[admin@pve] pve.no_tfa[root@pam]"},
 		{"a user list that is not the list says nothing", `{"tfa":{"known":false,"admins":0,"without":["root@pam"]}}`, ""},
