@@ -118,6 +118,19 @@ func (f *Fake) Handler() http.Handler {
 			rt := Router{ID: f.id("rtr"), Peer: body["peer"].(string), Masquerade: body["masquerade"].(bool), Enabled: true}
 			f.Routers[parts[1]] = append(f.Routers[parts[1]], rt)
 			_ = json.NewEncoder(w).Encode(rt)
+		case len(parts) == 4 && parts[0] == "networks" && parts[2] == "routers" && r.Method == "DELETE":
+			var keep []Router
+			for _, rt := range f.Routers[parts[1]] {
+				if rt.ID != parts[3] {
+					keep = append(keep, rt)
+				}
+			}
+			if len(keep) == len(f.Routers[parts[1]]) {
+				w.WriteHeader(404)
+				return
+			}
+			f.Routers[parts[1]] = keep
+			w.WriteHeader(200)
 		case p == "policies" && r.Method == "GET":
 			_ = json.NewEncoder(w).Encode(f.Policies)
 		case p == "policies" && r.Method == "POST":

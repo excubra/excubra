@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -592,5 +593,237 @@ func TestFurtherNetworksRideOnTheSitesLAN(t *testing.T) {
 	}
 	if adds != 3 || removes != 1 {
 		t.Fatalf("audit: %d adds, %d removes", adds, removes)
+	}
+}
+
+// wireA switches site_a's LAN on through box_a.
+func (w *world) wireA(t *testing.T) store.RemoteAccess {
+	t.Helper()
+	ctx := context.Background()
+	must(t, w.svc.SaveSettings(ctx, w.srv.URL, "tok", "", "", ""))
+	w.report(t, "box_a", wire.NetbirdConnected, "100.90.0.7", "192.168.10.0/24")
+	w.fake.Peers = []netbird.Peer{{ID: "peer_box_a", Hostname: "muster-box", IP: "100.90.0.7", Connected: true}}
+	ra, err := w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+	must(t, err)
+	if ra.State != store.RemoteActive {
+		t.Fatalf("not wired: %+v", ra)
+	}
+	return ra
+}
+
+// replaceA puts box_new in the place of box_a, whose peer is gone from the overlay.
+func (w *world) replaceA(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
+	must(t, w.st.RevokeBox(ctx, "box_a", w.now))
+	must(t, w.st.CreateBox(ctx, store.Box{ID: "box_new", SiteID: "site_a", Name: "muster-box", HWID: "hw9", CertSerial: "9", CertNotAfter: w.now.Add(time.Hour), EnrolledAt: w.now}))
+	w.report(t, "box_new", wire.NetbirdConnected, "100.90.0.9", "192.168.10.0/24")
+	w.fake.Peers = []netbird.Peer{{ID: "peer_box_a", IP: "100.90.0.7"}, {ID: "peer_box_new", IP: "100.90.0.9"}}
+}
+
+// through answers for the stack, except what refuse takes for itself.
+func (w *world) through(t *testing.T, refuse func(http.ResponseWriter, *http.Request) bool) {
+	t.Helper()
+	h := w.fake.Handler()
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if !refuse(rw, r) {
+			h.ServeHTTP(rw, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	must(t, w.svc.SaveSettings(context.Background(), srv.URL, "tok", "", "", ""))
+}
+
+// routes names the peers the site's network is routed through.
+func (w *world) routes(networkID string) string {
+	var peers []string
+	for _, r := range w.fake.Routers[networkID] {
+		peers = append(peers, r.Peer)
+	}
+	return strings.Join(peers, " ")
+}
+
+// A box is replaced: the LAN goes through the new one as soon as it is a peer
+// that is connected, by itself, and the old router stays until then.
+func TestAReplacedBoxBecomesTheRouter(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	ra := w.wireA(t)
+	w.replaceA(t)
+
+	w.svc.Reconcile(ctx)
+	if got := w.routes(ra.NetworkID); got != "peer_box_a" {
+		t.Fatalf("the new peer is not connected yet, routers: %s", got)
+	}
+	w.fake.Peers[1].Connected = true
+	w.fake.Calls = nil
+	w.svc.Reconcile(ctx)
+	got, _ := w.st.RemoteAccess(ctx, "site_a")
+	if got.State != store.RemoteActive || got.BoxID != "box_new" || got.PeerID != "peer_box_new" || got.PeerIP != "100.90.0.9" || got.RouterID == ra.RouterID || w.routes(ra.NetworkID) != "peer_box_new" {
+		t.Fatalf("after the replacement: %+v, routers %s", got, w.routes(ra.NetworkID))
+	}
+	calls := strings.Join(w.fake.Calls, "\n")
+	if made, gone := strings.Index(calls, "POST /api/networks/"+ra.NetworkID+"/routers"), strings.Index(calls, "DELETE /api/networks/"+ra.NetworkID+"/routers/"+ra.RouterID); made < 0 || gone < made {
+		t.Fatalf("the new router comes first, then the old one goes:\n%s", calls)
+	}
+}
+
+// A healthy site is only looked at: nothing is written to the stack, whatever
+// the row or the box says about peers.
+func TestAHealthySiteIsLeftAlone(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	ra := w.wireA(t)
+	quiet := func(when string) {
+		t.Helper()
+		w.fake.Calls = nil
+		for range 3 {
+			w.now = w.now.Add(time.Minute)
+			w.svc.Reconcile(ctx)
+		}
+		for _, c := range w.fake.Calls {
+			if !strings.HasPrefix(c, "GET ") {
+				t.Errorf("%s: %s", when, c)
+			}
+		}
+		if got, _ := w.st.RemoteAccess(ctx, "site_a"); got.State != store.RemoteActive || got.RouterID != ra.RouterID || w.routes(ra.NetworkID) != "peer_box_a" {
+			t.Errorf("%s: %+v, routers %s", when, got, w.routes(ra.NetworkID))
+		}
+	}
+	quiet("connected")
+	w.fake.Peers[0].Connected = false
+	quiet("its peer is away")
+	w.fake.Peers = append(w.fake.Peers, netbird.Peer{ID: "peer_other", IP: "100.90.0.8", Connected: true})
+	quiet("somebody else's peer is there")
+	w.report(t, "box_a", wire.NetbirdNotConfigured, "")
+	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: "box_a", Profile: wire.NetbirdProfileOperator, SetupKey: "k", CreatedAt: w.now}))
+	quiet("the box lost its overlay address")
+}
+
+// Every step of the change can fail; the old router then is still the site's
+// router, and the card says so.
+func TestAFailedChangeOfTheRouterLeavesTheOldOne(t *testing.T) {
+	for _, c := range []struct{ name, method, says string }{
+		{"the new one is refused", http.MethodPost, "der alte bleibt"},
+		{"the old one does not go", http.MethodDelete, "er bleibt, der neue ist wieder weg"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			ctx := context.Background()
+			ra := w.wireA(t)
+			w.replaceA(t)
+			w.fake.Peers[1].Connected = true
+			broken := true
+			w.through(t, func(rw http.ResponseWriter, r *http.Request) bool {
+				isRouter := strings.Contains(r.URL.Path, "/routers")
+				if broken && isRouter && r.Method == c.method && (c.method == http.MethodPost || strings.HasSuffix(r.URL.Path, ra.RouterID)) {
+					rw.WriteHeader(http.StatusInternalServerError)
+					return true
+				}
+				return false
+			})
+			w.svc.Reconcile(ctx)
+			got, _ := w.st.RemoteAccess(ctx, "site_a")
+			if got.State != store.RemoteError || !strings.Contains(got.Detail, c.says) || got.RouterID != ra.RouterID || got.PeerID != ra.PeerID || w.routes(ra.NetworkID) != "peer_box_a" {
+				t.Fatalf("after the failure: %+v, routers %s", got, w.routes(ra.NetworkID))
+			}
+			// not tried again every half minute; a person switches it on again
+			broken, w.fake.Calls = false, nil
+			w.svc.Reconcile(ctx)
+			if got := w.routes(ra.NetworkID); got != "peer_box_a" {
+				t.Fatalf("tried again by itself: %s", got)
+			}
+			got, err := w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+			if err != nil || got.State != store.RemoteActive || w.routes(ra.NetworkID) != "peer_box_new" {
+				t.Fatalf("switched on again: %+v %v, routers %s", got, err, w.routes(ra.NetworkID))
+			}
+		})
+	}
+}
+
+// A box that went to another site, or to none, takes the old site's route with
+// it into another network. The old site's LAN is switched off and its card says
+// why; the next box at the site takes over.
+func TestASiteWhoseBoxLeftIsNotActive(t *testing.T) {
+	for _, to := range []string{"site_b", ""} {
+		t.Run("to "+to, func(t *testing.T) {
+			w := newWorld(t)
+			ctx := context.Background()
+			ra := w.wireA(t)
+			_, err := w.svc.AddNet(ctx, "site_a", "10.20.0.0/24", "Server", "jeremia")
+			must(t, err)
+			must(t, w.st.RevokeBox(ctx, "box_b", w.now))
+			must(t, w.st.AssignBox(ctx, "box_a", to))
+			w.report(t, "box_a", wire.NetbirdConnected, "100.90.0.7", "192.168.20.0/24")
+			w.svc.Reconcile(ctx)
+			got, _ := w.st.RemoteAccess(ctx, "site_a")
+			if got.State != store.RemoteError || !strings.Contains(got.Detail, "nicht mehr an diesem Standort") {
+				t.Fatalf("%s %q", got.State, got.Detail)
+			}
+			for _, r := range w.fake.Res[ra.NetworkID] {
+				if r.Enabled {
+					t.Errorf("%s still leads through the box that left", r.Address)
+				}
+			}
+			w.fake.Calls = nil
+			w.svc.Reconcile(ctx)
+			for _, c := range w.fake.Calls {
+				if strings.Contains(c, ra.NetworkID) && !strings.HasPrefix(c, "GET ") {
+					t.Errorf("once is enough: %s", c)
+				}
+			}
+
+			must(t, w.st.CreateBox(ctx, store.Box{ID: "box_new", SiteID: "site_a", Name: "muster-box", HWID: "hw9", CertSerial: "9", CertNotAfter: w.now.Add(time.Hour), EnrolledAt: w.now}))
+			w.report(t, "box_new", wire.NetbirdConnected, "100.90.0.9", "192.168.10.0/24")
+			w.fake.Peers = append(w.fake.Peers, netbird.Peer{ID: "peer_box_new", IP: "100.90.0.9", Connected: true})
+			w.svc.Reconcile(ctx)
+			got, _ = w.st.RemoteAccess(ctx, "site_a")
+			if got.State != store.RemoteActive || got.BoxID != "box_new" || w.routes(ra.NetworkID) != "peer_box_new" {
+				t.Fatalf("the next box: %+v, routers %s", got, w.routes(ra.NetworkID))
+			}
+			for _, r := range w.fake.Res[ra.NetworkID] {
+				if !r.Enabled {
+					t.Errorf("%s is still off", r.Address)
+				}
+			}
+		})
+	}
+}
+
+// Somebody switches the LAN off in the very moment the server wires it: the
+// click waits for the wiring and has the last word.
+func TestSwitchedOffWhileWiringStaysOff(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	must(t, w.svc.SaveSettings(ctx, w.srv.URL, "tok", "", "", ""))
+	_, err := w.svc.Enable(ctx, "site_a", "192.168.10.0/24", "jeremia")
+	must(t, err)
+	w.report(t, "box_a", wire.NetbirdConnected, "100.90.0.7", "192.168.10.0/24")
+	w.fake.Peers = []netbird.Peer{{ID: "peer_box_a", IP: "100.90.0.7", Connected: true}}
+	wiring, goOn := make(chan struct{}), make(chan struct{})
+	w.through(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/networks" {
+			close(wiring)
+			<-goOn
+		}
+		return false
+	})
+	reconciled, off := make(chan struct{}), make(chan error, 1)
+	go func() { w.svc.Reconcile(ctx); close(reconciled) }()
+	<-wiring
+	go func() { _, err := w.svc.Disable(ctx, "site_a", "jeremia"); off <- err }()
+	select {
+	case err := <-off:
+		t.Errorf("switched off beside the wiring (%v)", err)
+		off <- err
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(goOn)
+	<-reconciled
+	must(t, <-off)
+	w.svc.Reconcile(ctx)
+	got, _ := w.st.RemoteAccess(ctx, "site_a")
+	if got.Enabled || got.State != store.RemoteOff || got.NetworkID == "" || w.fake.Res[got.NetworkID][0].Enabled {
+		t.Errorf("switched off by a person, afterwards %+v, resource %+v", got, w.fake.Res[got.NetworkID])
 	}
 }

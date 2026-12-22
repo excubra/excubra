@@ -1,6 +1,6 @@
 # ADR-0016: Remote access through the box — the customer LAN in the operator's overlay
 
-Status: accepted · Date: 2026-09-12 · Amended 2026-09-12 (the box image is one package) · ADR-0024 §4 adds a LAN outside RFC 1918, declared per site · §5 further networks per site added 2026-12-19
+Status: accepted · Date: 2026-09-12 · Amended 2026-09-12 (the box image is one package) · ADR-0024 §4 adds a LAN outside RFC 1918, declared per site · §5 further networks per site added 2026-12-19 · §6 the LAN follows the site's box, added 2026-12-22
 
 ## Context
 
@@ -74,6 +74,19 @@ opened at the customer.
    with its network (the rows stay and return with it), taken away on its own;
    audit `remote.net_add` and `remote.net_remove`. Narrowing by port or protocol
    is not part of it: the policy is still "technicians → LANs, all protocols".
+6. **The LAN follows the site's box** (2026-12-22). A box that is replaced, or
+   joined anew as another peer, left the site routed through a dead peer while the
+   card said "aktiv". Now, when a site has a stored peer, the box at the site is
+   another peer and that peer is connected, the network gets a router for the new
+   peer first and the old router goes after it; a site whose stored peer matches or
+   is empty is never touched. If a step fails, the old router stays, the card says
+   so, and nothing is tried again until a person switches the site on: this
+   talks to the stack technicians work through. Audit `remote.router`.
+   A box that went to another site, or to none, takes the route into another
+   network with it: the old site's LAN and further networks are switched off
+   within half a minute and the card says why (audit `remote.box_left`). The next
+   box at that site takes over by itself. One hand at a time works on a site: a
+   click on "Abschalten" waits for a wiring under way and has the last word.
 
 ## Rejected
 
@@ -87,6 +100,11 @@ opened at the customer.
   routes nothing and knows only our stack's token.
 - **One NetBird daemon with two managements**: the client holds one management
   connection; profiles switch, they do not run concurrently.
+- **Two routers for a while, or changing the peer of the existing one** (2026-12-22):
+  two routers with one metric split the traffic over a box that is gone, and a
+  changed router leaves nothing to fall back on when the change fails halfway.
+- **Switching the old site off inside the assignment** (2026-12-22): moving a box in
+  the console would then wait for, and fail with, the technicians' stack.
 
 ## Consequences
 

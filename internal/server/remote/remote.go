@@ -81,7 +81,7 @@ type Service struct {
 	SetLocalNets func(ctx context.Context, siteID string, nets []string, actor string) error
 
 	mu   sync.Mutex
-	busy map[string]bool
+	busy map[string]chan struct{} // sites somebody works on; closed when they are done
 }
 
 // New returns a service.
@@ -89,7 +89,45 @@ func New(st *store.Store, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{Store: st, Log: log, Now: time.Now, NewClient: netbird.New, busy: map[string]bool{}}
+	return &Service{Store: st, Log: log, Now: time.Now, NewClient: netbird.New, busy: map[string]chan struct{}{}}
+}
+
+// tryHold takes a site for itself, so that a person's click and the reconcile
+// loop never write its row or its network at the same time. done gives it back.
+func (s *Service) tryHold(siteID string) (done func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy[siteID] != nil {
+		return nil, false
+	}
+	ch := make(chan struct{})
+	s.busy[siteID] = ch
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.busy, siteID)
+		close(ch)
+	}, true
+}
+
+// hold is tryHold that waits for whoever is at work.
+func (s *Service) hold(ctx context.Context, siteID string) (done func(), err error) {
+	for {
+		if done, ok := s.tryHold(siteID); ok {
+			return done, nil
+		}
+		s.mu.Lock()
+		ch := s.busy[siteID]
+		s.mu.Unlock()
+		if ch == nil {
+			continue
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // Settings is the operator stack configuration as the console shows it.
@@ -196,6 +234,11 @@ func (s *Service) Enable(ctx context.Context, siteID, cidr, actor string) (store
 	if err != nil {
 		return store.RemoteAccess{}, err
 	}
+	done, err := s.hold(ctx, siteID)
+	if err != nil {
+		return store.RemoteAccess{}, err
+	}
+	defer done()
 	now := s.Now()
 	ra := store.RemoteAccess{SiteID: siteID, TenantID: site.TenantID, BoxID: box.ID, CIDR: prefix.String(), Enabled: true, State: store.RemoteKey, RequestedBy: actor, CreatedAt: now, UpdatedAt: now}
 	if old, err := s.Store.RemoteAccess(ctx, siteID); err == nil {
@@ -300,6 +343,11 @@ func declared(site store.Site, prefix netip.Prefix) bool {
 // Disable switches the resource off; the peer stays, the network stays, nothing is
 // reachable until Enable again.
 func (s *Service) Disable(ctx context.Context, siteID, actor string) (store.RemoteAccess, error) {
+	done, err := s.hold(ctx, siteID) // a wiring under way ends first, or it would switch the LAN back on
+	if err != nil {
+		return store.RemoteAccess{}, err
+	}
+	defer done()
 	ra, err := s.Store.RemoteAccess(ctx, siteID)
 	if err != nil {
 		return ra, err
@@ -313,11 +361,8 @@ func (s *Service) Disable(ctx context.Context, siteID, actor string) (store.Remo
 		if err != nil {
 			return ra, err
 		}
-		if err := c.SetResourceEnabled(ctx, ra.NetworkID, ra.ResourceID, s.resourceLabel(ctx, ra), ra.CIDR, []string{lan.ID}, false); err != nil {
-			return s.failed(ctx, ra, "Ressource abschalten: "+err.Error())
-		}
-		if err := s.ensureNets(ctx, c, ra, lan.ID, false, true); err != nil {
-			return s.failed(ctx, ra, "weitere Netze abschalten: "+err.Error())
+		if err := s.resourcesOff(ctx, c, ra, lan.ID); err != nil {
+			return s.failed(ctx, ra, err.Error())
 		}
 	}
 	ra.Enabled, ra.State, ra.Detail, ra.UpdatedAt = false, store.RemoteOff, "abgeschaltet von "+actor, s.Now()
@@ -325,10 +370,26 @@ func (s *Service) Disable(ctx context.Context, siteID, actor string) (store.Remo
 	return ra, s.Store.SetRemoteAccess(ctx, ra)
 }
 
+// resourcesOff switches the site's LAN and its further networks off in the stack.
+func (s *Service) resourcesOff(ctx context.Context, c *netbird.Client, ra store.RemoteAccess, lanGroup string) error {
+	if err := c.SetResourceEnabled(ctx, ra.NetworkID, ra.ResourceID, s.resourceLabel(ctx, ra), ra.CIDR, []string{lanGroup}, false); err != nil {
+		return fmt.Errorf("Ressource abschalten: %w", err)
+	}
+	if err := s.ensureNets(ctx, c, ra, lanGroup, false, true); err != nil {
+		return fmt.Errorf("weitere Netze abschalten: %w", err)
+	}
+	return nil
+}
+
 // Remove deletes the network in our stack. The row stays, switched off, so the
 // automatic switch does not put the LAN straight back; the box stays a peer — that
 // is part of the box image, not of the site's switch.
 func (s *Service) Remove(ctx context.Context, siteID, actor string) error {
+	done, err := s.hold(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	defer done()
 	ra, err := s.Store.RemoteAccess(ctx, siteID)
 	if err != nil {
 		return err
@@ -364,21 +425,16 @@ func (s *Service) Reconcile(ctx context.Context) {
 		s.Log.Error("remote access", "err", err)
 		return
 	}
-	for _, ra := range rows {
-		if !ra.Enabled || ra.State == store.RemoteError || ra.State == store.RemoteOff {
+	for _, r := range rows {
+		done, ok := s.tryHold(r.SiteID)
+		if !ok {
 			continue
 		}
-		s.mu.Lock()
-		if s.busy[ra.SiteID] {
-			s.mu.Unlock()
-			continue
+		// read again: somebody may have switched it off since the list was read
+		if ra, err := s.Store.RemoteAccess(ctx, r.SiteID); err == nil && ra.Enabled && ra.State != store.RemoteOff {
+			s.step(ctx, ra)
 		}
-		s.busy[ra.SiteID] = true
-		s.mu.Unlock()
-		s.step(ctx, ra)
-		s.mu.Lock()
-		delete(s.busy, ra.SiteID)
-		s.mu.Unlock()
+		done()
 	}
 }
 
@@ -579,13 +635,32 @@ func (s *Service) PeerStates(ctx context.Context) ([]PeerState, error) {
 
 func (s *Service) step(ctx context.Context, ra store.RemoteAccess) {
 	box, err := s.Store.Box(ctx, ra.BoxID)
-	if err != nil {
-		_, _ = s.failed(ctx, ra, "Box nicht mehr vorhanden")
+	missing := errors.Is(err, store.ErrNotFound)
+	if err != nil && !missing {
+		s.Log.Error("remote access", "site", ra.SiteID, "err", err)
 		return
 	}
 	c, err := s.client(ctx)
 	if err != nil {
 		return
+	}
+	if missing || box.RevokedAt != nil || box.SiteID != ra.SiteID {
+		next, found := s.successor(ctx, ra)
+		switch {
+		case found:
+			s.takeOver(ctx, c, ra, next)
+			return
+		case ra.State == store.RemoteError:
+			return // it says so already
+		case missing:
+			_, _ = s.failed(ctx, ra, "Box nicht mehr vorhanden")
+			return
+		case box.RevokedAt == nil:
+			s.boxLeft(ctx, c, ra)
+			return
+		}
+		// revoked, and nobody took its place: its peer may still route, so the
+		// row goes on telling what the stack says about it
 	}
 	switch ra.State {
 	case store.RemoteKey, store.RemoteJoining:
@@ -630,21 +705,106 @@ func (s *Service) step(ctx context.Context, ra store.RemoteAccess) {
 		if err != nil {
 			return
 		}
-		for _, p := range peers {
-			if p.ID == ra.PeerID {
-				detail := "Peer verbunden"
-				if !p.Connected {
-					detail = "Peer nicht verbunden, zuletzt " + p.LastSeen.Local().Format("02.01. 15:04")
-				}
-				if detail != ra.Detail {
-					ra.Detail, ra.UpdatedAt = detail, s.Now()
-					_ = s.Store.SetRemoteAccess(ctx, ra)
-				}
-				return
+		var stored, now *netbird.Peer // the peer the LAN is routed through, and the one the box is
+		for i := range peers {
+			if peers[i].ID == ra.PeerID {
+				stored = &peers[i]
+			}
+			if peers[i].IP == box.NetbirdOpIP {
+				now = &peers[i]
 			}
 		}
-		_, _ = s.failed(ctx, ra, "Peer der Box ist im Techniker-Stack verschwunden")
+		if ra.PeerID != "" && (stored == nil || !stored.Connected) && now != nil && now.ID != ra.PeerID && now.Connected && box.NetbirdOpStatus == wire.NetbirdConnected {
+			_, _ = s.wire(ctx, c, ra, box) // the box joined anew and is another peer
+			return
+		}
+		if stored == nil {
+			_, _ = s.failed(ctx, ra, "Peer der Box ist im Techniker-Stack verschwunden")
+			return
+		}
+		detail := "Peer verbunden"
+		if !stored.Connected {
+			detail = "Peer nicht verbunden, zuletzt " + stored.LastSeen.Local().Format("02.01. 15:04")
+		}
+		if detail != ra.Detail {
+			ra.Detail, ra.UpdatedAt = detail, s.Now()
+			_ = s.Store.SetRemoteAccess(ctx, ra)
+		}
 	}
+}
+
+// successor returns the box that stands at the site now, when the one the LAN was
+// routed through is not there any more and this one is a peer in our stack.
+func (s *Service) successor(ctx context.Context, ra store.RemoteAccess) (store.Box, bool) {
+	if ra.PeerID == "" {
+		return store.Box{}, false
+	}
+	boxes, err := s.Store.Boxes(ctx, ra.SiteID)
+	if err != nil {
+		return store.Box{}, false
+	}
+	for _, b := range boxes {
+		if b.ID != ra.BoxID && b.RevokedAt == nil && b.NetbirdOpStatus == wire.NetbirdConnected && b.NetbirdOpIP != "" {
+			return b, true
+		}
+	}
+	return store.Box{}, false
+}
+
+// takeOver routes the site's LAN through the box that replaced the old one.
+func (s *Service) takeOver(ctx context.Context, c *netbird.Client, ra store.RemoteAccess, box store.Box) {
+	ra.BoxID = box.ID
+	if prefix, err := netip.ParsePrefix(ra.CIDR); err == nil {
+		if other, err := s.taken(ctx, ra.SiteID, prefix); err != nil {
+			return
+		} else if other != "" { // while this site had no box
+			_, _ = s.failed(ctx, ra, "nicht auf die neue Box umgestellt: überschneidet sich mit "+other)
+			return
+		}
+	}
+	_, _ = s.wire(ctx, c, ra, box)
+}
+
+// boxLeft switches a site's LAN off after its box went to another site or to
+// none: the route would lead into whatever network the box stands in now.
+func (s *Service) boxLeft(ctx context.Context, c *netbird.Client, ra store.RemoteAccess) {
+	if ra.NetworkID != "" && ra.ResourceID != "" {
+		lan, err := c.EnsureGroup(ctx, s.setting(ctx, SettingLANGroup, DefaultLANGroup))
+		if err == nil {
+			err = s.resourcesOff(ctx, c, ra, lan.ID)
+		}
+		if err != nil { // the next round tries again
+			ra.State, ra.Detail, ra.UpdatedAt = store.RemoteJoining, "Die Box steht nicht mehr an diesem Standort. Abschalten hat nicht geklappt, EX0 versucht es weiter: "+err.Error(), s.Now()
+			_ = s.Store.SetRemoteAccess(ctx, ra)
+			return
+		}
+	}
+	_ = s.Store.Audit(ctx, s.Now(), "server", "remote.box_left", ra.SiteID, ra.CIDR+" via "+ra.BoxID)
+	next := "Steht wieder eine Box hier, den Fernzugriff neu einschalten."
+	if ra.PeerID != "" { // see successor
+		next = "Eine neue Box übernimmt ihn von selbst; kommt diese zurück, hier wieder einschalten."
+	}
+	_, _ = s.failed(ctx, ra, "Die Box steht nicht mehr an diesem Standort, der Fernzugriff ist aus. "+next)
+}
+
+// replaceRouter routes the site's network through another peer than before: the
+// new router first, then the old one goes. When a step fails, the old router
+// stays the site's router and the error says so.
+func (s *Service) replaceRouter(ctx context.Context, c *netbird.Client, ra store.RemoteAccess, peer netbird.Peer) (store.RemoteAccess, error) {
+	ctx = context.WithoutCancel(ctx) // no half of it because somebody closed a page
+	rt, err := c.CreateRouter(ctx, ra.NetworkID, peer.ID, true, 100)
+	if err != nil {
+		return ra, fmt.Errorf("Router über die neue Box nicht angelegt, der alte bleibt: %w", err)
+	}
+	if err := c.DeleteRouter(ctx, ra.NetworkID, ra.RouterID); err != nil && !strings.Contains(err.Error(), "HTTP 404") {
+		if back := c.DeleteRouter(ctx, ra.NetworkID, rt.ID); back != nil {
+			return ra, fmt.Errorf("alter Router nicht entfernt (%w), der neue auch nicht (%w): im Techniker-Stack stehen jetzt zwei Router", err, back)
+		}
+		return ra, fmt.Errorf("alter Router nicht entfernt, er bleibt, der neue ist wieder weg: %w", err)
+	}
+	_ = s.Store.Audit(ctx, s.Now(), "server", "remote.router", ra.SiteID, ra.CIDR+" via "+peer.IP+" statt "+ra.PeerIP)
+	ra.RouterID, ra.PeerID, ra.PeerIP = rt.ID, peer.ID, peer.IP
+	return ra, s.Store.SetRemoteAccess(ctx, ra)
 }
 
 // wire creates network, resource and router for a box that is a peer in our stack.
@@ -664,6 +824,16 @@ func (s *Service) wire(ctx context.Context, c *netbird.Client, ra store.RemoteAc
 	if peer == nil {
 		ra.State, ra.Detail = store.RemoteJoining, "Box meldet Overlay-Adresse "+box.NetbirdOpIP+", Peer noch nicht in der API sichtbar"
 		return ra, s.Store.SetRemoteAccess(ctx, ra)
+	}
+	if ra.RouterID != "" && ra.PeerID != "" && ra.PeerID != peer.ID {
+		if !peer.Connected {
+			ra.State, ra.Detail = store.RemoteJoining, "Peer der neuen Box ist noch nicht verbunden; bis dahin bleibt der alte Router"
+			return ra, s.Store.SetRemoteAccess(ctx, ra)
+		}
+		// before anything is switched on: the old peer may stand elsewhere by now
+		if ra, err = s.replaceRouter(ctx, c, ra, *peer); err != nil {
+			return s.failed(ctx, ra, err.Error())
+		}
 	}
 	ra.PeerID, ra.PeerIP = peer.ID, peer.IP
 	lan, _, err := s.ensurePolicies(ctx, c)
@@ -776,18 +946,12 @@ func (s *Service) AddNet(ctx context.Context, siteID, cidr, note, actor string) 
 	// the LAN is wired already: the resource now; otherwise the wiring brings it.
 	// While a reconcile works on the site, it is left to the next one, so the
 	// two never make a resource each.
-	s.mu.Lock()
-	mine := !s.busy[siteID]
+	done, mine := s.tryHold(siteID)
 	if mine {
-		s.busy[siteID] = true
-	}
-	s.mu.Unlock()
-	if mine {
-		defer func() {
-			s.mu.Lock()
-			delete(s.busy, siteID)
-			s.mu.Unlock()
-		}()
+		defer done()
+		if ra, err = s.Store.RemoteAccess(ctx, siteID); err != nil { // as it is now
+			return n, err
+		}
 	}
 	if mine && ra.Enabled && ra.State == store.RemoteActive && ra.NetworkID != "" {
 		lan, err := c.EnsureGroup(ctx, s.setting(ctx, SettingLANGroup, DefaultLANGroup))

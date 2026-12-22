@@ -189,6 +189,11 @@ func (c *Client) CreateRouter(ctx context.Context, networkID, peerID string, mas
 	return r, c.do(ctx, http.MethodPost, "/api/networks/"+networkID+"/routers", body, &r)
 }
 
+// DeleteRouter takes a router away from a network; its peer stays.
+func (c *Client) DeleteRouter(ctx context.Context, networkID, routerID string) error {
+	return c.do(ctx, http.MethodDelete, "/api/networks/"+networkID+"/routers/"+routerID, nil, nil)
+}
+
 // Policies lists all policies.
 func (c *Client) Policies(ctx context.Context) ([]Policy, error) {
 	var out []Policy
