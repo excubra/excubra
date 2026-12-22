@@ -871,6 +871,54 @@ func TestASiteThatIsOfflineHasNotClosedItsPorts(t *testing.T) {
 	}
 }
 
+// The outside view finds an SSH server with a known hole. The finding is there with
+// the round that saw it, and gone with the first one after the port was closed.
+func TestAKnownHoleOutsideGoesWithItsPort(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	k2, _ := pki.NewEnrollmentKey(f.host, 443, f.ca.Fingerprint())
+	must(t, f.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_out", SecretHash: k2.SecretHash(), SiteID: "site_b", CreatedAt: f.now, ExpiresAt: f.now.Add(24 * time.Hour)}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_b", TenantID: "ten_a", Name: "Außenposten", CreatedAt: f.now}, "test"))
+	outID, outClient, _ := f.enroll(k2.String())
+	must(t, f.st.SetBoxRole(ctx, outID, store.RoleOutpost))
+	ssh := wire.ScanService{Port: 22, Proto: "tcp", Name: "ssh", Product: "OpenSSH", Version: "9.2p1", Banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u2"}
+	vs := vuln.New(nil, nil)
+	vs.Now = func() time.Time { return f.now }
+	q, _ := vuln.Identify(rules.Service{Product: ssh.Product, Version: ssh.Version, Banner: ssh.Banner})
+	vs.Put(&vuln.Result{Key: q.Key(), Product: q.Product, Version: q.Version, FetchedAt: f.now, CVEs: []vuln.CVE{{ID: "CVE-2026-0001", Score: 8.1, Exploited: true}}})
+	f.eng.Vuln = vs
+	look := func(round string, svcs ...wire.ScanService) (known int) {
+		t.Helper()
+		f.now = f.now.Add(time.Hour)
+		rep := &wire.ScanReport{Round: round, StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{{IP: "127.0.0.1", SiteID: "site_a", Services: svcs}}}
+		for _, hb := range []struct {
+			c   *http.Client
+			rep *wire.ScanReport
+		}{{boxClient, nil}, {outClient, rep}} {
+			if status, body := f.do(hb.c, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Scan: hb.rep}, nil); status != 200 {
+				t.Fatalf("heartbeat: %d %s", status, body)
+			}
+		}
+		open, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		for _, fd := range open {
+			if fd.Rule == "vuln.known" {
+				known++
+			}
+		}
+		return known
+	}
+	if n := look("o1", ssh); n != 1 {
+		t.Errorf("the round that saw it: %d findings, want 1", n)
+	}
+	f.eng.ReassessVulns(ctx) // what the daily refresh of the databases does
+	if n := look("o2"); n != 0 {
+		t.Errorf("the port is closed: %d findings, want 0", n)
+	}
+}
+
 // A firewall has two sources of versions: the scan and its connector. Each judges
 // the device anew; neither may close what the other found, or drop what a person
 // said about it.

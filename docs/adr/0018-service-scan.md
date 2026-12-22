@@ -183,7 +183,9 @@ wants. The tool is now the product: open, announced, with the customer's consent
    lists the forty worst; until then "40 bekannte Schwachstellen" was where the list
    had been cut. "Behoben ab" names the latest of the fixing package versions in the
    order the package manager uses (`deb12u10` after `deb12u9`), not in that of the
-   alphabet.
+   alphabet. The outside view judges them in its own round like the scan inside: such
+   a finding appeared only with the daily refresh, and none ever closed after the port
+   had been shut.
 
 ## Rejected
 

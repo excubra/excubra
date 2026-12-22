@@ -1595,6 +1595,7 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 		_ = e.Store.DeleteAck(ctx, "finding", fid)
 	}
 	e.versionFindings(ctx, target.TenantID, target.ID, dev.ID, facts, now)
+	e.vulnFindings(ctx, target.TenantID, target.ID, dev.ID, facts, now)
 	fin := now
 	if err := e.Store.SetScanRound(ctx, store.ScanRound{ID: rep.Round + ":" + h.SiteID, BoxID: outpost.ID, SiteID: h.SiteID, StartedAt: rep.StartedAt, FinishedAt: &fin, Hosts: 1, Services: len(svcs), External: true}); err != nil {
 		e.Log.Error("scan: outside round", "site", h.SiteID, "err", err)
