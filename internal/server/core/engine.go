@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1008,6 +1009,7 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 	if err != nil {
 		round = store.ScanRound{ID: rep.Round, BoxID: box.ID, SiteID: site.ID, StartedAt: rep.StartedAt}
 	}
+	decoys := e.decoyPorts(ctx, site.ID)
 	for _, h := range rep.Hosts {
 		if h.SiteID != "" {
 			e.absorbExternal(ctx, box, rep, h, now)
@@ -1017,7 +1019,7 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		if err != nil {
 			continue // the scan knows a device the inventory does not have yet; the next round will
 		}
-		svcs, facts := scanServices(dev.ID, h.Services)
+		svcs, facts := scanServices(dev.ID, withoutDecoys(h.Services, decoys[h.IP]))
 		added, gone, err := e.Store.UpsertServices(ctx, dev.ID, svcs, now)
 		if err != nil {
 			e.Log.Error("scan: services", "device", dev.ID, "err", err)
@@ -1052,6 +1054,40 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 	if err := e.Store.SetScanRound(ctx, round); err != nil {
 		e.Log.Error("scan: round", "round", rep.Round, "err", err)
 	}
+}
+
+// decoyPorts are the ports on which the boxes of a site only pretend to have a
+// service (ADR-0018 §7), by the box's own address in the LAN. The scan asks every
+// device the discovery knows, and the box is one of them.
+func (e *Engine) decoyPorts(ctx context.Context, siteID string) map[string][]int {
+	out := map[string][]int{}
+	boxes, err := e.Store.Boxes(ctx, siteID)
+	if err != nil {
+		e.Log.Error("scan: decoy ports", "site", siteID, "err", err)
+		return out
+	}
+	for _, b := range boxes {
+		if b.RevokedAt == nil && b.LANIP != "" && len(b.Canary) > 0 {
+			out[b.LANIP] = b.Canary
+		}
+	}
+	return out
+}
+
+// withoutDecoys drops the services that are a box's own bait: nothing runs behind
+// them, so they are neither inventory nor a door somebody left open.
+func withoutDecoys(in []wire.ScanService, decoys []int) []wire.ScanService {
+	if len(decoys) == 0 {
+		return in
+	}
+	out := make([]wire.ScanService, 0, len(in))
+	for _, sv := range in {
+		if (sv.Proto == "" || sv.Proto == "tcp") && slices.Contains(decoys, sv.Port) {
+			continue
+		}
+		out = append(out, sv)
+	}
+	return out
 }
 
 // SourceSignal is the findings source of the live detection (ADR-0018 §7).

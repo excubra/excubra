@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -508,6 +509,72 @@ func TestScanReportBecomesServicesAndFindings(t *testing.T) {
 	_ = json.Unmarshal(body, &cfg)
 	if cfg.Scan.Enabled {
 		t.Fatal("scan still on after switching it off")
+	}
+}
+
+// The box is a device of its own LAN, so the scan asks it too and meets its decoys
+// (ADR-0018 §7). They are bait with nothing behind them: no service, no finding. A
+// port the box really serves stays, and so does the same port on another device.
+func TestTheBoxesOwnDecoysAreNoFindings(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	const boxIP, boxMAC, otherIP, otherMAC = "192.168.1.9", "00:11:22:33:44:09", "192.168.1.50", "00:11:22:33:44:50"
+	services := func(ports ...int) []wire.ScanService {
+		var out []wire.ScanService
+		for _, p := range ports {
+			out = append(out, wire.ScanService{Port: p, Proto: "tcp"})
+		}
+		return out
+	}
+	round := func(id string, armed ...int) (own, other string) {
+		t.Helper()
+		f.now = f.now.Add(60 * time.Second)
+		hb := wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.3.0", OS: "linux", Arch: "amd64"}, Box: wire.BoxInfo{LANIP: boxIP, Canary: armed},
+			Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: boxMAC, IP: boxIP, LastSeen: f.now}, {MAC: otherMAC, IP: otherIP, LastSeen: f.now}}},
+			Scan: &wire.ScanReport{Round: id, StartedAt: f.now, Final: true, Scanned: 2, Hosts: []wire.ScanHost{
+				{IP: boxIP, MAC: boxMAC, Services: services(22, 23, 445, 1433, 3389, 5900, 6379)},
+				{IP: otherIP, MAC: otherMAC, Services: services(23, 5900)},
+			}}}
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+		open, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		byIP := map[string][]string{}
+		for _, fd := range open {
+			d, err := f.st.Device(ctx, fd.DeviceID)
+			must(t, err)
+			byIP[d.IP] = append(byIP[d.IP], fd.Rule+" "+fd.Key)
+		}
+		for ip := range byIP {
+			slices.Sort(byIP[ip])
+		}
+		return strings.Join(byIP[boxIP], ", "), strings.Join(byIP[otherIP], ", ")
+	}
+
+	own, other := round("scan_1", 23, 445, 1433, 3389, 5900)
+	if own != "scan.db_open tcp/6379" {
+		t.Errorf("findings on the box: %q, want only the port that is no decoy", own)
+	}
+	if other != "scan.telnet tcp/23, scan.vnc tcp/5900" {
+		t.Errorf("findings on the other device: %q", other)
+	}
+	box, err := f.st.DeviceByAddress(ctx, "site_a", boxMAC, boxIP)
+	must(t, err)
+	svcs, err := f.st.ServicesForDevice(ctx, box.ID)
+	must(t, err)
+	if len(svcs) != 2 || svcs[0].Port != 22 || svcs[1].Port != 6379 {
+		t.Errorf("services of the box: %+v", svcs)
+	}
+	// a port the box does not claim as its bait is a service like any other
+	if own, _ = round("scan_2", 23, 445, 1433, 3389); own != "scan.db_open tcp/6379, scan.vnc tcp/5900" {
+		t.Errorf("findings on the box with 5900 not armed: %q", own)
+	}
+	// and once it does, what stood there resolves
+	if own, _ = round("scan_3", 23, 445, 1433, 3389, 5900); own != "scan.db_open tcp/6379" {
+		t.Errorf("findings on the box after arming 5900: %q", own)
 	}
 }
 

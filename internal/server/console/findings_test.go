@@ -124,3 +124,37 @@ func TestFindingsFollowTheReadings(t *testing.T) {
 		t.Fatalf("findings survive their connector: %+v", open)
 	}
 }
+
+// A finding on our own box says so: it is the operator's to look after, and the
+// list for the customer keeps it apart.
+func TestFindingsKnowOurOwnBox(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	box := seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now()
+	redis := []wire.ScanService{{Port: 6379, Proto: "tcp"}}
+	_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "0.1.0", OS: "linux", Arch: "amd64"}, Box: wire.BoxInfo{LANIP: "10.0.0.9"},
+		Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: "00:11:22:33:44:09", IP: "10.0.0.9", Hostname: "ex0-box", LastSeen: now}, {MAC: "00:11:22:33:44:50", IP: "10.0.0.50", Hostname: "nas", LastSeen: now}}},
+		Scan: &wire.ScanReport{Round: "scan_1", StartedAt: now, Final: true, Scanned: 2, Hosts: []wire.ScanHost{
+			{IP: "10.0.0.9", MAC: "00:11:22:33:44:09", Services: redis}, {IP: "10.0.0.50", MAC: "00:11:22:33:44:50", Services: redis}}}})
+	must(t, err)
+	status, _, body := f.getJSON("/api/findings?tenant=ten_x")
+	if status != 200 {
+		t.Fatalf("findings: %d %s", status, body)
+	}
+	var d struct {
+		Open []struct {
+			Device string
+			OwnBox bool
+		}
+	}
+	must(t, json.Unmarshal([]byte(body), &d))
+	got := map[string]bool{}
+	for _, x := range d.Open {
+		got[x.Device] = x.OwnBox
+	}
+	if len(got) != 2 || !got["ex0-box"] || got["nas"] {
+		t.Fatalf("own box: %v", got)
+	}
+}

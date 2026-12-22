@@ -1,6 +1,6 @@
 # ADR-0018: The continuous service scan — inside from the box, outside from an outpost
 
-Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19
+Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19 · §7 a box's own decoys are no findings 2026-12-22
 
 ## Context
 
@@ -108,6 +108,11 @@ wants. The tool is now the product: open, announced, with the customer's consent
    devices (it is not in their path), and anything on a switch port it does not
    share — the decoys are the answer to that, because a scanner that reaches the
    subnet reaches the box.
+   *Amended 2026-12-22:* the box is a device of its own LAN, so the service scan
+   asks it too and met its own bait ("VNC erreichbar" on the box). The ports a box
+   reports as armed are dropped where its report comes in: they are no service and
+   no finding. What the box really runs (its SSH) is judged like any other device,
+   marked as our own box, and kept apart in the list for the customer.
 
 8. **Known vulnerabilities per version** (`internal/server/vuln`). Every version
    the scan or a connector identifies is matched against the public databases:

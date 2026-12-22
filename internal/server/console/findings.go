@@ -22,6 +22,7 @@ type findingView struct {
 	SiteName    string          `json:"site"`
 	DeviceID    string          `json:"deviceId"`
 	DeviceName  string          `json:"device"`
+	OwnBox      bool            `json:"ownBox"` // the device is the site's EX0 box itself: the operator's to look after, not the customer's
 	ConnectorID string          `json:"connectorId"`
 	Source      string          `json:"source"` // where it comes from: Scan innen, Außenansicht, Versionsabgleich, or the connector's kind
 	Rule        string          `json:"rule"`
@@ -42,6 +43,26 @@ type findingsData struct {
 	Counts   map[string]int `json:"counts"`
 }
 
+// boxAddr is where a box stands: its site and its own address in the LAN there.
+type boxAddr struct{ siteID, ip string }
+
+// ownBoxes are the addresses of our own boxes: the scan asks them like every other
+// device, and what it finds on them is ours to fix.
+func (s *Server) ownBoxes(ctx context.Context) map[boxAddr]bool {
+	out := map[boxAddr]bool{}
+	boxes, err := s.Store.Boxes(ctx, "")
+	if err != nil {
+		s.Log.Error("findings: boxes", "err", err)
+		return out
+	}
+	for _, b := range boxes {
+		if b.RevokedAt == nil && b.SiteID != "" && b.LANIP != "" {
+			out[boxAddr{b.SiteID, b.LANIP}] = true
+		}
+	}
+	return out
+}
+
 func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []findingView {
 	out := make([]findingView, 0, len(fs))
 	if len(fs) == 0 {
@@ -52,6 +73,8 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 		s.Log.Error("lookups", "err", err)
 	}
 	acks, _ := s.Store.Acks(ctx)
+	own := s.ownBoxes(ctx)
+	isBox := map[string]bool{}
 	names := map[string]string{}
 	kinds := map[string]string{}
 	for _, f := range fs {
@@ -74,7 +97,9 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 				v.DeviceName = deviceName(dev)
 			}
 			names[f.DeviceID] = v.DeviceName
+			isBox[f.DeviceID] = !dev.External && own[boxAddr{dev.SiteID, dev.IP}]
 		}
+		v.OwnBox = isBox[f.DeviceID]
 		v.Source = s.findingSource(ctx, f.ConnectorID, kinds)
 		if f.ResolvedAt == nil {
 			v.Ack = ackFor(acks, "finding", f.ID, f.FirstSeen)
