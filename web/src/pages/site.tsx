@@ -60,7 +60,7 @@ export default function SitePage() {
     const jobs = selected.map(fn).filter(Boolean)
     const res = await Promise.allSettled(jobs as Promise<unknown>[])
     const failed = res.filter((r) => r.status === "rejected").length
-    toast[failed ? "error" : "success"](failed ? `${failed} von ${jobs.length} fehlgeschlagen` : `${jobs.length} Geräte geändert`)
+    toast[failed ? "error" : "success"](failed ? `${failed} von ${jobs.length} fehlgeschlagen` : `${jobs.length} ${jobs.length === 1 ? "Gerät" : "Geräte"} geändert`)
     setTicked([]); refresh()
   }
   const devices = useMemo(() => (d?.Devices ?? []).filter((x) => kind === "all" || (kind === "mon" ? x.Monitored : x.Kind === kind)), [d, kind])

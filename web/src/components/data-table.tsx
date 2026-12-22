@@ -49,6 +49,7 @@ export function DataTable<T>({
   })
   const rows = table.getRowModel().rows
   const total = table.getFilteredRowModel().rows.length
+  const ticked = selection ? table.getSelectedRowModel().rows.length : 0 // also those the search hides: actions work on all of them
   const unanswered = !!query && query.data === undefined
   return (
     <div className="flex flex-col gap-3">
@@ -98,7 +99,7 @@ export function DataTable<T>({
         </Table>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>{selection && table.getSelectedRowModel().rows.length > 0 ? `${table.getSelectedRowModel().rows.length} von ${total} ausgewählt` : unanswered ? "" : `${total} Zeile${total === 1 ? "" : "n"}`}</span>
+        <span>{[ticked > 0 && `${ticked} ausgewählt`, !unanswered && `${total} Zeile${total === 1 ? "" : "n"}`].filter(Boolean).join(" · ")}</span>
         {footer}
         <div className="ml-auto flex items-center gap-2">
           {total > pageSize && (
