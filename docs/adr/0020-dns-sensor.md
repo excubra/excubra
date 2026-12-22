@@ -136,6 +136,24 @@ gone the same way or are somebody's reseller of these. Shipping a key of ours
 in the binary — it is one account's key in everybody's binary, and abuse.ch
 would be right to revoke it.
 
+*Amended 2026-12-22:* URLhaus lists URLs, the sensor sees names. One malicious file
+on GitHub, Google Drive or Dropbox put the host on the list, and from then on every
+device that opened it was urgent, "mit hoher Wahrscheinlichkeit infiziert"; with
+blocking on, the service was gone for the site.
+
+6. **Hosts everybody uses never come from a source.** A short list in the code
+   names the places an ordinary office goes to on an ordinary day; they are left out
+   of what the sources say, also of a list stored earlier. What one party runs there
+   under a name of its own (a bucket, a page, a tenant) stays listed, and so does
+   every domain the operator writes down.
+
+Rejected for 6: a popularity ranking — one more download that can fail, and it knows
+the malware hosts as well. Reporting such a host as a minor finding: it would open on
+every device of every customer and say nothing. For the operator to write the
+exceptions down: whoever gets the first false alarm is the customer. The price is
+that malware fetched from such a host is not noticed by its name, which says nothing
+there.
+
 Not yet done with a real key: the two downloads were tested against answers
 written after abuse.ch's documented columns, not against abuse.ch. The first
 refresh with a real key is the test; if a format differs, the status says

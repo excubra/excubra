@@ -96,6 +96,9 @@ func New(st *store.Store, log *slog.Logger) *Service {
 	if st != nil {
 		if rows, at, err := st.Blocklist(context.Background()); err == nil && len(rows) > 0 {
 			for _, r := range rows {
+				if r.Source != "extra" && sharedHost(r.Domain) {
+					continue // stored before these were left out
+				}
 				s.domains[r.Domain] = r.Source
 			}
 			s.fetchedAt = at
@@ -207,7 +210,7 @@ func (s *Service) Refresh(ctx context.Context, force bool) (bool, error) {
 			var domains []string
 			if domains, err = parse(body, now); err == nil {
 				for _, d := range domains {
-					if _, ok := fetched[d]; !ok {
+					if _, ok := fetched[d]; !ok && !sharedHost(d) {
 						fetched[d] = src.name
 					}
 				}
@@ -484,6 +487,36 @@ func parseText(r io.Reader, now time.Time) []string {
 		}
 	}
 	return out
+}
+
+// sharedHosts are places where everybody keeps files or posts, and where an
+// ordinary office goes on an ordinary day. The sources list URLs, the sensor sees
+// names: one malicious file on such a host would make every visit to it look like
+// an infection, and with blocking on take the service away. What one party runs
+// under a name of its own (a bucket, a page, a tenant) is not meant.
+var sharedHosts = func() map[string]bool {
+	m := map[string]bool{}
+	for _, d := range strings.Fields(`
+		github.com gist.github.com codeload.github.com raw.githubusercontent.com gist.githubusercontent.com
+		objects.githubusercontent.com release-assets.githubusercontent.com gitlab.com bitbucket.org
+		bbuseruploads.s3.amazonaws.com sourceforge.net downloads.sourceforge.net
+		google.com drive.google.com docs.google.com sites.google.com drive.usercontent.google.com
+		storage.googleapis.com firebasestorage.googleapis.com
+		onedrive.live.com 1drv.ms api.onedrive.com dropbox.com dl.dropbox.com dl.dropboxusercontent.com
+		wetransfer.com we.tl mediafire.com mega.nz s3.amazonaws.com
+		discord.com cdn.discordapp.com media.discordapp.net t.me telegram.me api.telegram.org
+		steamcommunity.com pastebin.com archive.org huggingface.co cdn.jsdelivr.net unpkg.com
+		bit.ly tinyurl.com`) {
+		m[d] = true
+	}
+	return m
+}()
+
+// sharedS3 is Amazon's storage by region, where the bucket stands in the path.
+var sharedS3 = regexp.MustCompile(`^s3[.-][a-z0-9-]+\.amazonaws\.com$`)
+
+func sharedHost(d string) bool {
+	return sharedHosts[strings.TrimPrefix(d, "www.")] || sharedS3.MatchString(d)
 }
 
 // redact takes the Auth-Key out of a text: it travels in the path, and an

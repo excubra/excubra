@@ -334,3 +334,49 @@ func TestAnswersAreReadAsTheyCome(t *testing.T) {
 		t.Error("ValidAuthKey")
 	}
 }
+
+// URLhaus lists URLs, the sensor sees names. A malicious file on a host where
+// everybody keeps files must not turn every visit to it into an infection. What
+// one party runs there under its own name is listed, and so is what the operator
+// wrote down.
+func TestAHostEverybodyUsesIsNotListedForOneFile(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	csv := "# id,dateadded,url,url_status,last_online,threat,tags,urlhaus_link,reporter\n"
+	for _, u := range []string{"https://github.com/muster/x/raw/main/a.exe", "https://drive.google.com/uc?id=1", "https://www.dropbox.com/s/1/a.zip",
+		"https://s3.eu-central-1.amazonaws.com/muster/a.exe", "https://muster-files.s3.eu-central-1.amazonaws.com/a.exe", "http://evil.test/a"} {
+		csv += `"1","2026-12-21 10:00:00","` + u + `","online","2026-12-21 10:00:00","malware_download","exe","","r"` + "\n"
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(csv)) }))
+	defer srv.Close()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	if err := st.SetSetting(ctx, SettingExtra, "pastebin.com"); err != nil {
+		t.Fatal(err)
+	}
+	// what a server before this one had stored
+	if err := st.SetBlocklist(ctx, []store.BlockedDomain{{Domain: "github.com", Source: "urlhaus"}, {Domain: "evil.test", Source: "urlhaus"}, {Domain: "pastebin.com", Source: "extra"}}, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s := New(st, nil)
+	s.Now = func() time.Time { return now }
+	s.URLhaus, s.ThreatFox = srv.URL, ""
+	check := func(when string, want map[string]bool) {
+		t.Helper()
+		for d, listed := range want {
+			if _, bad := s.Contains(d); bad != listed {
+				t.Errorf("%s: %s listed=%v, want %v", when, d, bad, listed)
+			}
+		}
+	}
+	check("restored", map[string]bool{"github.com": false, "evil.test": true, "pastebin.com": true})
+	if _, err := s.Refresh(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	check("fetched", map[string]bool{"github.com": false, "api.github.com": false, "drive.google.com": false, "www.dropbox.com": false,
+		"s3.eu-central-1.amazonaws.com": false, "other.s3.eu-central-1.amazonaws.com": false,
+		"muster-files.s3.eu-central-1.amazonaws.com": true, "evil.test": true, "pastebin.com": true})
+}
