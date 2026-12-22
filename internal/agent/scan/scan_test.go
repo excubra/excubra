@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -185,6 +186,27 @@ func TestProbeReadsTheVersionBehindAMariaDBGreeting(t *testing.T) {
 	}), "192.0.2.10", 3306)
 	if err != nil || svc == nil || svc.Product != "MariaDB" || svc.Version != "10.11.14" || svc.Banner != greeting {
 		t.Fatalf("%+v %v", svc, err)
+	}
+}
+
+// A printer that knows TLS 1.0 and the ciphers of its time is what "Nur altes TLS" and
+// "Zertifikat ist abgelaufen" are for; it must not look like one without TLS.
+func TestAnOldTLSServerIsRead(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "drucker.example.test"}, NotBefore: time.Now().Add(-1000 * time.Hour), NotAfter: time.Now().Add(-24 * time.Hour)}
+	der, _ := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	for name, suite := range map[string]uint16{"ECDHE": tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA, "RSA key exchange": tls.TLS_RSA_WITH_AES_128_CBC_SHA, "3DES": tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA, "RC4": tls.TLS_RSA_WITH_RC4_128_SHA} {
+		cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS10, CipherSuites: []uint16{suite}} //nolint:gosec // an old device on purpose
+		svc, err := probe(context.Background(), playing(func(c net.Conn) {
+			_ = tls.Server(c, cfg).Handshake()
+			_ = c.Close()
+		}), "192.0.2.11", 443)
+		if err != nil || svc == nil || svc.TLS == nil || svc.TLS.Version != "1.0" || svc.TLS.Subject != "CN=drucker.example.test" {
+			t.Errorf("%s: %+v %v", name, svc, err)
+		}
 	}
 }
 

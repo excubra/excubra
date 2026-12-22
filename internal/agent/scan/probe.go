@@ -87,10 +87,10 @@ func closedOrFiltered(err error) bool {
 }
 
 // handshake wraps the connection in TLS and reads the certificate. The scan reads
-// the certificate; it does not trust it, and it offers old versions on purpose to
-// learn whether the server still speaks them.
+// the certificate; it does not trust it, and it offers old versions and the ciphers
+// of their time on purpose to learn whether the server still speaks them.
 func handshake(ctx context.Context, conn net.Conn) (net.Conn, *wire.TLSInfo) {
-	tc := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10}) //nolint:gosec // we read the certificate, we do not trust it
+	tc := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS10, CipherSuites: allCiphers}) //nolint:gosec // we read the certificate, we do not trust it
 	hctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	if err := tc.HandshakeContext(hctx); err != nil {
@@ -108,6 +108,16 @@ func handshake(ctx context.Context, conn net.Conn) (net.Conn, *wire.TLSInfo) {
 	}
 	return tc, info
 }
+
+// allCiphers is every cipher suite Go can speak. On its own it no longer offers RSA
+// key exchange, 3DES and RC4, and a device that knows nothing else would look like
+// one without TLS.
+var allCiphers = func() (ids []uint16) {
+	for _, c := range append(tls.CipherSuites(), tls.InsecureCipherSuites()...) {
+		ids = append(ids, c.ID)
+	}
+	return ids
+}()
 
 func tlsVersion(v uint16) string {
 	switch v {

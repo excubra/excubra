@@ -25,6 +25,10 @@ wants. The tool is now the product: open, announced, with the customer's consent
    version — old versions are offered on purpose to learn whether the server still
    speaks them). It enumerates and reads. It never exploits and never tries a
    credential.
+   *Amended 2026-12-22:* the ciphers of that time are offered too (RSA key exchange,
+   3DES, RC4). Without them exactly the old devices refused the handshake and were
+   reported as an open port without TLS, with neither "Nur altes TLS" nor "Zertifikat
+   ist abgelaufen". Nothing secret goes over such a connection: one GET of the start page.
 2. **Switched on per site, never on call.** `sites.scan_enabled` is a switch in the
    console (Standort → Box & Technik) and on the CLI; the schedule comes with the
    config (daily, at most 20 connection attempts per second, hard cap 50). There is no
