@@ -120,8 +120,19 @@ func TestASourceReportsItself(t *testing.T) {
 		t.Errorf("501 events: %d", code)
 	}
 
-	// silence: eleven minutes without a word is a finding with one alert, the next post ends it
+	// the server itself was away for eleven minutes: nobody could post, nobody is silent
 	before := alerts()
+	f.now = f.now.Add(11 * time.Minute)
+	f.eng.Listening(f.now)
+	must(t, f.eng.Tick(ctx))
+	if open("app.silent") != nil || alerts() != before {
+		t.Fatalf("right after the server came back: %v, alerts %d → %d", open("app.silent"), before, alerts())
+	}
+	if code, _ := post("src-secret", map[string]any{"events": []any{}}); code != http.StatusOK {
+		t.Fatalf("heartbeat: %d", code)
+	}
+
+	// silence: eleven minutes without a word is a finding with one alert, the next post ends it
 	f.now = f.now.Add(11 * time.Minute)
 	must(t, f.eng.Tick(ctx))
 	if open("app.silent") == nil || alerts() != before+1 {

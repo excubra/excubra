@@ -458,6 +458,19 @@ func (e *Engine) BoxState(boxID string) (state.Box, bool) {
 func (e *Engine) StartMaintenance(ctx context.Context, w store.Maintenance, actor string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.startMaintenance(ctx, w, actor, false)
+}
+
+// SetMaintenance is StartMaintenance for a caller that knows one window per target,
+// like the status API's PUT: the new one takes the place of those the same actor set
+// there before, so it can also end earlier. Windows others set stay.
+func (e *Engine) SetMaintenance(ctx context.Context, w store.Maintenance, actor string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.startMaintenance(ctx, w, actor, true)
+}
+
+func (e *Engine) startMaintenance(ctx context.Context, w store.Maintenance, actor string, replace bool) error {
 	if w.ID == "" {
 		w.ID = id.New("mnt")
 	}
@@ -478,7 +491,20 @@ func (e *Engine) StartMaintenance(ctx context.Context, w store.Maintenance, acto
 	if err := e.Store.CreateMaintenance(ctx, w); err != nil {
 		return err
 	}
-	if err := e.settle(ctx, e.m.StartMaintenance(machineWindow(w), e.Now())); err != nil {
+	// the new window is in place before the old ones end: what they held back stays so
+	events := e.m.StartMaintenance(machineWindow(w), e.Now())
+	if replace {
+		for _, old := range e.m.Maintenances() {
+			if old.ID == w.ID || string(old.Scope) != w.Scope || old.TargetID != w.TargetID || old.SetBy != w.SetBy {
+				continue
+			}
+			if err := e.Store.DeleteMaintenance(ctx, old.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return errors.Join(err, e.settle(ctx, events))
+			}
+			events = append(e.m.EndMaintenance(old.ID, e.Now()), events...) // told in the order a reader expects
+		}
+	}
+	if err := e.settle(ctx, events); err != nil {
 		return err
 	}
 	return e.audit(ctx, actor, "maintenance.start", w.ID, w.Scope+" "+w.TargetID+" until "+w.Until.UTC().Format(time.RFC3339))

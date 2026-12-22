@@ -150,6 +150,9 @@ func (e *Engine) sourceTick(ctx context.Context, now time.Time) []event.Event {
 				continue
 			}
 			if _, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key); errors.Is(err, store.ErrNotFound) {
+				if now.Sub(e.m.ListeningSince()) <= rules.SourceSilentAfter {
+					continue // it could not post while the server was away
+				}
 				e.Log.Warn("source silent", "device", dev.ID, "name", dev.Hostname, "last", dev.LastSeen)
 				alerts = append(alerts, e.appAlert(dev, f, now))
 			}

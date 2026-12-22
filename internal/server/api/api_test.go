@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -315,4 +317,85 @@ func errIf(cond bool, msg string) string {
 		return msg
 	}
 	return ""
+}
+
+// An outage that began before the last 24 hours and ended within them.
+func TestHostDetailKeepsTheOutageThatEnded(t *testing.T) {
+	f := newFixture(t)
+	f.heartbeat(true, true)
+	f.heartbeat(true, true)
+	for i := 0; i < 30*60; i++ { // srv down for 30 hours
+		f.heartbeat(true, false)
+	}
+	for i := 0; i < 60; i++ { // and back for one
+		f.heartbeat(true, true)
+	}
+	_, out := f.do("crm-secret", "GET", "/v1/hosts/host_srv", nil)
+	last := out["last_24h"].(map[string]any)
+	if n := len(last["outages"].([]any)); n != 1 {
+		t.Fatalf("srv was down for 23 of the last 24 hours: availability %.1f %%, outages %v", last["availability_percent"], last["outages"])
+	}
+}
+
+// since is RFC 3339; a whole second is one.
+func TestEventsSinceAWholeSecond(t *testing.T) {
+	f := newFixture(t)
+	at := t0.Add(10*time.Minute + 400*time.Millisecond)
+	ev := event.New(event.HostDown, at)
+	ev.TenantID, ev.SiteID, ev.BoxID, ev.HostID = "ten_a", "site_a", "box_1", "host_srv"
+	must(t, f.st.InsertEvent(context.Background(), ev, []byte("{}"), nil, at))
+	f.now = t0.Add(11 * time.Minute)
+	_, out := f.do("crm-secret", "GET", "/v1/tenants/ten_a/events?since="+t0.Add(10*time.Minute).Format(time.RFC3339), nil)
+	if n := len(out["events"].([]any)); n != 1 {
+		t.Fatalf("host.down at %s, since=%s returns %d events", at.Format(time.RFC3339Nano), t0.Add(10*time.Minute).Format(time.RFC3339), n)
+	}
+}
+
+// PUT sets the maintenance of a host; a second PUT with an earlier end shortens it.
+func TestMaintenanceCanBeShortened(t *testing.T) {
+	f := newFixture(t)
+	f.heartbeat(true, true)
+	f.heartbeat(true, true)
+	long, short := f.now.Add(4*time.Hour), f.now.Add(10*time.Minute)
+	for _, until := range []time.Time{long, short} {
+		if status, _ := f.do("crm-secret", "PUT", "/v1/hosts/host_srv/maintenance", map[string]any{"until": until}); status != 204 {
+			t.Fatalf("put: %d", status)
+		}
+	}
+	for f.now.Before(short.Add(30 * time.Minute)) { // the window is over, srv goes down
+		f.heartbeat(true, f.now.Before(short))
+		must(t, f.eng.Tick(context.Background()))
+	}
+	down := 0
+	for _, e := range f.pub.events {
+		if e.Type == event.HostDown {
+			down++
+		}
+	}
+	hv, err := f.eng.HostView(context.Background(), "host_srv")
+	must(t, err)
+	if down != 1 {
+		t.Fatalf("maintenance set to end at %s, now %s, srv observed %v (down: %v), suppressed %q, host.down events: %d",
+			short.Format("15:04"), f.now.Format("15:04"), hv.State.Observed, hv.State.Observed == state.Down, hv.Suppressed, down)
+	}
+}
+
+// The API replaces its own window only: one a person set in the console stays.
+func TestMaintenanceOfAPersonStays(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	must(t, f.eng.StartMaintenance(ctx, store.Maintenance{TenantID: "ten_a", SiteID: "site_a", Scope: "host", TargetID: "host_srv", Until: f.now.Add(4 * time.Hour)}, "jeremia"))
+	for _, d := range []time.Duration{2 * time.Hour, time.Hour} {
+		if status, _ := f.do("crm-secret", "PUT", "/v1/hosts/host_srv/maintenance", map[string]any{"until": f.now.Add(d)}); status != 204 {
+			t.Fatalf("put: %d", status)
+		}
+	}
+	var until []time.Duration
+	for _, w := range f.eng.MaintenanceFor("host_srv") {
+		until = append(until, w.Until.Sub(f.now))
+	}
+	slices.Sort(until)
+	if !slices.Equal(until, []time.Duration{time.Hour, 4 * time.Hour}) {
+		t.Fatalf("windows end in %v, want the API's last one and the person's", until)
+	}
 }

@@ -142,6 +142,9 @@ reported and not real. What holds since:
 - **A host nobody checks is unknown.** The hosts of a revoked box are not loaded with the
   state they last had.
 - **A device is watched once.** Two hosts for one device report every outage twice.
+- **The status API sets one window per target.** A second `PUT …/maintenance` takes the
+  place of the first, so it can end earlier; the old window stayed and an outage after the
+  new end was not reported. Windows other tokens or people set are left alone.
 
 ## Consequences
 

@@ -82,7 +82,8 @@ When a finding opens, one `security.alert` event is emitted, as for signals.
 **5. Silence.** A source that has not posted for ten minutes gets `app.silent`
 (high); the next post resolves it. The status may carry the source's own
 certificate expiry; `app.cert_expiring` opens at 14 days, `app.cert_expired`
-when it has passed. These state findings alert once when they open, too.
+when it has passed. These state findings alert once when they open, too. After the
+server itself was away, every source has its ten minutes again (2026-12-22).
 
 **6. The console.** A source is registered on the API tokens page ("Quelle
 anlegen": site, name, address; the token is shown once), marked there as a

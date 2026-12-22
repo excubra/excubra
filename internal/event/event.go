@@ -132,3 +132,27 @@ func New(t Type, at time.Time) Event {
 		ReceivedAt: at,
 	}
 }
+
+// Began is when the stretch this event ends began, from what the event carries: the
+// outage a host.up closes, the silence a box.back closes. Zero for any other event.
+func (e Event) Began() time.Time {
+	if e.Since == nil {
+		return time.Time{}
+	}
+	switch e.Type {
+	case BoxBack:
+		return *e.Since
+	case HostUp: // since is when the run of successes began
+		switch s := e.Details["down_for_s"].(type) {
+		case float64: // read back from JSON
+			if s > 0 {
+				return e.Since.Add(-time.Duration(s) * time.Second)
+			}
+		case int64:
+			if s > 0 {
+				return e.Since.Add(-time.Duration(s) * time.Second)
+			}
+		}
+	}
+	return time.Time{}
+}

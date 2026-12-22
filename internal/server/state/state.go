@@ -147,6 +147,9 @@ func New() *Machine {
 // every box has its full silence limit again.
 func (m *Machine) Listening(since time.Time) { m.listening = since }
 
+// ListeningSince is the moment Listening was told, zero if never.
+func (m *Machine) ListeningSince() time.Time { return m.listening }
+
 // PutBox adds or replaces a box with the given state (use zero state for a new box).
 func (m *Machine) PutBox(b Box) {
 	if b.Status == "" {

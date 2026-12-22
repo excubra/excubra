@@ -322,6 +322,9 @@ func (s *Server) host(w http.ResponseWriter, r *http.Request) {
 			}
 			open = &outage{From: start}
 		case event.HostUp:
+			if began := e.Began(); open == nil && !began.IsZero() && began.Before(from) {
+				open = &outage{From: began} // it went down before these 24 hours
+			}
 			if open != nil {
 				end := e.OccurredAt
 				if e.Since != nil {
@@ -431,7 +434,7 @@ func (s *Server) hostMaintenance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := s.Engine.StartMaintenance(r.Context(), store.Maintenance{TenantID: v.TenantID, SiteID: v.SiteID, Scope: "host", TargetID: v.ID, Until: req.Until, Reason: req.Reason}, "api:"+tokenFrom(r).Name); err != nil {
+	if err := s.Engine.SetMaintenance(r.Context(), store.Maintenance{TenantID: v.TenantID, SiteID: v.SiteID, Scope: "host", TargetID: v.ID, Until: req.Until, Reason: req.Reason}, "api:"+tokenFrom(r).Name); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
@@ -458,7 +461,7 @@ func (s *Server) siteMaintenance(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := s.Engine.StartMaintenance(r.Context(), store.Maintenance{TenantID: site.TenantID, SiteID: site.ID, Scope: "site", TargetID: site.ID, Until: req.Until, Reason: req.Reason}, "api:"+tokenFrom(r).Name); err != nil {
+	if err := s.Engine.SetMaintenance(r.Context(), store.Maintenance{TenantID: site.TenantID, SiteID: site.ID, Scope: "site", TargetID: site.ID, Until: req.Until, Reason: req.Reason}, "api:"+tokenFrom(r).Name); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
