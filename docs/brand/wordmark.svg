@@ -1,14 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184.0 72.0" role="img" aria-label="EX0"><title>EX0</title>
-  <g fill="#0A0A0A"><rect x="0" y="0" width="12.5" height="72.0"/><rect x="0" y="0" width="44.0" height="12.5"/><rect x="0" y="29.75" width="36.96" height="12.5"/><rect x="0" y="59.50" width="44.0" height="12.5"/><polygon points="56.0,0 70.65,0 100.0,72.0 85.35,72.0"/><polygon points="100.0,0 85.35,0 56.0,72.0 70.65,72.0"/></g>
-  <g transform="translate(102.43 -9.57) scale(0.9114)"><defs>
-    <mask id="kanalw" maskUnits="userSpaceOnUse" x="-10" y="-10" width="120" height="120">
-      <rect x="-10" y="-10" width="120" height="120" fill="#fff"/>
-      <rect x="50.0" y="37.00" width="70" height="26.0" fill="#000"
-            transform="rotate(-45 50.0 50.0)"/>
-    </mask>
-  </defs>
-  <g fill="none" stroke="#22C55E" stroke-linecap="butt">
-    <circle cx="50.0" cy="50.0" r="33.0" stroke-width="13.0" mask="url(#kanalw)"/>
-    <path d="M28.08 71.92 L88.18 11.82" stroke-width="12.0"/>
-  </g></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 222 100" role="img" aria-label="EX0"><title>EX0</title>
+  <path fill="#0A0A0A" d="M0 0h56v17h-56zM0 41.5h56v17h-56zM0 83h56v17h-56z"/>
+  <path fill="#0A0A0A" d="M65 0h19.52L141 100h-19.52zM121.48 0h19.52L84.52 100h-19.52z"/>
+  <path fill="#22C55E" fill-rule="evenodd" d="M162 0h48a12 12 0 0 1 12 12v76a12 12 0 0 1 -12 12h-48a12 12 0 0 1 -12 -12v-76a12 12 0 0 1 12 -12zM190.61 24L164.61 76h16.77L207.39 24z"/>
 </svg>
