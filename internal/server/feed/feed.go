@@ -36,7 +36,7 @@ const (
 type Cycle struct {
 	Cycle       string `json:"cycle"`
 	Latest      string `json:"latest"`
-	EOL         any    `json:"eol"` // false, or a date "2026-01-31"
+	EOL         any    `json:"eol"` // false, a date "2026-01-31", or true: ended, nobody noted when
 	ReleaseDate string `json:"releaseDate"`
 }
 
@@ -115,6 +115,10 @@ func Assess(p *Product, version string, now time.Time) Verdict {
 		return v
 	}
 	v.Cycle, v.Latest, v.State = best.Cycle, best.Latest, "current"
+	if ended, _ := best.EOL.(bool); ended {
+		v.State = "eol"
+		return v
+	}
 	if d, ok := best.EOL.(string); ok && d != "" {
 		v.EOLDate = d
 		if t, err := time.Parse("2006-01-02", d); err == nil {
@@ -288,7 +292,11 @@ func (s *Service) fetch(ctx context.Context, slug string) (*Product, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parse(slug, body, s.Now())
+	p, err := parse(slug, body, s.Now())
+	if err == nil && len(p.Cycles) == 0 {
+		return nil, fmt.Errorf("empty list") // no product has none; what is known stays
+	}
+	return p, err
 }
 
 // Run refreshes wanted products every interval and calls OnRefresh when something
@@ -326,8 +334,12 @@ func (s *Service) Findings(services []rules.Service, now time.Time) []rules.Find
 		}
 		switch v.State {
 		case "eol":
+			since := ""
+			if v.EOLDate != "" {
+				since = "seit " + v.EOLDate + " "
+			}
 			out = append(out, rules.Finding{Rule: "version.eol", Key: key, Severity: rules.High, Title: name + " hat kein Support mehr",
-				Detail: fmt.Sprintf("Die Release-Linie %s von %s wird seit %s nicht mehr gepflegt: keine Sicherheitsupdates, bekannte Lücken bleiben offen. Auf eine gepflegte Version wechseln (aktuell %s).", v.Cycle, svc.Product, v.EOLDate, orDash(latestOf(s, slug))), Evidence: ev})
+				Detail: fmt.Sprintf("Die Release-Linie %s von %s wird %snicht mehr gepflegt: keine Sicherheitsupdates, bekannte Lücken bleiben offen. Auf eine gepflegte Version wechseln (aktuell %s).", v.Cycle, svc.Product, since, orDash(latestOf(s, slug))), Evidence: ev})
 		case "eol_soon":
 			out = append(out, rules.Finding{Rule: "version.eol_soon", Key: key, Severity: rules.Medium, Title: name + " verliert bald den Support",
 				Detail: fmt.Sprintf("Die Release-Linie %s von %s endet am %s. Das Update auf eine gepflegte Linie einplanen (aktuell %s).", v.Cycle, svc.Product, v.EOLDate, orDash(latestOf(s, slug))), Evidence: ev})

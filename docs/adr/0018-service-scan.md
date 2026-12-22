@@ -110,7 +110,9 @@ wants. The tool is now the product: open, announced, with the customer's consent
    behind the greeting: MariaDB says `5.5.5-10.11.14-MariaDB` for the sake of old
    replicas and was taken for a 5.5 that ended in 2020; OpenSSH on Windows and
    ProFTPD's patch letters are read the same way (`wire.ServiceVersion`), on the box
-   and once more on the server, for boxes that do not know it yet.
+   and once more on the server, for boxes that do not know it yet. An answer without a
+   single release line is no answer: what was known stays. `"eol": true` is an end
+   without a date, not a line that is maintained.
 
 7. **Live detection sits on the box** (`internal/agent/sentinel`, decision E22).
    The scan finds open doors; this finds someone trying them, within the minute.

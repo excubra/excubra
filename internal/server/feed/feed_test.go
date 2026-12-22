@@ -94,6 +94,36 @@ func TestFindingsFromTheCacheAndTheFetchLoop(t *testing.T) {
 	}
 }
 
+// The feed answers 200 with an empty list, once. The server is as unsupported as
+// before, and the feed is asked again.
+func TestAnEmptyAnswerForgetsNothing(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	answer := `[{"cycle":"2.2","latest":"2.2.34","eol":"2017-07-11"}]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) }))
+	defer srv.Close()
+	s := New(nil, nil)
+	s.URL, s.Now = srv.URL, func() time.Time { return now }
+	svc := []rules.Service{{Port: 80, Proto: "tcp", Name: "http", Product: "Apache", Version: "2.2.15", Banner: "Apache/2.2.15"}}
+	s.Findings(svc, now)
+	if n := s.Refresh(context.Background()); n != 1 || len(s.Findings(svc, now)) != 1 {
+		t.Fatalf("with the feed: %d changed", n)
+	}
+	now = now.Add(25 * time.Hour)
+	s.Findings(svc, now) // a day old: wanted again
+	answer = `[]`
+	if n := s.Refresh(context.Background()); n != 0 || len(s.Findings(svc, now)) != 1 {
+		t.Errorf("an empty answer counts as %d changes and leaves %d findings", n, len(s.Findings(svc, now)))
+	}
+	answer = `[{"cycle":"2.2","latest":"2.2.34","eol":true}]`
+	if n := s.Refresh(context.Background()); n != 1 {
+		t.Errorf("not asked again: %d", n)
+	}
+	// ended, and nobody noted when
+	if got := s.Findings(svc, now); len(got) != 1 || got[0].Rule != "version.eol" || !strings.Contains(got[0].Detail, "von Apache wird nicht mehr gepflegt") {
+		t.Errorf("eol: true is judged %+v", got)
+	}
+}
+
 func TestIISVersionNamesTheWindowsServer(t *testing.T) {
 	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	s := New(nil, nil)
