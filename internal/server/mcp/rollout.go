@@ -401,10 +401,17 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 	default:
 		add("box", "ok", fmt.Sprintf("%s meldet sich (%s), Adresse im LAN %s", box.ID, rel(box.LastSeen, now), firstNonEmpty(ip(box.LANIP), "unbekannt")), "")
 	}
-	if v := version.Version; box.AgentVersion == v {
-		add("version", "ok", "Agent "+agentVersion(box.AgentVersion)+", wie der Server", "")
+	// A box is up to date when it runs what its channel hands out; the server may
+	// be ahead of that (ADR-0006). Without a channel version its own is the measure.
+	channel := firstNonEmpty(box.Channel, wire.ChannelStable)
+	want, of := version.Version, "der Server"
+	if v, err := s.Store.ChannelVersion(ctx, channel); err == nil && v != "" {
+		want, of = v, "der Kanal "+channel
+	}
+	if strings.TrimPrefix(box.AgentVersion, "v") == strings.TrimPrefix(want, "v") {
+		add("version", "ok", "Agent "+agentVersion(box.AgentVersion)+", wie "+of, "")
 	} else {
-		add("version", "waiting", "Agent "+firstNonEmpty(agentVersion(box.AgentVersion), "?")+", Server "+v, "die Box zieht das Update von selbst (einmal täglich; sofort mit Konsole → Updates → Update holen)")
+		add("version", "waiting", "Agent "+firstNonEmpty(agentVersion(box.AgentVersion), "?")+", "+of+" hat "+want, "die Box zieht das Update von selbst (einmal täglich; sofort mit Konsole → Updates → Update holen)")
 	}
 
 	switch box.NetbirdOpStatus {

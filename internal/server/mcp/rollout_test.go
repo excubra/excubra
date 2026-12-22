@@ -512,3 +512,22 @@ func TestAIOffMeansNoAnswer(t *testing.T) {
 		t.Fatalf("findings over all sites must not carry the silent tenant: %s", all)
 	}
 }
+
+// The channel is pinned and the server runs a newer release: a box with exactly
+// what its channel hands out is up to date, and the acceptance can end.
+func TestABoxOnItsChannelIsUpToDate(t *testing.T) {
+	r := newRollout(t)
+	ctx := context.Background()
+	r.call("ex0_create_tenant", map[string]any{"slug": "muster", "name": "Muster GmbH", "consent": "Muster am 10.11.2026 per Mail, AVV liegt im Vertrag"})
+	r.call("ex0_create_site", map[string]any{"tenant_id": "ten_muster", "slug": "werk", "name": "Werk"})
+	report := func(v string) {
+		r.box("box_werk", "site_werk", wire.Heartbeat{Agent: wire.AgentInfo{Version: v}, Box: wire.BoxInfo{LAN: []string{"192.0.2.0/24"}, LANIP: "192.0.2.60"}})
+	}
+	must(t, r.st.SetChannelVersion(ctx, wire.ChannelStable, "0.21.0"))
+	for v, want := range map[string]string{"0.21.0": "ok", "0.20.0": "waiting"} {
+		report(v)
+		if st, d, _ := r.status("site_werk"); st["version"] != want || !strings.Contains(d["version"], v) || !strings.Contains(d["version"], "Kanal stable") {
+			t.Errorf("a box with %s, stable is 0.21.0: %q %q, want %s", v, st["version"], d["version"], want)
+		}
+	}
+}
