@@ -1166,30 +1166,36 @@ func (s *Store) UpdateUserLoginState(ctx context.Context, userID string, failedL
 		failedLogins, tsp(lockedUntil), totpLastCounter, userID)
 }
 
-// SetUserDisabled locks or unlocks an account.
+// SetUserDisabled locks or unlocks an account. Either way its sessions end: one that
+// was not used while the account was locked must not come back with it (ADR-0011).
 func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled bool) error {
-	return s.exec1(ctx, "disable user", `UPDATE users SET disabled = ? WHERE id = ?`, boolInt(disabled), userID)
+	return s.setUser(ctx, "disable user", `UPDATE users SET disabled = ? WHERE id = ?`, boolInt(disabled), userID)
 }
 
 // SetUserPassword replaces the password hash and ends the user's sessions: whoever
 // was logged in with the old password is out (ADR-0011).
 func (s *Store) SetUserPassword(ctx context.Context, userID, hash string) error {
+	return s.setUser(ctx, "set password", `UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+}
+
+// setUser changes who may sign in, and how, and ends the user's sessions with it.
+func (s *Store) setUser(ctx context.Context, what, query string, value any, userID string) error {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
-		return wrap("set password", err)
+		return wrap(what, err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
-	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	res, err := tx.ExecContext(ctx, query, value, userID)
 	if err != nil {
-		return wrap("set password", err)
+		return wrap(what, err)
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return wrap("set password", ErrNotFound)
+		return wrap(what, ErrNotFound)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
-		return wrap("set password", err)
+		return wrap(what, err)
 	}
-	return wrap("set password", tx.Commit())
+	return wrap(what, tx.Commit())
 }
 
 // CreateSession stores a login session (hash only).

@@ -68,7 +68,12 @@ nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`. htmx is serve
 `excubra server user passwd` changed the hash and left every session of the user
 alive, up to seven days. A password is changed because somebody else may know it,
 and that somebody stayed logged in. Changing it now deletes the user's sessions in
-the same transaction. Other users keep theirs.
+the same transaction. Other users keep theirs. So does locking an account: one that
+was unlocked again brought back the sessions nobody had used in between. A login that
+has passed the password and waits for the code ends with a new password, too.
+
+The other way round, a session that could not be looked up signs nobody out: a
+database that is busy for a moment gets a 503, the cookie stays.
 
 Rejected: keeping the session the change came from. The change happens on the
 server's command line, there is none.

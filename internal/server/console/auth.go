@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -38,8 +39,9 @@ const (
 // pendingLogin is a login that passed the password and waits for the second factor.
 // It lives in memory only: a restart simply sends the person back to step one.
 type pendingLogin struct {
-	UserID  string
-	Expires time.Time
+	UserID   string
+	Password string // the stored hash it was checked against; a new password ends the login
+	Expires  time.Time
 }
 
 func sessionFrom(r *http.Request) store.Session {
@@ -69,6 +71,10 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 		now := s.Now()
 		hash := hashToken(c.Value)
 		sess, err := s.Store.Session(ctx, hash)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.notNow(w, r, err)
+			return
+		}
 		if err != nil || now.Sub(sess.LastSeen) > sessionIdle || now.Sub(sess.CreatedAt) > sessionAbsolute {
 			if err == nil {
 				_ = s.Store.DeleteSession(ctx, hash)
@@ -78,6 +84,10 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			return
 		}
 		u, err := s.Store.User(ctx, sess.UserID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			s.notNow(w, r, err)
+			return
+		}
 		if err != nil || u.Disabled {
 			_ = s.Store.DeleteSession(ctx, hash)
 			s.clearCookie(w)
@@ -113,6 +123,18 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 	})
 }
 
+// notNow answers when the session could not be looked up: a database that is busy for
+// a moment says nothing about who is signed in, and signs nobody out.
+func (s *Server) notNow(w http.ResponseWriter, r *http.Request, err error) {
+	s.Log.Error("console: reading the session", "path", r.URL.Path, "err", err)
+	const msg = "Der Server kann gerade nicht nachsehen, wer angemeldet ist. Gleich noch einmal versuchen."
+	if wantsJSON(r) {
+		writeJSON(w, http.StatusServiceUnavailable, apiErr{Error: msg})
+		return
+	}
+	http.Error(w, msg, http.StatusServiceUnavailable)
+}
+
 func (s *Server) toLogin(w http.ResponseWriter, r *http.Request) {
 	if wantsJSON(r) {
 		// The app sends the browser to /login itself when it sees a 401.
@@ -143,7 +165,7 @@ func (s *Server) setLoginCookie(w http.ResponseWriter, value string, maxAge int)
 
 var pendingMu sync.Mutex
 
-func (s *Server) putPending(hash, userID string, now time.Time) {
+func (s *Server) putPending(hash string, u store.User, now time.Time) {
 	pendingMu.Lock()
 	defer pendingMu.Unlock()
 	if s.pending == nil {
@@ -154,7 +176,7 @@ func (s *Server) putPending(hash, userID string, now time.Time) {
 			delete(s.pending, k)
 		}
 	}
-	s.pending[hash] = pendingLogin{UserID: userID, Expires: now.Add(pendingFor)}
+	s.pending[hash] = pendingLogin{UserID: u.ID, Password: u.PasswordHash, Expires: now.Add(pendingFor)}
 }
 
 func (s *Server) takePending(r *http.Request, now time.Time, consume bool) (pendingLogin, bool) {
@@ -236,7 +258,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw := id.Secret(32)
-	s.putPending(hashToken(raw), u.ID, now)
+	s.putPending(hashToken(raw), u, now)
 	s.setLoginCookie(w, raw, int(pendingFor/time.Second))
 	http.Redirect(w, r, "/login/code", http.StatusSeeOther)
 }
@@ -269,7 +291,7 @@ func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.Store.User(ctx, p.UserID)
-	if err != nil || u.Disabled || (u.LockedUntil != nil && u.LockedUntil.After(now)) {
+	if err != nil || u.Disabled || u.PasswordHash != p.Password || (u.LockedUntil != nil && u.LockedUntil.After(now)) {
 		s.dropPending(r)
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return

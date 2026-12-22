@@ -157,6 +157,49 @@ func TestANewPasswordEndsTheSessions(t *testing.T) {
 	}
 }
 
+// A login that has passed the password waits up to five minutes for the code. A new
+// password ends it like a session.
+func TestANewPasswordEndsALoginHalfDone(t *testing.T) {
+	f := newFixture(t)
+	if status, _, loc := f.post("/login", url.Values{"user": {userName}, "password": {password}}, false); status != 303 || loc != "/login/code" {
+		t.Fatalf("login step one: %d %s", status, loc)
+	}
+	must(t, f.st.SetUserPassword(context.Background(), "usr_1", "changed"))
+	code, _ := auth.TOTPCode(f.secret, auth.Counter(time.Now()))
+	if status, _, loc := f.post("/login/code", url.Values{"totp": {code}}, false); status != http.StatusFound || loc != "/login" {
+		t.Fatalf("the code after the old password: %d %s", status, loc)
+	}
+}
+
+// Unlocking an account does not bring back who was signed in before.
+func TestALockedAccountLosesItsSessions(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", true))
+	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", false))
+	if status, _, _ := f.getJSON("/api/me"); status != http.StatusUnauthorized {
+		t.Fatalf("with the session from before: %d, want 401", status)
+	}
+}
+
+// A database that does not answer for a moment signs nobody out.
+func TestAStoreThatFailsSignsNobodyOut(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	broken, err := store.Open(t.TempDir())
+	must(t, err)
+	must(t, broken.Close())
+	f.con.Store = broken
+	status, _, _ := f.getJSON("/api/me")
+	f.con.Store = f.st
+	if status != http.StatusServiceUnavailable {
+		t.Errorf("while the store fails: %d, want 503", status)
+	}
+	if status, _, _ := f.getJSON("/api/me"); status != http.StatusOK {
+		t.Fatalf("afterwards: %d, still signed in", status)
+	}
+}
+
 func TestLoginLogoutAndLockout(t *testing.T) {
 	f := newFixture(t)
 	if status, _ := f.get("/api/me"); status != 401 && status != 302 {
