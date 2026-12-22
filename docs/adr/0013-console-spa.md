@@ -107,3 +107,19 @@ target still rendered the deleted template, so the app never got its JSON and
 the secret never appeared — both now answer `{ok, message, token|secret}`. And
 the router's basename was pinned to `/app`, which the move made obvious
 because nothing rendered at all.
+
+## Amendment 2026-12-22: the interface explains itself, not a text beside it
+
+The pages had grown a paragraph over every card. Nobody read them, and they pushed what
+matters off the screen, on a phone more than anywhere. From now on:
+
+- Visible are data, state and controls. What needs explaining stands behind an info mark
+  (`components/hint.tsx`) that opens by pointer, key and tap. Errors, empty lists and the
+  question before a dangerous step stay visible, in one or two short sentences.
+- Something is called by its name everywhere: the name given in the console, else the
+  one the device announced, else its address. An id is a copy button or a technical detail.
+- A choice of a few is buttons, not a field to fill in. A dialog keeps what was typed when
+  the server refuses. A step that cannot be taken back asks first and names what it touches;
+  one that can be offers "undo".
+- Every page works at 390 pixels and by keyboard. What a row opens is a real link.
+- A page that breaks takes itself down, not the console (`components/crash.tsx`).
