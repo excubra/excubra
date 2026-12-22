@@ -61,7 +61,7 @@ wants. The tool is now the product: open, announced, with the customer's consent
    box with `role = outpost` — the agent on our own server, enrolled like any box,
    made an outpost on the CLI — gets those addresses as its targets (every site
    with the outside view switched on, see below), scans them hourly with the external port list, and
-   leaves the network it stands in alone (no hosts, no sweep). The server accepts
+   leaves the network it stands in alone (no sweep). The server accepts
    an outside report only from an outpost and only for an address the site's own
    box reported. What it sees hangs on one device per site that stands for the
    public address (`devices.external`), kept out of the LAN inventory, judged by
@@ -78,6 +78,9 @@ wants. The tool is now the product: open, announced, with the customer's consent
    on the internet can do, so a new site starts with it on; sites that existed
    kept the scan's value. Console (Standort → Technik), CLI
    `excubra server site outside <site> on|off`, audit `site.outside`.
+   *Amended 2026-12-22:* an outpost checks the hosts a person watches there, like any
+   box. It got none, while the console offered "Beobachten" for the devices it sees and
+   said they were checked every minute; nobody ever asked them. It still sweeps nothing.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in

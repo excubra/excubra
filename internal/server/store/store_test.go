@@ -234,12 +234,12 @@ func TestDevices(t *testing.T) {
 	if isNew || d2.ID != d.ID || d2.Hostname != "fw" || d2.IP != "192.168.1.1" || !d2.LastSeen.Equal(t0.Add(time.Hour)) {
 		t.Fatalf("second sighting: %+v", d2)
 	}
-	gone, err := s.MarkDevicesGone(ctx, t0.Add(2*time.Hour), t0.Add(25*time.Hour))
+	gone, err := s.MarkDevicesGone(ctx, t0.Add(2*time.Hour), t0.Add(25*time.Hour), nil)
 	must(t, err)
 	if len(gone) != 1 || gone[0].GoneAt == nil {
 		t.Fatalf("gone: %+v", gone)
 	}
-	if again, _ := s.MarkDevicesGone(ctx, t0.Add(2*time.Hour), t0.Add(26*time.Hour)); len(again) != 0 {
+	if again, _ := s.MarkDevicesGone(ctx, t0.Add(2*time.Hour), t0.Add(26*time.Hour), nil); len(again) != 0 {
 		t.Fatal("device marked gone twice")
 	}
 	_, isNew, wasGone, err = s.UpsertSighting(ctx, "ten_a", "site_a", sg, t0.Add(30*time.Hour))
@@ -417,8 +417,10 @@ func TestEventsDeliveriesAcrossDays(t *testing.T) {
 	e2.TenantID, e2.SiteID, e2.BoxID, e2.HostID, e2.Source = "ten_a", "site_a", "box_1", "host_fw", event.SourceState
 	must(t, s.InsertEvent(ctx, e1, []byte(`{"body":1}`), []string{"tgt_a", "tgt_b"}, day1))
 	must(t, s.InsertEvent(ctx, e2, []byte(`{"body":2}`), []string{"tgt_a"}, day2))
-	if err := s.InsertEvent(ctx, e2, nil, nil, day2); err == nil {
-		t.Fatal("duplicate event id accepted")
+	// published a second time, after a crash say: still one event, delivered once
+	must(t, s.InsertEvent(ctx, e2, []byte(`{"body":3}`), []string{"tgt_a", "tgt_b"}, day2))
+	if ds, err := s.Deliveries(ctx, "ten_a", e2.ID); err != nil || len(ds) != 1 || ds[0].Body != `{"body":2}` {
+		t.Fatalf("deliveries after publishing twice: %+v %v", ds, err)
 	}
 	days, _ := s.Days("ten_a")
 	if len(days) != 2 || days[0] != "2026-09-04" || days[1] != "2026-09-05" {

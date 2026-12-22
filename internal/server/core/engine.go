@@ -64,6 +64,9 @@ type Engine struct {
 	m       *state.Machine
 	revoked map[string]bool // certificate serials
 	sites   map[string]store.Site
+	back    map[string]time.Time // boxes that were away: since when they see their network again
+	fresh   []event.Event        // decided, not in the outbox yet
+	outbox  []event.Event        // in the outbox, not published yet
 }
 
 // Load builds the engine from the store: boxes, hosts, persisted states, windows.
@@ -71,7 +74,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	if log == nil {
 		log = slog.Default()
 	}
-	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}}
+	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}, back: map[string]time.Time{}}
 	sites, err := st.Sites(ctx, "")
 	if err != nil {
 		return nil, err
@@ -118,6 +121,9 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 		return nil, err
 	}
 	for _, h := range hosts {
+		if _, ok := e.m.Box(h.BoxID); !ok {
+			continue // its box is revoked: nobody checks it, so nobody knows how it is
+		}
 		mh := machineHost(h)
 		if hs, ok := hostStates[h.ID]; ok {
 			mh.Observed, mh.Reported = hs.Observed, hs.Reported
@@ -134,7 +140,30 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	for _, w := range windows {
 		e.m.PutMaintenance(machineWindow(w))
 	}
+	// what a run before this one decided and could not publish; the first tick does
+	if e.outbox, err = st.Outbox(ctx); err != nil {
+		return nil, err
+	}
 	return e, nil
+}
+
+// Listening says since when the server takes heartbeats. While it was away nobody
+// listened, so the boxes were not silent, and what they saw meanwhile is not gone.
+func (e *Engine) Listening(since time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.m.Listening(since)
+	for _, b := range e.m.Boxes() {
+		if !b.LastHeartbeat.IsZero() && since.Sub(b.LastHeartbeat) >= b.SilenceAfter() {
+			e.back[b.ID] = since
+		}
+	}
+}
+
+// Drain waits for the operation that is running, so the store can be closed.
+func (e *Engine) Drain() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 }
 
 func machineHost(h store.Host) state.Host {
@@ -201,13 +230,22 @@ func (e *Engine) DeleteBox(ctx context.Context, boxID, actor string) error {
 	return e.audit(ctx, actor, "box.delete", boxID, "")
 }
 
-// AssignBox binds a box to a site ("" unassigns). Host states are reset.
+// ErrBoxInUse says a box still looks after another site: what it checks and reads
+// there must go first, or one customer's systems would be reported under another.
+var ErrBoxInUse = errors.New("core: the box still checks systems of another site")
+
+// AssignBox binds a box to a site ("" unassigns). Host states are reset, unless the
+// box is at that site already. A box that still has monitored systems or
+// connectors of another site is refused with ErrBoxInUse.
 func (e *Engine) AssignBox(ctx context.Context, boxID, siteID, actor string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if siteID != "" {
 		site, err := e.Store.Site(ctx, siteID)
 		if err != nil {
+			return err
+		}
+		if err := e.boxIsFreeFor(ctx, boxID, siteID); err != nil {
 			return err
 		}
 		e.sites[site.ID] = site
@@ -222,10 +260,37 @@ func (e *Engine) AssignBox(ctx context.Context, boxID, siteID, actor string) err
 		}
 		e.m.UnassignBox(boxID)
 	}
-	if err := e.persistDirty(ctx); err != nil {
+	if err := e.settle(ctx, nil); err != nil {
 		return err
 	}
 	return e.audit(ctx, actor, "box.assign", boxID, siteID)
+}
+
+// boxIsFreeFor checks that nothing the box looks after belongs to another site.
+func (e *Engine) boxIsFreeFor(ctx context.Context, boxID, siteID string) error {
+	var names []string
+	hosts, err := e.Store.Hosts(ctx, "", boxID)
+	if err != nil {
+		return err
+	}
+	for _, h := range hosts {
+		if h.SiteID != siteID {
+			names = append(names, h.Name)
+		}
+	}
+	cons, err := e.Store.ConnectorsForBox(ctx, boxID)
+	if err != nil {
+		return err
+	}
+	for _, c := range cons {
+		if dev, err := e.Store.Device(ctx, c.DeviceID); err == nil && dev.SiteID != siteID {
+			names = append(names, c.Kind)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrBoxInUse, strings.Join(names, ", "))
 }
 
 // ---- sites ---------------------------------------------------------------------------
@@ -243,12 +308,27 @@ func (e *Engine) CreateSite(ctx context.Context, s store.Site, actor string) err
 
 // ---- hosts ---------------------------------------------------------------------------
 
-// CreateHost starts monitoring a host.
+// ErrAlreadyWatched says the device is monitored already.
+var ErrAlreadyWatched = errors.New("core: the device is monitored already")
+
+// CreateHost starts monitoring a host. A device is watched once: two hosts for it
+// would report every outage twice.
 func (e *Engine) CreateHost(ctx context.Context, h store.Host, actor string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := validateHost(h); err != nil {
 		return err
+	}
+	if h.DeviceID != "" {
+		hosts, err := e.Store.Hosts(ctx, h.TenantID, "")
+		if err != nil {
+			return err
+		}
+		for _, o := range hosts {
+			if o.DeviceID == h.DeviceID {
+				return fmt.Errorf("%w: %s", ErrAlreadyWatched, o.Name)
+			}
+		}
 	}
 	if err := e.Store.CreateHost(ctx, h); err != nil {
 		return err
@@ -273,10 +353,9 @@ func (e *Engine) UpdateHost(ctx context.Context, h store.Host, actor string) err
 		e.m.PutHost(cur)
 	}
 	events := e.m.SetHostTopology(h.ID, h.ParentID, h.IsUplink, e.Now())
-	if err := e.persistDirty(ctx); err != nil {
+	if err := e.settle(ctx, events); err != nil {
 		return err
 	}
-	e.publish(ctx, events)
 	return e.audit(ctx, actor, "host.update", h.ID, h.Name)
 }
 
@@ -399,8 +478,9 @@ func (e *Engine) StartMaintenance(ctx context.Context, w store.Maintenance, acto
 	if err := e.Store.CreateMaintenance(ctx, w); err != nil {
 		return err
 	}
-	events := e.m.StartMaintenance(machineWindow(w), e.Now())
-	e.publish(ctx, events)
+	if err := e.settle(ctx, e.m.StartMaintenance(machineWindow(w), e.Now())); err != nil {
+		return err
+	}
 	return e.audit(ctx, actor, "maintenance.start", w.ID, w.Scope+" "+w.TargetID+" until "+w.Until.UTC().Format(time.RFC3339))
 }
 
@@ -412,10 +492,9 @@ func (e *Engine) EndMaintenance(ctx context.Context, maintID, actor string) erro
 		return err
 	}
 	events := e.m.EndMaintenance(maintID, e.Now())
-	if err := e.persistDirty(ctx); err != nil {
+	if err := e.settle(ctx, events); err != nil {
 		return err
 	}
-	e.publish(ctx, events)
 	return e.audit(ctx, actor, "maintenance.end", maintID, "")
 }
 
@@ -446,6 +525,12 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 	CleanHeartbeat(&hb) // before the lock: what a box sent is bounded and plain from here on (ADR-0025)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// A box that hung up while its heartbeat waited for its turn sends everything
+	// again. From here on the heartbeat is taken as a whole, whoever still listens.
+	if err := ctx.Err(); err != nil {
+		return wire.HeartbeatResponse{}, err
+	}
+	ctx = context.WithoutCancel(ctx)
 	now := e.Now()
 
 	if _, ok := e.m.Box(box.ID); !ok {
@@ -454,10 +539,14 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 			e.m.AssignBox(box.ID, site.TenantID, site.ID)
 		}
 	}
-	events := e.m.Heartbeat(box.ID, now, hb.Agent.Version, hb.Hosts)
-	if err := e.persistDirty(ctx); err != nil {
+	if b, ok := e.m.Box(box.ID); ok && b.Status == state.Silent {
+		e.back[box.ID] = now
+	}
+	hb.Hosts = e.m.FreshRounds(box.ID, hb.Hosts)
+	if err := e.settle(ctx, e.m.Heartbeat(box.ID, now, hb.Agent.Version, hb.Hosts)); err != nil {
 		return wire.HeartbeatResponse{}, err
 	}
+	var events []event.Event
 	if err := e.Store.UpdateBoxHeartbeat(ctx, box.ID, hb, now); err != nil {
 		return wire.HeartbeatResponse{}, err
 	}
@@ -490,7 +579,9 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 			}
 		}
 	}
-	e.publish(ctx, events)
+	if err := e.settle(ctx, events); err != nil {
+		e.Log.Error("events wait for the next tick", "box", box.ID, "err", err)
+	}
 
 	cfg, err := e.config(ctx, box)
 	if err != nil {
@@ -649,8 +740,9 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 		}
 	}
 	if box.Role == store.RoleOutpost {
-		// and leaves the network it stands in alone: no hosts, no sweep
-		cfg.Hosts, cfg.Discovery.Mode, cfg.Discovery.Subnets = []wire.HostConfig{}, wire.DiscoveryPassive, nil
+		// It leaves the network it stands in alone: no sweep. What a person told it to
+		// watch there it does check, like any box (ADR-0018 §5).
+		cfg.Discovery.Mode, cfg.Discovery.Subnets = wire.DiscoveryPassive, nil
 	}
 	cfg.Version = configVersion(cfg)
 	return cfg, nil
@@ -668,9 +760,9 @@ func configVersion(cfg wire.Config) string {
 func (e *Engine) Tick(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	ctx = context.WithoutCancel(ctx) // a tick that began is finished, also while the server stops
 	now := e.Now()
-	events := e.m.Tick(now)
-	if err := e.persistDirty(ctx); err != nil {
+	if err := e.settle(ctx, e.m.Tick(now)); err != nil {
 		return err
 	}
 	expired, err := e.Store.ExpireBoxTasks(ctx, now)
@@ -703,7 +795,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 		_ = e.Store.DeleteAck(ctx, store.AckFinding, fid)
 	}
 	// sources that went quiet, and their incidents after a quiet day (ADR-0023)
-	events = append(events, e.sourceTick(ctx, now)...)
+	if err := e.settle(ctx, e.sourceTick(ctx, now)); err != nil {
+		return err
+	}
 	// windows the machine expired are deleted from the store
 	live := map[string]bool{}
 	for _, w := range e.m.Maintenances() {
@@ -720,10 +814,11 @@ func (e *Engine) Tick(ctx context.Context) error {
 			}
 		}
 	}
-	gone, err := e.Store.MarkDevicesGone(ctx, now.Add(-DeviceGoneAfter), now)
+	gone, err := e.Store.MarkDevicesGone(ctx, now.Add(-DeviceGoneAfter), now, e.blindSites(now))
 	if err != nil {
 		return err
 	}
+	var events []event.Event
 	for _, d := range gone {
 		ev := event.New(event.DeviceGone, now)
 		ev.Source = event.SourceDiscovery
@@ -733,8 +828,32 @@ func (e *Engine) Tick(ctx context.Context) error {
 		ev.Device = &event.DeviceRef{IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, LastSeen: &last}
 		events = append(events, ev)
 	}
-	e.publish(ctx, events)
-	return nil
+	return e.settle(ctx, events)
+}
+
+// blindSites are the sites where nobody was looking for the whole of the last day:
+// every box there is silent, or was, or the server was away. A device nobody could
+// have seen is not gone.
+func (e *Engine) blindSites(now time.Time) []string {
+	sees := map[string]bool{}
+	for _, b := range e.m.Boxes() {
+		if !b.Assigned() {
+			continue
+		}
+		back, away := e.back[b.ID]
+		if away && now.Sub(back) >= DeviceGoneAfter {
+			delete(e.back, b.ID)
+			away = false
+		}
+		sees[b.SiteID] = sees[b.SiteID] || (b.Status != state.Silent && !away)
+	}
+	var blind []string
+	for site, ok := range sees {
+		if !ok {
+			blind = append(blind, site)
+		}
+	}
+	return blind
 }
 
 // RunTicker calls Tick every interval until ctx ends.
@@ -755,31 +874,11 @@ func (e *Engine) RunTicker(ctx context.Context, interval time.Duration) {
 
 // ---- internals ------------------------------------------------------------------------------
 
-func (e *Engine) persistDirty(ctx context.Context) error {
-	hosts, boxes := e.m.Dirty()
-	now := e.Now()
-	for _, hid := range hosts {
-		h, ok := e.m.Host(hid)
-		if !ok {
-			continue
-		}
-		if err := e.Store.SaveHostState(ctx, h, now); err != nil {
-			return err
-		}
-	}
-	for _, bid := range boxes {
-		b, ok := e.m.Box(bid)
-		if !ok {
-			continue
-		}
-		if err := e.Store.SaveBoxState(ctx, b, now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (e *Engine) publish(ctx context.Context, events []event.Event) {
+// settle records what an operation changed and publishes the events it made. State
+// and events are written together, and an event that could not be published stays
+// and is tried again with every operation and every tick — with the id and the time
+// it got when it happened.
+func (e *Engine) settle(ctx context.Context, events []event.Event) error {
 	for _, ev := range events {
 		switch ev.Type { // a recovery ends the acknowledged problem
 		case event.HostUp:
@@ -787,9 +886,54 @@ func (e *Engine) publish(ctx context.Context, events []event.Event) {
 		case event.BoxBack:
 			_ = e.Store.DeleteAck(ctx, "box_silent", ev.BoxID)
 		}
+	}
+	e.fresh = append(e.fresh, events...)
+	if err := e.persist(ctx); err != nil {
+		return err
+	}
+	e.publish(ctx)
+	return nil
+}
+
+func (e *Engine) persist(ctx context.Context) error {
+	hostIDs, boxIDs := e.m.Dirty()
+	hosts := make([]state.Host, 0, len(hostIDs))
+	for _, hid := range hostIDs {
+		if h, ok := e.m.Host(hid); ok {
+			hosts = append(hosts, h)
+		}
+	}
+	boxes := make([]state.Box, 0, len(boxIDs))
+	for _, bid := range boxIDs {
+		if b, ok := e.m.Box(bid); ok {
+			boxes = append(boxes, b)
+		}
+	}
+	if err := e.Store.SaveTransitions(ctx, hosts, boxes, e.fresh, e.Now()); err != nil {
+		e.m.Touch(hostIDs, boxIDs)
+		return err
+	}
+	e.outbox, e.fresh = append(e.outbox, e.fresh...), nil
+	return nil
+}
+
+func (e *Engine) publish(ctx context.Context) {
+	if len(e.outbox) == 0 {
+		return
+	}
+	var done []string
+	var left []event.Event
+	for _, ev := range e.outbox {
 		if err := e.Pub.Publish(ctx, ev); err != nil {
 			e.Log.Error("publish", "type", ev.Type, "event", ev.ID, "err", err)
+			left = append(left, ev)
+			continue
 		}
+		done = append(done, ev.ID)
+	}
+	e.outbox = left
+	if err := e.Store.DropOutbox(ctx, done); err != nil {
+		e.Log.Error("outbox", "err", err) // published twice at worst, and that makes one event
 	}
 }
 

@@ -14,7 +14,8 @@ import (
 
 // InsertEvent stores an event in its tenant's day file together with one pending
 // delivery per target, in one transaction. body is the serialised webhook body
-// (ADR-0012: retries resend exactly these bytes).
+// (ADR-0012: retries resend exactly these bytes). An event that is there already
+// stays as it is: publishing one twice, after a crash say, makes one event.
 func (s *Store) InsertEvent(ctx context.Context, ev event.Event, body []byte, targetIDs []string, now time.Time) error {
 	if ev.TenantID == "" {
 		return errors.New("store: event without tenant")
@@ -36,9 +37,13 @@ func (s *Store) InsertEvent(ctx context.Context, ev event.Event, body []byte, ta
 	if ev.Since != nil {
 		since = ts(*ev.Since)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO events (event_id, type, severity, occurred_at, received_at, since, tenant_id, site_id, box_id, host_id, device_id, source, body)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ev.ID, string(ev.Type), string(ev.Severity), ts(ev.OccurredAt), ts(ev.ReceivedAt), since, ev.TenantID, ev.SiteID, ev.BoxID, ev.HostID, ev.DeviceID, ev.Source, string(stored)); err != nil {
+	res, err := tx.ExecContext(ctx, `INSERT INTO events (event_id, type, severity, occurred_at, received_at, since, tenant_id, site_id, box_id, host_id, device_id, source, body)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(event_id) DO NOTHING`,
+		ev.ID, string(ev.Type), string(ev.Severity), ts(ev.OccurredAt), ts(ev.ReceivedAt), since, ev.TenantID, ev.SiteID, ev.BoxID, ev.HostID, ev.DeviceID, ev.Source, string(stored))
+	if err != nil {
+		return wrap("insert event", err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return wrap("insert event", err)
 	}
 	for _, tid := range targetIDs {

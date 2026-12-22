@@ -129,8 +129,7 @@ func (e *Engine) SourceReport(ctx context.Context, tok store.APIToken, post Sour
 			}
 		}
 	}
-	e.publish(ctx, alerts)
-	return len(fresh), nil
+	return len(fresh), e.settle(ctx, alerts)
 }
 
 // sourceTick is the engine's minute for the sources: a source that went quiet

@@ -395,6 +395,7 @@ func TestADeviceBehindAnother(t *testing.T) {
 		return wire.Round{At: r.now, OK: ok, Checks: []wire.CheckResult{{Type: wire.CheckICMP, OK: ok}}}
 	}
 	for i := 0; i < 3; i++ {
+		r.now = r.now.Add(time.Minute) // three rounds, not one round three times
 		_, err := r.eng.Heartbeat(ctx, b, wire.Heartbeat{SentAt: r.now, Agent: wire.AgentInfo{Version: "0.0.0-dev"}, Hosts: []wire.HostReport{
 			{HostID: id[bridge].ID, Rounds: []wire.Round{fail(false)}},
 			{HostID: id[plc].ID, Rounds: []wire.Round{fail(false)}},

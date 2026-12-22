@@ -5,6 +5,7 @@
 package state
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -56,7 +57,8 @@ type Box struct {
 // Assigned reports whether the box belongs to a site (and therefore a tenant).
 func (b *Box) Assigned() bool { return b.SiteID != "" && b.TenantID != "" }
 
-func (b *Box) silenceAfter() time.Duration {
+// SilenceAfter is how long a box may say nothing before it counts as silent.
+func (b *Box) SilenceAfter() time.Duration {
 	hb := b.HeartbeatInterval
 	if hb <= 0 {
 		hb = DefaultHeartbeatInterval
@@ -84,7 +86,13 @@ type Host struct {
 	LastFailedChecks []string           // labels of the checks that failed in the last failed round
 	LastChecks       []wire.CheckResult // results of the last round applied, for console and API
 	LastBoxTime      time.Time          // box time of the last round applied
+
+	seen []time.Time // box times of the rounds applied last, oldest first; not persisted
 }
+
+// seenRounds is how many round times a host remembers: what one heartbeat can
+// carry, twice.
+const seenRounds = 2 * wire.MaxRoundsPerHost
 
 // Scope of a maintenance window.
 type Scope string
@@ -115,6 +123,8 @@ type Machine struct {
 	hosts map[string]*Host
 	maint map[string]*Maintenance
 
+	listening time.Time // since when heartbeats can arrive; zero = always could
+
 	dirtyHosts map[string]struct{}
 	dirtyBoxes map[string]struct{}
 }
@@ -131,6 +141,11 @@ func New() *Machine {
 }
 
 // ---- loading and topology -----------------------------------------------------
+
+// Listening says since when the server has been taking heartbeats. A box is silent
+// only for the time in which somebody listened: after the server itself was away,
+// every box has its full silence limit again.
+func (m *Machine) Listening(since time.Time) { m.listening = since }
 
 // PutBox adds or replaces a box with the given state (use zero state for a new box).
 func (m *Machine) PutBox(b Box) {
@@ -176,9 +191,11 @@ func (m *Machine) PutMaintenance(w Maintenance) {
 }
 
 // AssignBox binds a box to a site and tenant and resets the state of its hosts.
+// The site it is at already changes nothing: a reset in the middle of an outage
+// would lose the host.up that ends it.
 func (m *Machine) AssignBox(boxID, tenantID, siteID string) {
 	b, ok := m.boxes[boxID]
-	if !ok {
+	if !ok || (b.TenantID == tenantID && b.SiteID == siteID) {
 		return
 	}
 	b.TenantID, b.SiteID = tenantID, siteID
@@ -253,6 +270,15 @@ func (m *Machine) Hosts() []Host {
 	return out
 }
 
+// Boxes returns copies of all boxes, ordered by id.
+func (m *Machine) Boxes() []Box {
+	out := make([]Box, 0, len(m.boxes))
+	for _, b := range m.sortedBoxes() {
+		out = append(out, *b)
+	}
+	return out
+}
+
 // Maintenances returns copies of all active windows, ordered by id.
 func (m *Machine) Maintenances() []Maintenance {
 	out := make([]Maintenance, 0, len(m.maint))
@@ -300,7 +326,46 @@ func (m *Machine) Dirty() (hosts, boxes []string) {
 	return hosts, boxes
 }
 
+// Touch marks hosts and boxes as changed again: saving them did not work out.
+func (m *Machine) Touch(hosts, boxes []string) {
+	for _, id := range hosts {
+		m.dirtyHosts[id] = struct{}{}
+	}
+	for _, id := range boxes {
+		m.dirtyBoxes[id] = struct{}{}
+	}
+}
+
 // ---- inputs ------------------------------------------------------------------
+
+// FreshRounds returns the reports without the rounds that were applied before and
+// without the hosts that are not this box's. An agent whose heartbeat got no
+// answer sends the same rounds again; counted twice, two failed rounds would make
+// the three an outage needs. Rounds are told apart by their box time, compared for
+// equality: a box clock that jumped back must not silence a host.
+func (m *Machine) FreshRounds(boxID string, reports []wire.HostReport) []wire.HostReport {
+	out := make([]wire.HostReport, 0, len(reports))
+	for _, rep := range reports {
+		h, ok := m.hosts[rep.HostID]
+		if !ok || h.BoxID != boxID {
+			continue // unknown host or a host of another box: ignored, never trusted
+		}
+		fresh := make([]wire.Round, 0, len(rep.Rounds))
+		for _, r := range rep.Rounds {
+			if !r.At.IsZero() && (r.At.Equal(h.LastBoxTime) || slices.ContainsFunc(h.seen, r.At.Equal)) {
+				continue
+			}
+			h.seen = append(h.seen, r.At)
+			fresh = append(fresh, r)
+		}
+		if n := len(h.seen) - seenRounds; n > 0 {
+			h.seen = slices.Clone(h.seen[n:])
+		}
+		rep.Rounds = fresh
+		out = append(out, rep)
+	}
+	return out
+}
 
 // Heartbeat applies a heartbeat received at `at` (server time). Rounds are applied
 // in order, then every host of the box is reconciled, ancestors first.
@@ -367,7 +432,11 @@ func (m *Machine) Tick(at time.Time) []event.Event {
 		if b.Status != Online || b.LastHeartbeat.IsZero() {
 			continue
 		}
-		if at.Sub(b.LastHeartbeat) < b.silenceAfter() {
+		heard := b.LastHeartbeat
+		if m.listening.After(heard) {
+			heard = m.listening
+		}
+		if at.Sub(heard) < b.SilenceAfter() {
 			continue
 		}
 		b.Status = Silent

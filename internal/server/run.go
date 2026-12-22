@@ -291,6 +291,7 @@ func run(envFile string) error {
 			errc <- overlaySrv.Serve(overlayLn)
 		}
 	}()
+	eng.Listening(time.Now()) // whatever happened before, nobody was listening for it
 	upd.Confirm()
 
 	restartc := make(chan error, 1)
@@ -409,6 +410,7 @@ func run(envFile string) error {
 	if lanSrv != nil {
 		_ = lanSrv.Shutdown(shutdownCtx)
 	}
+	eng.Drain() // a tick in the middle of its writes ends before the store closes
 	return result
 }
 

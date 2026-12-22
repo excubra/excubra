@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -714,8 +715,9 @@ func (s *Store) Devices(ctx context.Context, tenantID, siteID string, since time
 	return out, wrap("devices", rows.Err())
 }
 
-// MarkDevicesGone flags devices not seen since cutoff and returns them.
-func (s *Store) MarkDevicesGone(ctx context.Context, cutoff, now time.Time) ([]Device, error) {
+// MarkDevicesGone flags devices not seen since cutoff and returns them, except at
+// the sites where nobody could have seen them (blind).
+func (s *Store) MarkDevicesGone(ctx context.Context, cutoff, now time.Time, blind []string) ([]Device, error) {
 	rows, err := s.main.QueryContext(ctx, `SELECT `+deviceCols+` FROM devices WHERE gone_at IS NULL AND last_seen < ?`, ts(cutoff))
 	if err != nil {
 		return nil, wrap("mark gone", err)
@@ -726,6 +728,9 @@ func (s *Store) MarkDevicesGone(ctx context.Context, cutoff, now time.Time) ([]D
 		if err != nil {
 			_ = rows.Close()
 			return nil, wrap("mark gone", err)
+		}
+		if slices.Contains(blind, d.SiteID) {
+			continue
 		}
 		out = append(out, d)
 	}
@@ -847,13 +852,7 @@ func (s *Store) DeleteHost(ctx context.Context, hostID string) error {
 
 // SaveHostState persists the state-machine fields of a host.
 func (s *Store) SaveHostState(ctx context.Context, h state.Host, now time.Time) error {
-	failed, _ := json.Marshal(nonNil(h.LastFailedChecks))
-	checks, _ := json.Marshal(nonNil(h.LastChecks))
-	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO host_state
-		(host_id, observed, reported, failures, successes, since, run_start, down_since, last_failed_checks, last_checks, last_box_time, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		h.ID, string(h.Observed), string(h.Reported), h.Failures, h.Successes, ts(h.Since), ts(h.RunStart), ts(h.DownSince), string(failed), string(checks), ts(h.LastBoxTime), ts(now))
-	return wrap("save host state", err)
+	return saveHostState(ctx, s.main, h, now)
 }
 
 // HostStates returns the persisted state fields keyed by host id.
@@ -881,9 +880,7 @@ func (s *Store) HostStates(ctx context.Context) (map[string]state.Host, error) {
 
 // SaveBoxState persists the state-machine fields of a box.
 func (s *Store) SaveBoxState(ctx context.Context, b state.Box, now time.Time) error {
-	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO box_state (box_id, status, last_heartbeat, silent_since, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		b.ID, string(b.Status), ts(b.LastHeartbeat), ts(b.SilentSince), ts(now))
-	return wrap("save box state", err)
+	return saveBoxState(ctx, s.main, b, now)
 }
 
 // BoxStates returns the persisted state fields keyed by box id.

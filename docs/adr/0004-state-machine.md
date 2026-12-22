@@ -118,6 +118,31 @@ uplink down with children failing before and after, maintenance covering a failu
 maintenance covering a recovery, nested maintenance (site window while a host window
 is active), reassignment.
 
+## Amendment 2026-12-22: what is decided is also told, once
+
+A review with failing tests found ways in which an outage was known and not reported, or
+reported and not real. What holds since:
+
+- **State and event are written together.** `reported := down` and the `host.down` it makes
+  go to the database in one transaction, the event into `outbox`. It leaves the outbox when
+  it is in its day file. An event that could not be published is tried again with the next
+  operation or tick, with the id and the time it got when it happened; publishing it twice
+  makes one event. Before, a box that hung up in the wrong moment or one failed write lost the
+  outage for good, because the state already said "reported".
+- **A round counts once.** An agent whose heartbeat got no answer sends the same rounds
+  again. Rounds are told apart by their box time, compared for equality.
+- **Silence needs a listener.** A box is silent for the time in which the server took
+  heartbeats. After the server itself was away every box has its full limit again.
+- **A device nobody could see is not gone.** `device.gone` needs a day in which a box of the
+  site was looking. A box that was away for a weekend made every device `device.gone`, then
+  `device.new`, and the month's report counted a hundred new devices.
+- **A box in use does not move.** Assigning a box to the site it is at changes nothing.
+  Assigning it to another site is refused while it still has monitored systems or connectors
+  of the old one: one customer's outages would go out under another's name.
+- **A host nobody checks is unknown.** The hosts of a revoked box are not loaded with the
+  state they last had.
+- **A device is watched once.** Two hosts for one device report every outage twice.
+
 ## Consequences
 
 - Two states per host is the price of "one event when suppression lifts" — it is the
@@ -132,3 +157,7 @@ is active), reassignment.
   and a timer to the machine; a rare early child event is the smaller harm.
 - Treating maintenance as a stored state that overwrites `observed`: loses the
   information needed to emit the correct single event when the window ends.
+- Publishing first and saving the state afterwards (amendment 2026-12-22): a crash in between
+  repeats the event under a new id, and the receiver cannot tell it from a second outage.
+- Dropping rounds that are older than the last one: a box clock that jumped back would keep a
+  host in its last state until the clock caught up.

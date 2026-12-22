@@ -345,17 +345,25 @@ func TestAssignedBoxLifecycle(t *testing.T) {
 	}
 	f.pub.reset()
 
-	// silence: no heartbeat for 4 minutes → box.silent; device gone after 24 h
+	// silence: no heartbeat for 4 minutes → box.silent. While nobody looks, no device is gone
 	f.now = f.now.Add(4 * time.Minute)
 	must(t, f.eng.Tick(ctx))
 	f.now = f.now.Add(24 * time.Hour)
 	must(t, f.eng.Tick(ctx))
-	if got := f.pub.types(); got != "box.silent device.gone" {
+	if got := f.pub.types(); got != "box.silent" {
 		t.Fatalf("events: %s", got)
 	}
 	f.pub.reset()
 	hb(true, true, nil)
 	if got := f.pub.types(); got != "box.back" {
+		t.Fatalf("events: %s", got)
+	}
+	// the box sees its network for a day again, and the device never came back
+	f.pub.reset()
+	f.now = f.now.Add(24 * time.Hour)
+	hb(true, true, nil)
+	must(t, f.eng.Tick(ctx))
+	if got := f.pub.types(); got != "device.gone" {
 		t.Fatalf("events: %s", got)
 	}
 
