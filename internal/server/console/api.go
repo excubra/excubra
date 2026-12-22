@@ -756,9 +756,23 @@ func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
+	windows := map[string]string{} // maintenance window → what it was for; the window itself is gone when it ends
+	for _, e := range rows {
+		if f := strings.Fields(e.Summary); strings.HasPrefix(e.Action, "maintenance.") && len(f) > 1 {
+			windows[e.Target] = f[1]
+		}
+	}
 	out := make([]auditRowAPI, 0, len(rows))
 	for _, e := range rows {
 		name, href := names(e.Target)
+		if of := windows[e.Target]; of != "" {
+			name, href = names(of)
+			_, until, _ := strings.Cut(e.Summary, " until ")
+			e.Summary = ""
+			if t, err := time.Parse(time.RFC3339, until); err == nil {
+				e.Summary = "bis " + t.In(s.Loc).Format("02.01.2006 15:04")
+			}
+		}
 		if n, _ := names(e.Summary); n != "" {
 			e.Summary = n // some entries keep only the id of what was chosen
 		}

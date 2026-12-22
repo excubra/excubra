@@ -243,7 +243,8 @@ func TestTheAuditLogNamesWhatItPointsAt(t *testing.T) {
 	must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_1", TenantID: "ten_x", SiteID: "site_x", DeviceID: dev.ID, ConnectorID: "scan", Rule: "r", Key: "k", Severity: "high", Title: "Telnet erreichbar"}, now))
 	site, err := f.st.Site(ctx, "site_x")
 	must(t, err)
-	for _, a := range [][3]string{{"ack", "finding/fnd_1", "bleibt"}, {"device.ignore", dev.ID, "true"}, {"box.assign", "box_gone", "site_x"}} {
+	for _, a := range [][3]string{{"ack", "finding/fnd_1", "bleibt"}, {"device.ignore", dev.ID, "true"}, {"box.assign", "box_gone", "site_x"},
+		{"maintenance.start", "mnt_1", "site site_x until 2026-12-22T21:00:00Z"}, {"maintenance.end", "mnt_1", ""}, {"maintenance.end", "mnt_2", "host host_x"}} {
 		must(t, f.st.Audit(ctx, now, "console:u", a[0], a[1], a[2]))
 	}
 	_, _, body := f.getJSON("/api/audit")
@@ -251,12 +252,19 @@ func TestTheAuditLogNamesWhatItPointsAt(t *testing.T) {
 	must(t, json.Unmarshal([]byte(body), &rows))
 	got := map[string]string{}
 	for _, r := range rows {
-		got[r.Target] = r.TargetName + " | " + r.TargetHref + " | " + r.Summary
+		key := r.Target
+		if r.Action == "maintenance.start" {
+			key = "start"
+		}
+		got[key] = r.TargetName + " | " + r.TargetHref + " | " + r.Summary
 	}
 	for target, want := range map[string]string{
 		"finding/fnd_1": "Telnet erreichbar | /devices/" + dev.ID + "?tab=praevention | bleibt",
 		dev.ID:          "PC-6 | /devices/" + dev.ID + " | true",
 		"box_gone":      " |  | " + site.Name,
+		"start":         "Werk | /sites/site_x | bis " + time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC).In(f.con.Loc).Format("02.01.2006 15:04"),
+		"mnt_1":         "Werk | /sites/site_x | ", // ended by a server that did not note what for
+		"mnt_2":         "Firewall | /hosts/host_x | ",
 	} {
 		if got[target] != want {
 			t.Errorf("%s: %q, want %q", target, got[target], want)

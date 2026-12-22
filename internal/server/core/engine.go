@@ -517,11 +517,17 @@ func (e *Engine) EndMaintenance(ctx context.Context, maintID, actor string) erro
 	if err := e.Store.DeleteMaintenance(ctx, maintID); err != nil {
 		return err
 	}
+	of := "" // the window is gone after this: the audit log keeps what it was for
+	for _, w := range e.m.Maintenances() {
+		if w.ID == maintID {
+			of = string(w.Scope) + " " + w.TargetID
+		}
+	}
 	events := e.m.EndMaintenance(maintID, e.Now())
 	if err := e.settle(ctx, events); err != nil {
 		return err
 	}
-	return e.audit(ctx, actor, "maintenance.end", maintID, "")
+	return e.audit(ctx, actor, "maintenance.end", maintID, of)
 }
 
 // Maintenances returns every active window.
