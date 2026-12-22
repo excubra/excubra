@@ -51,6 +51,7 @@ func TestFortiGateRules(t *testing.T) {
 		{"tunnel down, licence expired and expiring, forticare", `{"ipsec":[{"name":"to-hq","up":false,"gateway":"198.51.100.1"},{"name":"ok","up":true}],"licenses":{"web_filter":{"status":"expired"},"antivirus":{"status":"licensed","expires":` + itoa(soon) + `},"forticare":{"status":"pending"}}}`,
 			nil, true, "fgt.license_expired[web_filter] fgt.forticare fgt.ipsec_down[to-hq] fgt.license_expiring[antivirus]"},
 		{"ha degraded and hot", `{"ha_mode":"a-p"}`, map[string]float64{"ha_peers": 1, "mem_pct": 93, "cpu_pct": 95}, true, "fgt.ha_degraded fgt.cpu_high fgt.memory_high"},
+		{"a cluster whose members nobody counted is not missing one", `{"ha_mode":"a-p","_unread":["ha peers"]}`, map[string]float64{"mem_pct": 40}, true, ""},
 		{"unpinned and lax timeout are low", `{"admin_timeout_min":60}`, nil, false, "connector.unpinned fgt.admin_timeout"},
 	}
 	for _, tc := range cases {

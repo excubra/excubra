@@ -45,6 +45,12 @@ type Target struct {
 	Now   time.Time
 }
 
+// unreadKey is where the facts name the parts a reader asked for and did not get, in
+// a fixed form: "licenses", or "disks@pve1" where it asks a node. The rules on the
+// server conclude nothing from such a part (ADR-0015 §7); "problems" says the same
+// to a person, with the reason.
+const unreadKey = "_unread"
+
 // Reading is what a Reader returns.
 type Reading struct {
 	Facts   map[string]any     // what the device says about itself

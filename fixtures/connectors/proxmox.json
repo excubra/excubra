@@ -1,6 +1,14 @@
 {
   "collected_at": "2026-11-11T09:00:00Z",
   "facts": {
+    "_unread": [
+      "backup runs@pve3",
+      "disks@pve3",
+      "updates@pve1",
+      "updates@pve2",
+      "updates@pve3",
+      "zfs@pve3"
+    ],
     "backup": {
       "jobs": [
         {

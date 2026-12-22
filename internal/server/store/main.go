@@ -1873,9 +1873,10 @@ func (s *Store) findings(ctx context.Context, q string, args ...any) ([]Finding,
 
 // SyncFindings makes the open findings of one connector equal to current: known ones
 // get a new last_seen (and title/detail/severity), new or previously resolved ones open
-// with first_seen = now, and open ones that are not in current are resolved. It
-// returns the ids of the findings it resolved, so their acknowledgements can go too.
-func (s *Store) SyncFindings(ctx context.Context, connectorID string, current []Finding, now time.Time) ([]string, error) {
+// with first_seen = now, and open ones that are not in current are resolved, except
+// those named in unjudged by their id: they stay as they are. It returns the ids of
+// the findings it resolved, so their acknowledgements can go too.
+func (s *Store) SyncFindings(ctx context.Context, connectorID string, current []Finding, now time.Time, unjudged ...string) ([]string, error) {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, wrap("sync findings", err)
@@ -1903,6 +1904,10 @@ func (s *Store) SyncFindings(ctx context.Context, connectorID string, current []
 	if len(keys) > 0 {
 		where += ` AND (rule || '/' || key) NOT IN (?` + strings.Repeat(", ?", len(keys)-1) + `)` //nolint:gosec // placeholders only; the values are bound
 		args = append(args, keys...)
+	}
+	for _, id := range unjudged {
+		where += ` AND id <> ?`
+		args = append(args, id)
 	}
 	resolved, err := idsOf(tx.QueryContext(ctx, `SELECT id FROM findings`+where, args...))
 	if err != nil {

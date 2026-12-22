@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -514,6 +515,9 @@ func TestProxmoxSaysWhatItCouldNotRead(t *testing.T) {
 			t.Fatalf("no run was read: %v", g)
 		}
 	}
+	if got := fmt.Sprint(facts["_unread"]); got != "[cluster status disks@pve1 disks@pve3 updates@pve1 updates@pve2 updates@pve3 users zfs@pve3]" {
+		t.Errorf("what was not read, by its name: %s", got)
+	}
 	if _, has := facts["cluster"]; has {
 		t.Fatal("a cluster nobody told us about")
 	}
@@ -537,6 +541,65 @@ func TestProxmoxAShortUserListIsNotTheList(t *testing.T) {
 	}
 	if tfa, _ := facts["tfa"].(map[string]any); tfa["known"] != false || tfa["admins"] != 0.0 || len(rows(t, tfa["without"])) != 0 {
 		t.Fatalf("tfa: %v", facts["tfa"])
+	}
+}
+
+// An hour later some questions get no answer. What the rules found there before is not
+// repaired, and what they do not find is not missing: the server is told which parts
+// it knows nothing about.
+func TestProxmoxWhatWasNotReadSettlesNothing(t *testing.T) {
+	judge := func(f *fakePVE, state map[string]string, now time.Time) (rules.Input, map[string]rules.Finding) {
+		t.Helper()
+		facts, metrics, err := f.read(state, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := rules.Input{Kind: "proxmox", Facts: facts, Metrics: metrics, Pinned: true, Now: now}
+		out := map[string]rules.Finding{}
+		for _, r := range rules.Evaluate(in) {
+			b, _ := json.Marshal(r.Evidence) // as the server keeps it
+			r.Evidence = nil
+			_ = json.Unmarshal(b, &r.Evidence)
+			out[r.Rule+"["+r.Key+"]"] = r
+		}
+		return in, out
+	}
+	for name, tc := range map[string]struct {
+		silent []string // paths that answer HTTP 500
+		kept   string   // findings that are not judged
+	}{
+		"disks, pools and coverage": {[]string{"/nodes/pve1/disks/list", "/nodes/pve2/disks/zfs", "/cluster/backup-info/not-backed-up"}, "pve.backup_stale[104] pve.backup_uncovered[102] pve.disk_failing[pve1 /dev/sda] pve.zfs_degraded[pve2/tank]"},
+		"runs of the failed backup": {[]string{"/nodes/pve1/tasks"}, "pve.backup_failed[101] pve.backup_stale[104]"},
+		"all runs":                  {[]string{"/nodes/pve1/tasks", "/nodes/pve2/tasks"}, "pve.backup_failed[101] pve.backup_stale[104]"},
+		"users":                     {[]string{"/access/users"}, "pve.no_tfa[root@pam]"},
+		"jobs":                      {[]string{"/cluster/backup"}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, state := werk(t), map[string]string{}
+			_, before := judge(f, state, pveNow)
+			for _, p := range tc.silent {
+				f.refuse(p, http.StatusInternalServerError)
+			}
+			in, after := judge(f, state, pveNow.Add(2*time.Hour))
+			var kept []string
+			for k, was := range before {
+				if _, still := after[k]; !still {
+					kept = append(kept, k)
+					if !rules.Unread(in, was) {
+						t.Errorf("%s would be closed, and nobody looked", k)
+					}
+				}
+			}
+			for k := range after {
+				if _, had := before[k]; !had {
+					t.Errorf("new only because something was not read: %s", k)
+				}
+			}
+			sort.Strings(kept)
+			if got := strings.Join(kept, " "); got != tc.kept {
+				t.Errorf("not judged: %q, want %q", got, tc.kept)
+			}
+		})
 	}
 }
 

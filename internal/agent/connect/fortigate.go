@@ -41,10 +41,10 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 	get := func(path string, out any) error { return getJSON(ctx, t.Client, base+path, hdr, out) }
 	facts := map[string]any{}
 	metrics := map[string]float64{}
-	var problems []string
+	var problems, unread []string
 	optional := func(what string, err error) {
 		if err != nil {
-			problems = append(problems, what+": "+err.Error())
+			problems, unread = append(problems, what+": "+err.Error()), append(unread, what)
 		}
 	}
 
@@ -327,7 +327,7 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 		reading.Signals = append(reading.Signals, fortigateLogSignals(lg.kind, page.Results, t.State, now)...)
 	}
 	if len(problems) > 0 {
-		facts["problems"] = problems
+		facts["problems"], facts[unreadKey] = problems, unread
 	}
 	reading.Facts, reading.Metrics = facts, metrics
 	return reading, nil

@@ -58,9 +58,9 @@ func proxmox(in Input) []Finding {
 		if !ok || name == "" || pct < PVEStorageWarnPct {
 			continue
 		}
-		key, where := name, name
+		key, where := pveStorageKey(s), name
 		if node != "" {
-			key, where = name+"@"+node, name+" auf "+node
+			where = name + " auf " + node
 		}
 		sev, detail := Medium, "Ein voller Speicher hält die Gäste an, die darauf schreiben (io-error), und kein Snapshot passt mehr. Alte Snapshots und Abbilder aufräumen oder den Speicher vergrößern."
 		if keeps, _ := s["backup"].(bool); keeps {
@@ -137,8 +137,10 @@ func pveBackupRules(in Input) []Finding {
 	jobs, _ := number(b["jobs_total"])
 	enabled, _ := number(b["jobs_enabled"])
 
-	// not one job that runs: one finding for the house, not one per guest
-	none := jobsKnown && enabled == 0 && total > 0
+	// not one job that runs, or none that covers a single guest where the jobs could not
+	// be read: one finding for the house, not one per guest
+	uncovered, _ := number(b["uncovered"])
+	none := total > 0 && (jobsKnown && enabled == 0 || !jobsKnown && uncovered == total)
 	if none {
 		title, detail := "Kein einziger Sicherungsauftrag", fmt.Sprintf("%d Gäste laufen auf diesem Proxmox, und kein Auftrag sichert sie. Fällt eine Platte aus oder verschlüsselt jemand die Gäste, gibt es nichts zurückzuholen. Unter Rechenzentrum → Backup einen Auftrag auf einen Speicher außerhalb dieses Hosts anlegen.", int(total))
 		if jobs > 0 {
@@ -153,6 +155,8 @@ func pveBackupRules(in Input) []Finding {
 	history, _ := number(b["history_days"])
 	// "nothing finished for eight days" needs eight days that we know about, and every run of them read
 	canSayStale := runsKnown == "known" && !partial && history >= PVEBackupStaleDays && !none
+	missing := unreadParts(in.Facts)
+	gap := pveRunsMissing(missing)
 
 	for _, g := range guests {
 		id, ok := number(g["id"])
@@ -160,11 +164,12 @@ func pveBackupRules(in Input) []Finding {
 		if !ok {
 			continue
 		}
-		key := fmt.Sprintf("%d", int(id))
+		key := pveGuestKey(id)
 		who := fmt.Sprintf("%s (%d)", orNamed(name), int(id))
 		status, _ := g["status"].(string)
 		onboot, _ := g["onboot"].(bool)
 		covered, coverageKnown := g["covered"].(bool)
+		node, _ := g["node"].(string)
 		okAt, hasOK := parseTime(g["backup_ok"])
 		failAt, failed := parseTime(g["backup_failed"])
 
@@ -182,6 +187,8 @@ func pveBackupRules(in Input) []Finding {
 			out = append(out, Finding{Rule: "pve.backup_uncovered", Key: key, Severity: High, Title: fmt.Sprintf("%s ist in keinem Sicherungsauftrag", who),
 				Detail:   "Der Gast läuft, und kein Auftrag sichert ihn — oft ein Gast, der nach dem Anlegen des Auftrags dazukam. In einen Auftrag aufnehmen (oder den Auftrag auf »alle« stellen); ist der Gast entbehrlich, den Befund quittieren.",
 				Evidence: map[string]any{"guest": id, "name": name, "node": g["node"], "status": status}})
+		case missing[pveRunsOn+node], gap && !hasOK:
+			// its newest backup may be on a node whose runs nobody could list
 		case coverageKnown && covered && canSayStale && (!hasOK || in.Now.Sub(okAt) > PVEBackupStaleDays*24*time.Hour):
 			title := fmt.Sprintf("Seit über zehn Tagen keine fertige Sicherung von %s", who)
 			if hasOK {
@@ -195,6 +202,17 @@ func pveBackupRules(in Input) []Finding {
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Rule+out[i].Key < out[j].Rule+out[j].Key })
 	return out
 }
+
+// The keys under which findings about a storage and a guest are kept.
+func pveStorageKey(s map[string]any) string {
+	name, _ := s["name"].(string)
+	if node, _ := s["node"].(string); node != "" {
+		return name + "@" + node
+	}
+	return name
+}
+
+func pveGuestKey(id float64) string { return fmt.Sprintf("%d", int(id)) }
 
 func parseTime(v any) (time.Time, bool) {
 	s, _ := v.(string)

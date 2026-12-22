@@ -259,6 +259,7 @@ type (
 		Pools    []pvePoolFact `json:"pools"`
 		Updates  *int          `json:"updates"`
 		Problems []string      `json:"problems"`
+		Unread   []string      `json:"unread"`
 	}
 	// pveUsersSlow is the hourly look at the administrators.
 	pveUsersSlow struct {
@@ -317,7 +318,7 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 	}
 	facts := map[string]any{"version": pveText(ver.Version, 40), "release": pveText(ver.Release, 20)}
 	metrics := map[string]float64{}
-	var problems []string
+	var problems, unread []string
 
 	nodes, online := pveNodes(res, metrics)
 	if len(nodes) == 0 {
@@ -339,10 +340,13 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 				facts["node"] = s.Name // the node that answered: the device the connector hangs on
 			}
 		}
-	} else if pveRefused(err) {
-		problems = append(problems, "cluster status: not permitted")
 	} else {
-		problems = append(problems, "cluster status: "+pveText(err.Error(), pveTextLen))
+		unread = append(unread, "cluster status")
+		if pveRefused(err) {
+			problems = append(problems, "cluster status: not permitted")
+		} else {
+			problems = append(problems, "cluster status: "+pveText(err.Error(), pveTextLen))
+		}
 	}
 
 	guests, templates := pveGuests(res)
@@ -365,11 +369,12 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 	if p := pveConfigs(c, guests, online, state, now); p != "" {
 		problems = append(problems, p)
 	}
-	backup, ps := pveBackups(c, guests, online, state, now)
+	backup, unlisted, ps := pveBackups(c, guests, nodes, state, now)
 	facts["backup"] = backup
-	problems = append(problems, ps...)
+	problems, unread = append(problems, ps...), append(unread, unlisted...)
 
-	problems = append(problems, pveSlowParts(c, nodes, online, state, now, facts)...)
+	notRead, ps := pveSlowParts(c, nodes, online, state, now, facts)
+	problems, unread = append(problems, ps...), append(unread, notRead...)
 
 	if len(nodes) > pveMaxNodes {
 		nodes = nodes[:pveMaxNodes]
@@ -382,6 +387,10 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		facts["problems"] = problems
+	}
+	if len(unread) > 0 {
+		sort.Strings(unread)
+		facts[unreadKey] = unread
 	}
 	facts["guests"] = guests
 	pveFit(facts, guests)

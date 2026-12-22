@@ -58,6 +58,20 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    later. The row now keeps the first failure since the last good reading
    (`failing_since`); the acknowledgement belongs to that span. A new credential
    does not end it, only a reading that works does.
+8. **A question without an answer settles nothing** (2026-12-22). A reading is good
+   as soon as the device says who it is; every other part may be missing, under load
+   or because a token's profile was narrowed. The rules used to read the rest as if
+   it were everything: the licences did not answer once, and "licence expired" was
+   closed, came back a minute later as new, and had lost its acknowledgement; the
+   members of an HA cluster were not counted, and "the partner is down" was raised.
+   A reader now names those parts in a fixed form under `_unread` in the facts
+   (`licenses`, `disks@pve1`), next to `problems`, which says the same to a person.
+   An open finding that needs such a part stays as it is, with its acknowledgement
+   and the time it was last seen (`rules.Unread`), and an HA cluster lacks a member
+   only when the members were counted. Older agents do not send the list; their
+   readings are judged as before, except where the facts say it in other words.
+   Closing such findings after a while was rejected: a token that lost a right for
+   good would close them one by one, and nobody would have looked.
 
 ## Rejected
 

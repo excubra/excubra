@@ -16,11 +16,12 @@ import (
 
 // pveSlowParts adds what is asked once an hour — disks, pools, waiting updates
 // per node, and the administrators without a second factor — to the facts, and
-// returns what could not be read. Every node has its own hour, a bounded number
+// returns what could not be read, by its fixed name and for a person. Every node
+// has its own hour, a bounded number
 // of nodes is asked per read, the longest-waiting first, and none when too
 // little of the read is left: a large cluster fills in over a few reads instead
 // of running one read into its limit.
-func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[string]string, now time.Time, facts map[string]any) []string {
+func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[string]string, now time.Time, facts map[string]any) (unread, problems []string) {
 	left := func() bool {
 		dl, ok := c.ctx.Deadline()
 		return c.ctx.Err() == nil && (!ok || time.Until(dl) >= pveSlowReserve)
@@ -92,7 +93,6 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 		}
 	}
 
-	var problems []string
 	var disks []pveDiskFact
 	var pools []pvePoolFact
 	total, oldest, missing := 0, int64(0), 0
@@ -102,6 +102,7 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 			if nodes[i].Online {
 				missing++
 			}
+			unread = append(unread, "disks@"+nodes[i].Name, "updates@"+nodes[i].Name, "zfs@"+nodes[i].Name)
 			continue
 		}
 		if oldest == 0 || ns.At < oldest {
@@ -111,7 +112,7 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 		total += len(ns.Disks)
 		disks = append(disks, ns.Disks...)
 		pools = append(pools, ns.Pools...)
-		problems = append(problems, ns.Problems...)
+		problems, unread = append(problems, ns.Problems...), append(unread, ns.Unread...)
 	}
 	if len(disks) > pveMaxDisks {
 		disks = disks[:pveMaxDisks]
@@ -130,6 +131,9 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 	} else if oldest > 0 {
 		facts["slow_at"] = time.Unix(oldest, 0).UTC().Format(time.RFC3339)
 	}
+	if users.TFA == nil || !users.TFA.Known {
+		unread = append(unread, "users")
+	}
 	switch {
 	case !haveUsers:
 		problems = append(problems, "users and second factors: not read yet")
@@ -138,7 +142,7 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 	case users.TFA != nil:
 		facts["tfa"] = users.TFA
 	}
-	return problems
+	return unread, problems
 }
 
 // pveNodeSlowRead asks one node for its disks, its pools and its waiting
@@ -147,6 +151,7 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 func pveNodeSlowRead(c *pveClient, node string, now time.Time) (*pveNodeSlow, bool) {
 	ns := &pveNodeSlow{At: now.Unix(), Disks: []pveDiskFact{}, Pools: []pvePoolFact{}}
 	note := func(what string, err error) {
+		ns.Unread = append(ns.Unread, what+"@"+node)
 		if pveRefused(err) {
 			ns.Problems = append(ns.Problems, what+" on "+node+": not permitted")
 		} else {

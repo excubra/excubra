@@ -5,6 +5,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -70,6 +71,43 @@ func fakeFortiGate(t *testing.T, sessions float64) *httptest.Server {
 func testRunner() *Runner {
 	// tests hand the plaintext through as the "sealed" blob
 	return New(nil, func(s string) ([]byte, error) { return []byte(s), nil })
+}
+
+// What a FortiGate does not answer is named in a fixed form: the rules on the server
+// conclude nothing from it.
+func TestFortiGateNamesWhatItDidNotAnswer(t *testing.T) {
+	srv := fakeFortiGate(t, 812)
+	defer srv.Close()
+	r := testRunner()
+	cfg := wire.ConnectorConfig{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-1"}`, Version: "v1"}
+	whole := srv.Config.Handler
+	for path, want := range map[string]string{
+		"":                                      "<nil>",
+		"/api/v2/monitor/system/resource/usage": "[resource usage]",
+		"/api/v2/cmdb/system/interface":         "[interface config]",
+		"/api/v2/monitor/system/interface":      "[interfaces]",
+		"/api/v2/monitor/vpn/ipsec":             "[ipsec]",
+		"/api/v2/cmdb/system/ha":                "[ha]",
+		"/api/v2/monitor/license/status":        "[licenses]",
+		"/api/v2/cmdb/system/global":            "[system global]",
+	} {
+		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, rq *http.Request) {
+			if rq.URL.Path == path {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			whole.ServeHTTP(w, rq)
+		})
+		r.ReadOnce(context.Background(), cfg)
+		rep, _ := r.Latest("con_1")
+		var facts map[string]any
+		if err := json.Unmarshal(rep.Facts, &facts); err != nil || !rep.OK {
+			t.Fatalf("%q: a reading with a hole is a reading: %+v %v", path, rep, err)
+		}
+		if got := fmt.Sprint(facts["_unread"]); got != want {
+			t.Errorf("%q does not answer: unread %s, want %s", path, got, want)
+		}
+	}
 }
 
 func TestFortiGateReading(t *testing.T) {

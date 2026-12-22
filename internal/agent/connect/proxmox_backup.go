@@ -22,10 +22,10 @@ var (
 
 // pveBackups answers the two questions about backups: which guests no job
 // covers (Proxmox says), and what the runs of the last days did to each guest
-// (their logs say, read once per run).
-func pveBackups(c *pveClient, guests []pveGuestFact, online []string, state map[string]string, now time.Time) (pveBackupFact, []string) {
-	b := pveBackupFact{Jobs: []pveJobFact{}, Coverage: "unknown", Runs: "unknown"}
-	var problems []string
+// (their logs say, read once per run). It also returns the nodes whose list of runs
+// is not there, by its fixed name, and what could not be read, for a person.
+func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state map[string]string, now time.Time) (b pveBackupFact, unread, problems []string) {
+	b = pveBackupFact{Jobs: []pveJobFact{}, Coverage: "unknown", Runs: "unknown"}
 
 	var jobs []pveJobRow
 	switch err := c.get("/cluster/backup", &jobs); {
@@ -75,14 +75,20 @@ func pveBackups(c *pveClient, guests []pveGuestFact, online []string, state map[
 	// the runs: every node keeps its own list
 	var runs []pveTaskRow
 	listed, oldest := 0, now
-	for _, node := range online {
+	for _, n := range nodes {
+		node := n.Name
+		if !n.Online {
+			unread = append(unread, "backup runs@"+node)
+			continue
+		}
 		var rows []pveTaskRow
 		err := c.get("/nodes/"+url.PathEscape(node)+"/tasks?typefilter=vzdump&limit=100", &rows)
 		if pveRefused(err) {
 			problems = append(problems, "backup runs: not permitted")
-			return b, problems
+			return b, unread, problems
 		}
 		if err != nil {
+			unread, b.Partial = append(unread, "backup runs@"+node), true
 			problems = append(problems, "backup runs on "+node+": "+pveText(err.Error(), pveTextLen))
 			continue
 		}
@@ -104,7 +110,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, online []string, state map[
 		}
 	}
 	if listed == 0 {
-		return b, problems
+		return b, unread, problems
 	}
 	b.Runs = "known"
 	b.HistoryDays = int(now.Sub(oldest) / (24 * time.Hour))
@@ -188,7 +194,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, online []string, state map[
 			delete(state, key) // older than the window
 		}
 	}
-	b.Partial = b.RunsRead < b.RunsSeen
+	b.Partial = b.Partial || b.RunsRead < b.RunsSeen
 	for i := range guests {
 		p := per[guests[i].ID]
 		if p == nil {
@@ -202,7 +208,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, online []string, state map[
 			guests[i].BackupError = p.why
 		}
 	}
-	return b, problems
+	return b, unread, problems
 }
 
 // pveReadRun reads the log of one backup run and keeps what it says about each

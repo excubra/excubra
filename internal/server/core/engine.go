@@ -1200,7 +1200,8 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 	if len(c.Facts) > 0 {
 		_ = json.Unmarshal(c.Facts, &facts)
 	}
-	found := rules.Evaluate(rules.Input{Kind: c.Kind, Facts: facts, Metrics: metrics, Pinned: c.TLSFingerprint != "", Now: now, Local: localNets(e.sites[c.SiteID])})
+	in := rules.Input{Kind: c.Kind, Facts: facts, Metrics: metrics, Pinned: c.TLSFingerprint != "", Now: now, Local: localNets(e.sites[c.SiteID])}
+	found := rules.Evaluate(in)
 	if c.Kind == wire.ConnectorProxmox {
 		// guests name the devices the box has seen; they never make one (ADR-0027 §6)
 		var host store.DeviceGuest
@@ -1226,7 +1227,20 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 		current = append(current, store.Finding{ID: id.New("fnd"), TenantID: c.TenantID, SiteID: c.SiteID, DeviceID: c.DeviceID, ConnectorID: c.ID,
 			Rule: f.Rule, Key: f.Key, Severity: f.Severity, Title: f.Title, Detail: f.Detail, Evidence: ev})
 	}
-	resolved, err := e.Store.SyncFindings(ctx, c.ID, current, now)
+	open, err := e.Store.FindingsForDevice(ctx, c.DeviceID, now)
+	if err != nil {
+		e.Log.Error("findings", "connector", c.ID, "err", err)
+		return
+	}
+	var unjudged []string // a question that got no answer closes nothing
+	for _, f := range open {
+		was := rules.Finding{Rule: f.Rule, Key: f.Key}
+		_ = json.Unmarshal(f.Evidence, &was.Evidence)
+		if f.ConnectorID == c.ID && rules.Unread(in, was) {
+			unjudged = append(unjudged, f.ID)
+		}
+	}
+	resolved, err := e.Store.SyncFindings(ctx, c.ID, current, now, unjudged...)
 	if err != nil {
 		e.Log.Error("findings", "connector", c.ID, "err", err)
 	}
@@ -1328,7 +1342,7 @@ func absentSince(d store.Device, began time.Time) bool {
 	return d.LastSeen.Before(began.Add(-slack))
 }
 
-// scannedDevice is the device a scan result belongs to. Agents up to 0.21 name any
+// scannedDevice is the device a scan result belongs to. Older agents name any
 // device that ever had the address, also one that left weeks ago while DHCP gave its
 // address to another. So a device that was not there when the round asked hands the
 // result to the one that was seen on the address after it.

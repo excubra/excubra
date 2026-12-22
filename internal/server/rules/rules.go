@@ -162,9 +162,9 @@ func fortigate(in Input) []Finding {
 		}
 	}
 
-	// HA cluster missing its partner
-	if mode, _ := f["ha_mode"].(string); mode != "" && mode != "standalone" {
-		if peers := in.Metrics["ha_peers"]; peers < 2 {
+	// HA cluster missing its partner; without a count of the members nothing is missing
+	if mode, _ := f["ha_mode"].(string); inCluster(f) {
+		if peers, counted := in.Metrics["ha_peers"]; counted && peers < 2 {
 			out = append(out, Finding{Rule: "fgt.ha_degraded", Severity: High, Title: "HA-Verbund unvollständig",
 				Detail:   fmt.Sprintf("Modus %s, aber nur %d Mitglied sichtbar. Der Partner ist ausgefallen oder nicht mehr im Verbund.", mode, int(peers)),
 				Evidence: map[string]any{"mode": mode, "peers": peers}})
@@ -190,6 +190,12 @@ func fortigate(in Input) []Finding {
 			Evidence: map[string]any{"admin_timeout_min": t}})
 	}
 	return out
+}
+
+// inCluster says whether a FortiGate is configured as a member of an HA cluster.
+func inCluster(facts map[string]any) bool {
+	mode, _ := facts["ha_mode"].(string)
+	return mode != "" && mode != "standalone"
 }
 
 func list(v any) []map[string]any {

@@ -1,6 +1,6 @@
 # ADR-0027: Proxmox VE is read through the box, with a token that can change nothing
 
-Status: accepted · Date: 2026-11-11 · Decision E35 · a connector kind in the format of ADR-0015
+Status: accepted · Date: 2026-11-11 · Decision E35 · a connector kind in the format of ADR-0015 · Amended 2026-12-22 (§4)
 
 ## Context
 
@@ -98,6 +98,15 @@ rules never conclude anything from a part that was not read. `apt/update` is
 such a part by design: it asks for `Sys.Modify`, which an auditor does not
 have, so "updates waiting" is known only where the operator chose to grant
 more.
+
+*Amended 2026-12-22:* the other half of that sentence. What was found before
+in a part that is not read now is not repaired either: the findings of a node's
+disks, pools and updates, of coverage, runs and administrators stay open until
+the part is read again (ADR-0015 §7). A node that does not answer, or does not
+hand out its list of runs, may have the newest backup of a guest: a guest on
+that node, or one without any known run, is then not called stale. Where the
+jobs could not be read and no guest is covered, that is one finding for the
+house, as if there were no job.
 
 ### 5. Backups: coverage from the API, results from the runs
 
