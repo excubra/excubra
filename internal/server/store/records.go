@@ -529,6 +529,7 @@ type Connector struct {
 	LastOK          *bool
 	LastError       string
 	LastAt          *time.Time
+	FailingSince    *time.Time // the first failure since the last good reading
 	SeenFingerprint string
 	Facts           json.RawMessage
 	FactsAt         *time.Time

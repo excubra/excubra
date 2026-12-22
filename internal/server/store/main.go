@@ -1626,16 +1626,16 @@ func (s *Store) SetBoxSealKey(ctx context.Context, boxID, key string) error {
 }
 
 const connCols = `id, tenant_id, site_id, box_id, device_id, kind, url, sealed, sealed_by, sealed_at, interval_s, tls_fingerprint, created_at, disabled,
-	last_ok, last_error, last_at, seen_fingerprint, facts, facts_at, metrics`
+	last_ok, last_error, last_at, seen_fingerprint, facts, facts_at, metrics, failing_since`
 
 func scanConnector(sc interface{ Scan(...any) error }) (Connector, error) {
 	var c Connector
 	var sealedAt, createdAt, facts, metrics string
 	var disabled int
 	var lastOK sql.NullBool
-	var lastAt, factsAt sql.NullString
+	var lastAt, factsAt, failing sql.NullString
 	err := sc.Scan(&c.ID, &c.TenantID, &c.SiteID, &c.BoxID, &c.DeviceID, &c.Kind, &c.URL, &c.Sealed, &c.SealedBy, &sealedAt, &c.IntervalS, &c.TLSFingerprint, &createdAt, &disabled,
-		&lastOK, &c.LastError, &lastAt, &c.SeenFingerprint, &facts, &factsAt, &metrics)
+		&lastOK, &c.LastError, &lastAt, &c.SeenFingerprint, &facts, &factsAt, &metrics, &failing)
 	if err != nil {
 		return c, err
 	}
@@ -1645,7 +1645,7 @@ func scanConnector(sc interface{ Scan(...any) error }) (Connector, error) {
 		v := lastOK.Bool
 		c.LastOK = &v
 	}
-	c.LastAt, c.FactsAt = parseTSP(lastAt), parseTSP(factsAt)
+	c.LastAt, c.FactsAt, c.FailingSince = parseTSP(lastAt), parseTSP(factsAt), parseTSP(failing)
 	c.Facts = json.RawMessage(facts)
 	c.Metrics = map[string]float64{}
 	_ = json.Unmarshal([]byte(metrics), &c.Metrics)
@@ -1776,6 +1776,12 @@ func (s *Store) UpdateConnectorReading(ctx context.Context, boxID string, r wire
 	}
 	q := `UPDATE connectors SET last_ok = ?, last_error = ?, last_at = ?, metrics = ?`
 	args := []any{boolInt(r.OK), r.Error, ts(at), string(metrics)}
+	if r.OK {
+		q += `, failing_since = NULL`
+	} else {
+		q += `, failing_since = COALESCE(failing_since, ?)`
+		args = append(args, ts(at))
+	}
 	if r.TLSFingerprint != "" {
 		q += `, seen_fingerprint = ?`
 		args = append(args, r.TLSFingerprint)

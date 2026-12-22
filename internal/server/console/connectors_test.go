@@ -155,6 +155,65 @@ func TestConnectorLifecycle(t *testing.T) {
 	}
 }
 
+// A failing connector is read again every five minutes. It is one problem from the
+// first failure to the next good reading: the overview says since when, and an
+// acknowledgement holds as long.
+func TestAConnectorsAcknowledgementHoldsUntilItReadsAgain(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	box := seedDownHost(t, f)
+	ctx := context.Background()
+	start := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	clock := start
+	f.eng.Now = func() time.Time { return clock }
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:00:5e:00:53:01", IP: "192.0.2.1", LastSeen: start}, start)
+	must(t, err)
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_1", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", DeviceID: dev.ID, Kind: wire.ConnectorFortiGate, URL: "https://192.0.2.1", CreatedAt: start}))
+	read := func(ok bool) {
+		t.Helper()
+		clock = clock.Add(5 * time.Minute)
+		_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: clock, Agent: wire.AgentInfo{Version: "0.21.0"},
+			Connectors: []wire.ConnectorReport{{ID: "con_1", DeviceID: dev.ID, Kind: wire.ConnectorFortiGate, OK: ok, Error: "401", CollectedAt: clock}}})
+		must(t, err)
+	}
+	problem := func() (since time.Time, acked bool) {
+		t.Helper()
+		_, _, body := f.getJSON("/api/overview")
+		var o overviewJSON
+		must(t, json.Unmarshal([]byte(body), &o))
+		for _, a := range o.Attention {
+			if a.Kind == "connector_failed" {
+				since, err := time.Parse(time.RFC3339, a.Since)
+				must(t, err)
+				return since, a.Ack != nil
+			}
+		}
+		return time.Time{}, false
+	}
+
+	read(true)
+	read(false)
+	first := clock
+	since, _ := problem()
+	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"connector_failed"}, "id": {"con_1"}, "since": {since.Format(time.RFC3339Nano)}}, f.csrf); status != 200 {
+		t.Fatalf("ack: %d %s", status, body)
+	}
+	read(false)
+	must(t, f.st.UpdateConnectorSecret(ctx, "con_1", "https://192.0.2.1", "", "console:test", "", 300, clock)) // a new token that is refused too
+	read(false)
+	if since, acked := problem(); !acked || !since.Equal(first) {
+		t.Errorf("still the same trouble: acknowledged %v, since %s, want since %s", acked, since, first)
+	}
+	read(true)
+	if since, _ := problem(); !since.IsZero() {
+		t.Error("it reads again and is still a problem")
+	}
+	read(false)
+	if since, acked := problem(); acked || !since.Equal(clock) {
+		t.Errorf("a new failure is a new problem: acknowledged %v, since %s, want %s", acked, since, clock)
+	}
+}
+
 func fmtAudit(entries []store.AuditEntry) string {
 	var b strings.Builder
 	for _, e := range entries {

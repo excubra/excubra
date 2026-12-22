@@ -1,6 +1,6 @@
 # ADR-0015: Connectors read devices from the box; credentials are sealed to the box
 
-Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6)
+Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6), 2026-12-22 (§7)
 
 ## Context
 
@@ -52,6 +52,12 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    refuses such a document before any request leaves the box. The server still
    takes the sealed token an older agent made this way (`TokenSealed`), so the
    admin login it held is replaced as soon as such a box reports.
+7. **A failure lasts until the next good reading** (2026-12-22). The overview took
+   the time of the last reading for the beginning, so a dead token was "seit 2 min"
+   for weeks, and an acknowledgement ended with the next reading, five minutes
+   later. The row now keeps the first failure since the last good reading
+   (`failing_since`); the acknowledgement belongs to that span. A new credential
+   does not end it, only a reading that works does.
 
 ## Rejected
 
@@ -66,6 +72,8 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
   bootstrap until 0.20). See §6.
 - **Storing readings as full documents per interval**: facts change rarely, so the
   row keeps the latest and the day databases keep the numbers.
+- **An acknowledgement per error text** (2026-12-22): texts change with every timeout
+  and every firmware; the problem a person has seen is that nothing is read.
 
 ## Consequences
 

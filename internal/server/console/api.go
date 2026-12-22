@@ -892,8 +892,8 @@ func (s *Server) failedConnectors(ctx context.Context) []attention {
 			}
 		}
 		a := attention{Kind: "connector_failed", ID: c.ID, Name: ConnectorLabel(c.Kind), Address: c.URL, Href: "/devices/" + c.DeviceID + "?tab=konnektor", Detail: c.LastError, TenantID: c.TenantID, SiteID: c.SiteID}
-		if c.LastAt != nil {
-			a.Since = *c.LastAt
+		if c.FailingSince != nil {
+			a.Since = *c.FailingSince
 		}
 		if t, ok := tm[c.TenantID]; ok {
 			a.Tenant = t.Name
