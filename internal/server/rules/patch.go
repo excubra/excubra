@@ -72,6 +72,7 @@ func EvaluatePatch(in PatchInput) (Finding, bool) {
 	var overdue, kev int
 	var worst float64
 	var worstCVE string
+	var kevCVE PatchCVE // the worst of those that are exploited
 	var oldest time.Time
 	products := map[string]bool{}
 	for _, c := range in.CVEs {
@@ -83,6 +84,9 @@ func EvaluatePatch(in PatchInput) (Finding, bool) {
 		}
 		if c.CVSS > worst {
 			worst, worstCVE = c.CVSS, c.CVE
+		}
+		if c.KEV && (kevCVE.CVE == "" || c.CVSS > kevCVE.CVSS) {
+			kevCVE = c
 		}
 		if c.Overdue && !c.Deadline.IsZero() && (oldest.IsZero() || c.Deadline.Before(oldest)) {
 			oldest = c.Deadline
@@ -106,7 +110,7 @@ func EvaluatePatch(in PatchInput) (Finding, bool) {
 
 	f := Finding{Rule: PatchRule, Key: "patches", Severity: sev, Evidence: map[string]any{"endpoint": in.Endpoint}}
 	f.Title = patchTitle(len(in.CVEs), overdue, kev, len(in.Missing), sortedNames(products))
-	f.Detail = patchDetail(worstCVE, worst, kev, oldest, in.Now, in.Missing)
+	f.Detail = patchDetail(worstCVE, worst, kevCVE, kev, oldest, in.Now, in.Missing)
 	if len(in.CVEs) > 0 {
 		f.Evidence["cves"] = len(in.CVEs)
 		f.Evidence["overdue"] = overdue
@@ -134,13 +138,20 @@ func patchTitle(cves, overdue, kev, missing int, products []string) string {
 	}
 }
 
-func patchDetail(worstCVE string, worst float64, kev int, oldest, now time.Time, missing []string) string {
+func patchDetail(worstCVE string, worst float64, kevCVE PatchCVE, kev int, oldest, now time.Time, missing []string) string {
 	var b strings.Builder
 	if worstCVE != "" {
 		fmt.Fprintf(&b, "Die schwerste ist %s mit CVSS %.1f.", worstCVE, worst)
 	}
 	if kev > 0 {
-		b.WriteString(" Sie steht auf der Liste der aktiv ausgenutzten Schwachstellen — dafür gibt es keine ruhige Woche.")
+		who := "Sie"
+		if kevCVE.CVE != worstCVE {
+			who = kevCVE.CVE
+			if kevCVE.CVSS > 0 {
+				who = fmt.Sprintf("%s (CVSS %.1f)", kevCVE.CVE, kevCVE.CVSS)
+			}
+		}
+		b.WriteString(" " + who + " steht auf der Liste der aktiv ausgenutzten Schwachstellen — dafür gibt es keine ruhige Woche.")
 	}
 	if !oldest.IsZero() {
 		fmt.Fprintf(&b, " Die älteste Frist ist seit %s abgelaufen.", humanDays(now.Sub(oldest)))

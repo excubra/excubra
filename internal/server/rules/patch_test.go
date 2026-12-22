@@ -121,6 +121,27 @@ func TestEvaluatePatchIsOneFindingPerMachine(t *testing.T) {
 }
 
 // The software the holes sit in is what an operator acts on.
+// The hole that is being exploited is the one to name, not the one with the highest
+// score: whoever looks the wrong one up finds it on no list and doubts the finding.
+func TestTheExploitedHoleIsNamed(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	in := PatchInput{Endpoint: "SRV-1", Online: true, Now: now, CVEs: []PatchCVE{
+		{CVE: "CVE-2026-1111", CVSS: 9.8, Product: "A"}, {CVE: "CVE-2026-3333", CVSS: 4.2, KEV: true, Product: "B"}, {CVE: "CVE-2026-2222", CVSS: 6.5, KEV: true, Product: "B"}}}
+	f, _ := EvaluatePatch(in)
+	if !strings.HasPrefix(f.Detail, "Die schwerste ist CVE-2026-1111 mit CVSS 9.8. CVE-2026-2222 (CVSS 6.5) steht auf der Liste der aktiv ausgenutzten") {
+		t.Errorf("another hole is the exploited one: %s", f.Detail)
+	}
+	in.CVEs = in.CVEs[1:]
+	f, _ = EvaluatePatch(in)
+	if !strings.HasPrefix(f.Detail, "Die schwerste ist CVE-2026-2222 mit CVSS 6.5. Sie steht auf der Liste") {
+		t.Errorf("it is the same one: %s", f.Detail)
+	}
+	f, _ = EvaluatePatch(PatchInput{Endpoint: "SRV-1", Online: true, Now: now, CVEs: []PatchCVE{{CVE: "CVE-2026-4444", KEV: true}}})
+	if !strings.HasPrefix(f.Detail, "CVE-2026-4444 steht auf der Liste") {
+		t.Errorf("one without a score: %s", f.Detail)
+	}
+}
+
 func TestInSoftware(t *testing.T) {
 	for _, c := range []struct {
 		in   []string
