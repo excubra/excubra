@@ -63,7 +63,6 @@ export function DataTable<T>({
   if (pagination.pageIndex > last) setPagination({ ...pagination, pageIndex: last }) // fewer rows than before
   const rows = table.getRowModel().rows
   const total = table.getFilteredRowModel().rows.length
-  const ticked = selection ? table.getSelectedRowModel().rows.length : 0 // also those the search hides: actions work on all of them
   const unanswered = !!query && query.data === undefined
   const nothing = data.length === 0 // then there is nothing to search, sort or count either
   const linkId = (columns.find((c) => meta(c)?.link) ?? columns[selection ? 1 : 0])?.id // which cell carries the row's link
@@ -129,7 +128,7 @@ export function DataTable<T>({
         </Table>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        {(ticked > 0 || total > pageSize || globalFilter) && <span>{[ticked > 0 && `${ticked} ausgewählt`, globalFilter ? `${total} von ${data.length}` : total > pageSize && `${total} Zeilen`].filter(Boolean).join(" · ")}</span>}
+        {(total > pageSize || globalFilter) && <span>{[globalFilter ? `${total} von ${data.length}` : total > pageSize && `${total} Zeilen`].filter(Boolean).join(" · ")}</span>}
         {footer}
         <div className="ml-auto flex items-center gap-2">
           {total > pageSize && (

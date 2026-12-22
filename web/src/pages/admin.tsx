@@ -121,7 +121,7 @@ export function KeysPage() {
           {fresh.secrets.map((s) => <CopyBlock key={s} label={fresh.commands.length ? "Nur der Key" : "Key"} value={s} />)}
         </OnceShown>
       )}
-      <DataTable columns={cols} data={q.data?.keys ?? []} query={q} search={(r) => `${r.id} ${r.note} ${r.usedBy} ${r.siteName}`} searchPlaceholder="Notiz, Standort oder Box" initialSort={[{ id: "created", desc: true }]} emptyTitle="Noch kein Key" emptyAction={dialog(<Button size="sm"><Plus />Erste Box anlegen</Button>)} />
+      <DataTable columns={cols} data={q.data?.keys ?? []} query={q} search={(r) => `${r.id} ${r.note} ${r.usedBy} ${r.siteName}`} searchPlaceholder="Notiz, Standort oder Box" initialSort={[{ id: "created", desc: true }]} emptyTitle="Noch keine Box vorbereitet" emptyAction={dialog(<Button size="sm"><Plus />Erste Box anlegen</Button>)} />
     </>
   )
 }

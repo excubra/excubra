@@ -23,7 +23,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
   const pages = PAGES.filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase()))
   const go = (href: string) => { onOpenChange(false); setQ(""); navigate(href) }
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Suche" description="Kunden, Standorte, Geräte, Boxen">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Suche" description="Kunden, Standorte, Geräte, Boxen" className="sm:max-w-xl">
       <Command shouldFilter={false}>
       <CommandInput placeholder="Kunde, Standort, Gerät, IP, MAC …" value={q} onValueChange={setQ} />
       <CommandList>
