@@ -37,6 +37,12 @@ const (
 	maxConfigAge = time.Hour
 	renewBefore  = 30 * 24 * time.Hour
 	checkHosts   = 16 // hosts checked in parallel
+	// A box the server refuses cannot be worse off than it is: a version that was
+	// rolled back gets its next chance after an hour, not after a day, because no
+	// person can ask such a box for it.
+	refusedHold = time.Hour
+	// maxUpdateWait bounds the growing pause between installs that keep failing.
+	maxUpdateWait = time.Hour
 )
 
 // Agent is the running box-side process.
@@ -75,6 +81,11 @@ type Agent struct {
 	clockOffset *int64
 	updateNow   chan struct{}
 	restartNow  chan struct{}
+
+	updateAsked atomic.Bool // an "update" task came: a version that was rolled back is tried again
+	refused     bool        // the server's last answer was that this agent is too old
+	updFails    int         // installs that failed in a row
+	updRetryAt  time.Time   // a refused heartbeat does not start another one before this
 
 	// tasks (ADR-0014): ids already run, results waiting for a heartbeat
 	tasksMu     sync.Mutex
@@ -423,6 +434,11 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		var se *ServerError
 		switch {
 		case errors.As(err, &se) && se.Code == wire.ErrUpgradeRequired:
+			a.refused = true
+			if a.now().Before(a.updRetryAt) {
+				a.log.Warn("server requires a newer agent; the last install failed", "next_try", a.updRetryAt)
+				break
+			}
 			a.log.Warn("server requires a newer agent, checking for an update")
 			select {
 			case a.updateNow <- struct{}{}:
@@ -443,6 +459,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		a.conn.Ack()
 	}
 	a.upd.Confirm()
+	a.refused = false
 	if len(results) > 0 {
 		a.saveTasks()
 	}
@@ -593,6 +610,7 @@ func (a *Agent) runTask(ctx context.Context, t wire.Task) {
 		checked, failed := a.runRounds(ctx, hosts)
 		res.Detail = fmt.Sprintf("%d hosts checked, %d failed", checked, failed)
 	case wire.TaskUpdate:
+		a.updateAsked.Store(true)
 		select {
 		case a.updateNow <- struct{}{}:
 		default:
@@ -753,7 +771,10 @@ func (a *Agent) renewIfDue(ctx context.Context) {
 	a.log.Info("certificate renewed", "not_after", resp.NotAfter)
 }
 
+// checkUpdate asks for a newer build and installs it. It returns update.ErrRestart
+// when the binary was replaced.
 func (a *Agent) checkUpdate(ctx context.Context) error {
+	asked := a.updateAsked.Swap(false)
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	info, ok, err := a.client.UpdateInfo(cctx, runtime.GOOS, runtime.GOARCH)
 	cancel()
@@ -764,13 +785,30 @@ func (a *Agent) checkUpdate(ctx context.Context) error {
 	if !ok {
 		return nil
 	}
+	hold := update.RollbackHold
+	if a.refused {
+		hold = refusedHold
+	}
+	if rb, ok := a.upd.LastRollback(); ok && !asked && rb.Holds(info.Version, a.now(), hold) {
+		a.log.Info("update: this version was rolled back, leaving it alone for now", "version", info.Version, "rolled_back", rb.At)
+		return nil
+	}
 	err = a.upd.Apply(ctx, info)
 	switch {
 	case err == nil:
+		a.updFails, a.updRetryAt = 0, time.Time{}
 		return nil
 	case errors.Is(err, update.ErrRestart):
 		return err
 	default:
+		// the download starts from zero each time: a box with a full disk must not
+		// fetch the whole build again with every heartbeat the server refuses
+		wait := maxUpdateWait
+		if a.updFails < 6 {
+			wait = time.Minute << a.updFails
+		}
+		a.updFails++
+		a.updRetryAt = a.now().Add(wait)
 		a.note("update to " + info.Version + " not installed: " + err.Error())
 		return nil
 	}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/excubra/excubra/internal/agent/update"
@@ -131,6 +132,74 @@ func TestServerFollowsItsChannel(t *testing.T) {
 	}
 }
 
+// A new server build that never confirmed was taken out again. The restored server must
+// not put it back in at its first check, two minutes after the start.
+func TestARolledBackServerBuildWaitsADay(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	now := time.Now()
+	clock := func() time.Time { return now }
+	w.upd.Now = clock
+	blob := bytes.Repeat([]byte("NEW SERVER "), 200000)
+	for _, v := range []string{"9.9.8", "9.9.9"} {
+		must(t, w.st.PutRelease(ctx, store.Release{Version: v, OS: "linux", Arch: "amd64", URL: w.srv.URL + "/amd", SHA256: sha256Of(blob), Signature: "good", CreatedAt: now}))
+	}
+	must(t, w.st.SetChannelVersion(ctx, "stable", "9.9.8"))
+	start := func() *Controller {
+		c := New(w.st, w.upd, filepath.Join(w.dir, "data"), "linux", "amd64", true, nil)
+		c.Now = clock
+		return c
+	}
+	// fails installs what is wanted, takes it out after five minutes and starts the old
+	// build, exactly as run.go does it
+	fails := func(c *Controller) *Controller {
+		t.Helper()
+		if err := c.Check(ctx); !errors.Is(err, update.ErrRestart) {
+			t.Fatalf("not installed: %v", err)
+		}
+		now = now.Add(update.ConfirmWithin)
+		if err := w.upd.RollbackIfStale(); !errors.Is(err, update.ErrRestart) {
+			t.Fatalf("rollback: %v", err)
+		}
+		rb, ok := w.upd.RolledBack()
+		if !ok {
+			t.Fatal("rollback not recorded")
+		}
+		c = start()
+		c.NoteRollback(rb)
+		return c
+	}
+	leaves := func(c *Controller, what string) {
+		t.Helper()
+		if err := c.Check(ctx); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	c := fails(start())
+	leaves(c, "first check after the start")
+	now = now.Add(23 * time.Hour)
+	c = start() // restarted for another reason: it is still known, and still shown
+	leaves(c, "after another restart")
+	if s := c.Status(ctx); s.RolledBack != "9.9.8 → "+s.Running || s.Available != "9.9.8" {
+		t.Fatalf("status: %+v", s)
+	}
+	c.Look() // the catalog has something new, for another channel
+	leaves(c, "after a look nobody asked for")
+	// a person asks: the console's button …
+	c.TriggerNow()
+	c = fails(c)
+	leaves(c, "one request, one try")
+	// … a different version does not wait …
+	must(t, w.st.SetChannelVersion(ctx, "stable", "9.9.9"))
+	c = fails(c)
+	leaves(c, "the second version failed as well")
+	// … and the next day the same one is tried again
+	now = now.Add(update.RollbackHold)
+	if err := c.Check(ctx); !errors.Is(err, update.ErrRestart) {
+		t.Fatalf("not tried again the next day: %v", err)
+	}
+}
+
 func TestDisabledControllerDoesNothing(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -144,6 +213,40 @@ func TestDisabledControllerDoesNothing(t *testing.T) {
 	if got, _ := os.ReadFile(w.binary); string(got) != "OLD BINARY" {
 		t.Fatal("disabled controller touched the binary")
 	}
+}
+
+// `excubra server update now` is a person: a version that was rolled back goes in.
+func TestTheTriggerFileInstallsARolledBackVersion(t *testing.T) {
+	w := newWorld(t)
+	w.upd.Client.Transport.(*http.Transport).DisableKeepAlives = true // an idle connection would hold the fake clock
+	blob := bytes.Repeat([]byte("NEW SERVER "), 200000)
+	dataDir := filepath.Join(w.dir, "data")
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		must(t, w.st.PutRelease(ctx, store.Release{Version: "9.9.9", OS: "linux", Arch: "amd64", URL: w.srv.URL + "/amd", SHA256: sha256Of(blob), Signature: "good", CreatedAt: time.Now()}))
+		must(t, w.st.SetChannelVersion(ctx, "stable", "9.9.9"))
+		c := New(w.st, w.upd, dataDir, "linux", "amd64", true, nil)
+		c.NoteRollback(update.Pending{From: "9.9.8", To: "9.9.9", At: time.Now()})
+		done := make(chan error, 1)
+		go func() { done <- c.Run(ctx) }()
+		time.Sleep(firstCheck + time.Minute)
+		select {
+		case err := <-done:
+			t.Fatalf("installed without being asked: %v", err)
+		default:
+		}
+		must(t, RequestNow(dataDir))
+		time.Sleep(2 * pollTrigger)
+		select {
+		case err := <-done:
+			if !errors.Is(err, update.ErrRestart) {
+				t.Fatal(err)
+			}
+		default:
+			t.Fatal("the CLI's request was not followed")
+		}
+	})
 }
 
 func TestTriggerFileAsksForACheck(t *testing.T) {

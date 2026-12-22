@@ -193,3 +193,31 @@ when the running process lacks a capability it asked for (`CapEff` of the
 unit's main process). An agent that is not running is not started by it
 (`try-restart`): it takes the drop-in when it starts. The box test checks that
 a new agent is started exactly once (`T1`).
+
+## Amendment 2026-12-22: a failed build waits, everything else does not
+
+Step 1 says "retry next day". That held for a download that fails, not for a
+build that was rolled back: the record of the rollback was deleted when it had
+been reported, and the restored build asks for updates ten minutes after its
+start, the server two. A release that passes the selftest and never confirms
+would have been downloaded and installed again every quarter of an hour on every
+box of its channel, with more than five minutes without monitoring each time.
+
+1. **A version that was rolled back is left alone for 24 hours**, on the box and
+   on the server, counted from the rollback. The box keeps the record in
+   `<statedir>/update/rolled-back`, the server in the setting
+   `server.rolled_back`. Any other version goes in at once.
+2. **A person can ask for it earlier**: the task "Update holen" for a box, the
+   console's button and `excubra server update now` for the server. One request
+   is one try. A release that arrives in the catalog asks for a look, not for
+   that.
+3. **A box the server refuses (426) tries again after an hour.** Its restored
+   build reports nothing, and no task reaches it, because tasks travel with the
+   configuration it is refused.
+4. **Installs that keep failing on a refused box pause** for one minute, then
+   two, up to an hour. Each refused heartbeat started the whole download again: a
+   box with a full disk fetched the build once a minute.
+
+Rejected: never trying the version again — the reason may have been the line, and
+then the box stays behind until somebody notices. Remembering only until the next
+start — the restored build starts right after the rollback.

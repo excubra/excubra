@@ -204,6 +204,25 @@ func TestRollbackWhenNotConfirmed(t *testing.T) {
 	if _, ok := f.u.RolledBack(); ok {
 		t.Fatal("rolled-back record reported twice")
 	}
+	// it is reported once and remembered for a day, from the rollback on
+	if rb, ok := f.u.LastRollback(); !ok || !rb.At.Equal(f.now) || rb.From != "0.1.0" {
+		t.Fatalf("the rollback was forgotten: %+v %v", rb, ok)
+	}
+	for _, c := range []struct {
+		v    string
+		at   time.Duration
+		want bool
+	}{
+		{"0.2.0", 0, true},
+		{"0.2.0", RollbackHold - time.Minute, true},
+		{"0.2.0", RollbackHold, false},
+		{"0.2.0", -time.Hour, false}, // the clock was wrong when it was written
+		{"0.2.1", 0, false},
+	} {
+		if got := rb.Holds(c.v, f.now.Add(c.at), RollbackHold); got != c.want {
+			t.Errorf("%s after %s: held=%v", c.v, c.at, got)
+		}
+	}
 }
 
 func TestNewer(t *testing.T) {

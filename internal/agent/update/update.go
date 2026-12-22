@@ -31,6 +31,7 @@ const (
 	DownloadTime   = 5 * time.Minute
 	TrialTime      = 60 * time.Second
 	ConfirmWithin  = 5 * time.Minute // a restarted build must heartbeat within this window
+	RollbackHold   = 24 * time.Hour  // a version that was rolled back is not tried again for this long
 	pendingFile    = "pending"
 	rolledBackFile = "rolled-back"
 	newSuffix      = ".new"
@@ -46,6 +47,21 @@ type Pending struct {
 	From string    `json:"from"`
 	To   string    `json:"to"`
 	At   time.Time `json:"at"`
+}
+
+// Holds says whether v still has to wait at now, because it is the version of this
+// rollback and that was less than hold ago. A rollback in the future is a clock that
+// was wrong then: it holds nothing.
+func (p Pending) Holds(v string, now time.Time, hold time.Duration) bool {
+	since := now.Sub(p.At)
+	return p.To != "" && p.To == v && since >= 0 && since < hold
+}
+
+// rollback is the record of the last one. It stays after it was reported: the next
+// update check would install the same build again, minutes after the restart.
+type rollback struct {
+	Pending       // At is the time of the rollback
+	Reported bool `json:"reported,omitempty"`
 }
 
 // Updater performs updates for the running binary.
@@ -242,8 +258,11 @@ func (u *Updater) Rollback(p Pending) error {
 		return fmt.Errorf("update: rollback: %w", err)
 	}
 	durable.SyncDir(filepath.Dir(u.Binary))
+	p.At = u.Now()
+	if err := writeJSON(filepath.Join(u.Dir, rolledBackFile), rollback{Pending: p}); err != nil {
+		u.Log.Error("update: remembering the rollback", "err", err)
+	}
 	_ = os.Remove(filepath.Join(u.Dir, pendingFile))
-	_ = writeJSON(filepath.Join(u.Dir, rolledBackFile), p)
 	u.Log.Warn("update: rolled back", "failed_version", p.To, "restored", p.From)
 	return ErrRestart
 }
@@ -251,14 +270,30 @@ func (u *Updater) Rollback(p Pending) error {
 // RolledBack reports (once) that a previous run rolled an update back, so the
 // heartbeat can tell the server.
 func (u *Updater) RolledBack() (Pending, bool) {
-	var p Pending
-	path := filepath.Join(u.Dir, rolledBackFile)
-	b, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(b, &p) != nil {
+	r, ok := u.rollback()
+	if !ok || r.Reported {
 		return Pending{}, false
 	}
-	_ = os.Remove(path)
-	return p, true
+	r.Reported = true
+	if err := writeJSON(filepath.Join(u.Dir, rolledBackFile), r); err != nil {
+		u.Log.Warn("update: noting that the rollback was reported", "err", err)
+	}
+	return r.Pending, true
+}
+
+// LastRollback returns the last rollback, reported or not.
+func (u *Updater) LastRollback() (Pending, bool) {
+	r, ok := u.rollback()
+	return r.Pending, ok
+}
+
+func (u *Updater) rollback() (rollback, bool) {
+	var r rollback
+	b, err := os.ReadFile(filepath.Join(u.Dir, rolledBackFile))
+	if err != nil || json.Unmarshal(b, &r) != nil {
+		return rollback{}, false
+	}
+	return r, true
 }
 
 func newer(a, b version.Semver) bool {

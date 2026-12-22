@@ -7,6 +7,7 @@ package selfupdate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,8 +24,13 @@ import (
 	"github.com/excubra/excubra/internal/wire"
 )
 
-// SettingChannel is the settings key for the channel the server follows.
-const SettingChannel = "server.channel"
+// Settings keys.
+const (
+	SettingChannel = "server.channel" // the channel the server follows
+	// settingRolledBack keeps the last rollback, so that the build that was just
+	// taken out does not go in again at the first check after the restart.
+	settingRolledBack = "server.rolled_back"
+)
 
 // TriggerFile under <datadir>/update asks the running server to check now; the CLI
 // writes it, the server removes it.
@@ -76,6 +82,9 @@ type Controller struct {
 	// for it. Deliberate, audited and one-shot: a guard that can never be overruled
 	// is a deadlock waiting for the day a box cannot update at all.
 	anyway bool
+	// asked: a person wants the update now, also of a version that was rolled back
+	// today. It lasts until a check gets as far as installing.
+	asked bool
 }
 
 // New returns a controller; Run starts the checks.
@@ -105,9 +114,22 @@ func (c *Controller) SetChannel(ctx context.Context, ch string) error {
 
 // NoteRollback records that the previous start rolled an update back.
 func (c *Controller) NoteRollback(p update.Pending) {
-	c.mu.Lock()
-	c.st.RolledBack = p.To + " → " + p.From
-	c.mu.Unlock()
+	b, err := json.Marshal(p)
+	if err == nil {
+		err = c.Store.SetSetting(context.Background(), settingRolledBack, string(b))
+	}
+	if err != nil {
+		c.Log.Error("self-update: remembering the rollback", "err", err)
+	}
+}
+
+// lastRollback is what NoteRollback stored, zero when there is nothing.
+func (c *Controller) lastRollback(ctx context.Context) update.Pending {
+	var p update.Pending
+	if v, err := c.Store.Setting(ctx, settingRolledBack); err != nil || v == "" || json.Unmarshal([]byte(v), &p) != nil {
+		return update.Pending{}
+	}
+	return p
 }
 
 // Status computes the current picture.
@@ -117,6 +139,9 @@ func (c *Controller) Status(ctx context.Context) Status {
 	c.mu.Unlock()
 	s.Enabled, s.Running, s.Arch = c.Enabled, version.Version, c.Arch
 	s.Channel = c.Channel(ctx)
+	if rb := c.lastRollback(ctx); rb.To != "" && rb.From == version.Version {
+		s.RolledBack = rb.To + " → " + rb.From // still the version that was put back
+	}
 	s.Target, s.Available = "", ""
 	if s.Channel == "off" {
 		s.HeldBack = nil
@@ -145,8 +170,18 @@ func (c *Controller) TriggerAnyway() {
 	c.TriggerNow()
 }
 
-// TriggerNow asks for a check at the next opportunity.
+// TriggerNow asks for a check at the next opportunity, for a person: a version that
+// was rolled back is tried again.
 func (c *Controller) TriggerNow() {
+	c.mu.Lock()
+	c.asked = true
+	c.mu.Unlock()
+	c.Look()
+}
+
+// Look asks for a check at the next opportunity because something changed. Nobody
+// asked for it, so a version that was rolled back today waits.
+func (c *Controller) Look() {
 	select {
 	case c.now <- struct{}{}:
 	default:
@@ -220,14 +255,19 @@ func (c *Controller) check(ctx context.Context) error {
 		c.Log.Info("self-update: waiting for boxes before installing", "to", v, "boxes", names(lagging))
 		return nil
 	}
+	c.mu.Lock()
+	asked := c.asked || override
+	c.asked = false
+	c.mu.Unlock()
+	if rb := c.lastRollback(ctx); !asked && rb.Holds(v, c.Now(), update.RollbackHold) {
+		c.Log.Info("self-update: this version was rolled back, leaving it alone for a day", "to", v, "rolled_back", rb.At)
+		return nil
+	}
 	c.Log.Info("self-update: newer release on channel", "channel", ch, "from", version.Version, "to", v)
 	err = c.Updater.Apply(ctx, wire.UpdateInfo{Version: rel.Version, URL: rel.URL, SHA256: rel.SHA256, Signature: rel.Signature, MinAgentVersion: rel.MinAgentVersion})
 	switch {
 	case errors.Is(err, update.ErrRestart):
 		_ = c.Store.Audit(ctx, c.Now(), "server", "server.update", v, "installed "+v+" over "+version.Version+", restarting")
-		c.mu.Lock()
-		c.st.RolledBack = ""
-		c.mu.Unlock()
 		return err
 	case err != nil:
 		_ = c.Store.Audit(ctx, c.Now(), "server", "server.update.failed", v, err.Error())
@@ -258,10 +298,12 @@ func (c *Controller) Run(ctx context.Context) error {
 				continue
 			}
 			_ = os.Remove(trigger)
-			if strings.Contains(string(body), triggerAnyway) {
-				c.mu.Lock()
-				c.anyway = true
-				c.mu.Unlock()
+			anyway := strings.Contains(string(body), triggerAnyway)
+			c.mu.Lock()
+			c.asked = true // the CLI wrote it, so a person did
+			c.anyway = c.anyway || anyway
+			c.mu.Unlock()
+			if anyway {
 				c.Log.Warn("self-update: an operator asked to install even if boxes are behind")
 			}
 			c.Log.Info("self-update: check requested through the trigger file")
