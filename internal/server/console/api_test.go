@@ -283,6 +283,10 @@ func TestTheSearchFindsWhatTheConsoleShows(t *testing.T) {
 		ids[d.MAC[15:]] = dev.ID
 	}
 	must(t, f.eng.CreateHost(ctx, store.Host{ID: "host_named", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", DeviceID: ids["03"], Name: "Kasse 2", Address: "10.0.0.63", Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: now}, "u"))
+	must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_2", TenantID: "ten_x", SiteID: "site_x", DeviceID: ids["03"], ConnectorID: "scan", Rule: "r", Key: "k", Severity: "high", Title: "Telnet erreichbar"}, now))
+	if _, _, body := f.getJSON("/api/findings"); !strings.Contains(body, `"device":"Kasse 2"`) {
+		t.Errorf("a finding names the device differently: %s", body)
+	}
 	for q, want := range map[string]string{
 		"ERP":               "erp, erp-alt",
 		"kasse":             "Kasse 2",

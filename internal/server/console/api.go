@@ -789,6 +789,10 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 	if err != nil {
 		return nil, err
 	}
+	called, err := s.watchedNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	users, err := s.Store.Users(ctx)
 	if err != nil {
 		return nil, err
@@ -847,7 +851,7 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 		switch {
 		case strings.HasPrefix(id, "dev_"):
 			if d, err := s.Store.Device(ctx, id); err == nil {
-				t = target{deviceName(d), "/devices/" + id}
+				t = target{firstNonEmpty(called[id], deviceName(d)), "/devices/" + id}
 			}
 		case strings.HasPrefix(id, "fnd_"):
 			if f, err := s.Store.Finding(ctx, id); err == nil {
@@ -904,9 +908,10 @@ func (s *Server) apiSearch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	called := map[string]string{} // what a watched device was named here
-	for _, h := range hosts {
-		called[h.DeviceID] = h.Name
+	called, err := s.watchedNames(ctx)
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
 	}
 	hits := []searchHit{}
 	// matches also takes a MAC the way another tool writes it: 02-00-…, 0200.00de.1e2f

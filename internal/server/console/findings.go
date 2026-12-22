@@ -106,6 +106,10 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 	isBox := map[string]bool{}
 	away := map[string]*time.Time{}
 	now := s.Now()
+	called, err := s.watchedNames(ctx)
+	if err != nil {
+		s.Log.Error("findings: names", "err", err)
+	}
 	names, addrs := map[string]string{}, map[string]string{}
 	kinds := map[string]string{}
 	for _, f := range fs {
@@ -123,7 +127,7 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 		if n, ok := names[f.DeviceID]; ok {
 			v.DeviceName = n
 		} else if dev, err := s.Store.Device(ctx, f.DeviceID); err == nil {
-			v.DeviceName = firstNonEmpty(cleanHostname(dev.Hostname), dev.IP, dev.MAC)
+			v.DeviceName = firstNonEmpty(called[dev.ID], cleanHostname(dev.Hostname), dev.GuestName, dev.IP, dev.MAC)
 			if dev.External {
 				v.DeviceName = deviceName(dev)
 			}

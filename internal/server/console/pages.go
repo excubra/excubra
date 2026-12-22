@@ -177,6 +177,22 @@ func deviceName(dev store.Device) string {
 	return firstNonEmpty(cleanHostname(dev.Hostname), dev.GuestName, vendorShort(dev.Vendor), dev.IP, "nur IPv6")
 }
 
+// watchedNames is what the watched devices are called here, by device. That name wins
+// wherever a device is named, so one device has one name on every page.
+func (s *Server) watchedNames(ctx context.Context) (map[string]string, error) {
+	hosts, err := s.Store.Hosts(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, h := range hosts {
+		if h.DeviceID != "" {
+			out[h.DeviceID] = h.Name
+		}
+	}
+	return out, nil
+}
+
 // cleanHostname turns "MUSTER-RDS.local" into "MUSTER-RDS".
 func cleanHostname(h string) string {
 	h = strings.TrimSpace(h)
