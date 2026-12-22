@@ -57,4 +57,14 @@ export function n(v: number): string {
   return new Intl.NumberFormat("de-DE").format(v)
 }
 
+/** "1 Gerät", "8 Geräte": a count and its word never disagree. */
+export function count(v: number, one: string, many: string): string {
+  return `${n(v)} ${v === 1 ? one : many}`
+}
+
+/** "linux/arm64", or nothing when the box has not said yet. */
+export function platform(os?: string, arch?: string): string {
+  return [os, arch].filter(Boolean).join("/") || "–"
+}
+
 export { ZERO }

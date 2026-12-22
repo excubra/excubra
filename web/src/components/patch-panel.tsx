@@ -4,6 +4,7 @@ import { AlertTriangle, PackageSearch, ShieldCheck, Unlink } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { CardHead } from "@/components/card-head"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -44,15 +45,10 @@ export function PatchPanel({ deviceId }: { deviceId: string }) {
     const free = d.free ?? []
     return (
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><PackageSearch className="size-4" />Keine Maschine zugeordnet</CardTitle>
-          <CardDescription>
-            Der Endpunkt-Manager sieht in eine Windows-Maschine hinein, ein Scan von außen nicht. Zugeordnet wird über den Hostnamen — wenn der drüben anders heißt, wählt man hier von Hand. Die Zuweisung bleibt danach stehen, auch wenn die Namen nie zusammenpassen.
-          </CardDescription>
-        </CardHeader>
+        <CardHead icon={PackageSearch} title="Keine Maschine zugeordnet" hint="Action1 kennt diesen PC unter einem anderen Namen. Einmal auswählen, dann bleibt es so." />
         <CardContent className="flex flex-col gap-3">
           {free.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Für diesen Kunden ist keine Maschine mehr frei. Entweder gehört jede schon zu einem Gerät, oder der Kunde ist nicht mit einer Organisation verknüpft — das steht auf der Kundenseite.</p>
+            <p className="text-sm text-muted-foreground">Keine Maschine mehr frei.</p>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <Select value={pick} onValueChange={setPick}>
@@ -90,11 +86,7 @@ export function PatchPanel({ deviceId }: { deviceId: string }) {
             <Badge variant={m.online ? "outline" : "secondary"}>{m.online ? "Agent verbunden" : "Agent offline"}</Badge>
             {m.pinned && <Badge variant="secondary">von Hand zugeordnet</Badge>}
           </CardTitle>
-          <CardDescription>
-            Letzter Kontakt mit dem Manager <Ago t={m.lastSeen} />, Inventur <Ago t={m.inventoried} />, Abgleich <Ago t={m.syncedAt} />.
-            {stale ? " Die Inventur ist deutlich älter als der letzte Kontakt — was hier steht, kann überholt sein." : ""}
-            {" "}EX0 liest nur; verteilt wird im Manager.
-          </CardDescription>
+          <CardDescription>Inventur <Ago t={m.inventoried} />{stale && <span className="text-destructive"> (alt, kann überholt sein)</span>} · Kontakt <Ago t={m.lastSeen} /></CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-2">
           <Badge variant={m.cveCount > 0 ? (m.kev || m.worstCvss >= 7 ? "destructive" : "secondary") : "outline"}>
@@ -112,8 +104,7 @@ export function PatchPanel({ deviceId }: { deviceId: string }) {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><AlertTriangle className="size-4" />Bekannte Lücken auf dieser Maschine</CardTitle>
-            <CardDescription>Aus der Schwachstellenliste des Managers, zugeordnet über Produkt und Version aus dem Software-Bestand dieser Maschine — exakt, nicht geschätzt.</CardDescription>
-          </CardHeader>
+                      </CardHeader>
           <CardContent className="overflow-x-auto">
             <Table>
               <TableHeader><TableRow>

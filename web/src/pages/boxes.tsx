@@ -1,7 +1,7 @@
-import { Link, useNavigate } from "react-router"
+import { Link } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { KeyRound } from "lucide-react"
+import { Plus } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
 import { StateBadge, boxClass } from "@/components/status"
@@ -9,28 +9,33 @@ import { Ago } from "@/components/clock"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { get, type BoxRow, type BoxesData } from "@/lib/api"
-import { fmtShort, gb } from "@/lib/format"
+import { gb } from "@/lib/format"
 
+const quiet = { className: "hidden md:table-cell" }
+
+/** The state of a box in one badge. */
+export function BoxState({ b }: { b: BoxRow }) {
+  const c = boxClass(b.State.Status, b.State.LastHeartbeat)
+  return c === "online" ? <StateBadge cls="ok" label="online" /> : c === "silent" ? <StateBadge cls="silent" label="schweigt" /> : <Badge variant="secondary">noch nie gemeldet</Badge>
+}
+
+// A box is known by where it stands, so that is what a row starts with.
 export default function BoxesPage() {
-  const navigate = useNavigate()
   const q = useQuery({ queryKey: ["boxes"], queryFn: () => get<BoxesData>("/api/boxes") })
   const all = [...(q.data?.Unassigned ?? []), ...(q.data?.Assigned ?? [])]
   const cols: ColumnDef<BoxRow, unknown>[] = [
-    { id: "name", header: "Box", accessorFn: (r) => r.Name || r.ID, cell: ({ row }) => <div><div className="font-medium">{row.original.Name || <span className="font-mono">{row.original.ID}</span>}</div>{row.original.Name && <div className="font-mono text-xs text-muted-foreground">{row.original.ID}</div>}</div> },
-    { id: "site", header: "Standort", accessorFn: (r) => (r.Assigned ? `${r.TenantName} ${r.SiteName}` : ""), cell: ({ row }) => row.original.Assigned ? <span>{row.original.TenantName} · <Link className="hover:underline" to={`/sites/${row.original.SiteID}`}>{row.original.SiteName}</Link></span> : <StateBadge cls="bad" label="nicht zugeordnet" /> },
-    { id: "state", header: "Zustand", accessorFn: (r) => boxClass(r.State.Status, r.State.LastHeartbeat), cell: ({ row }) => { const c = boxClass(row.original.State.Status, row.original.State.LastHeartbeat); return c === "online" ? <StateBadge cls="ok" label="online" /> : c === "silent" ? <StateBadge cls="silent" label="schweigt" /> : <Badge variant="secondary">noch kein Heartbeat</Badge> } },
-    { id: "hb", header: "Heartbeat", accessorFn: (r) => r.State.LastHeartbeat, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.LastHeartbeat} /></span> },
-    { id: "agent", header: "Agent", accessorFn: (r) => r.AgentVersion, cell: ({ row }) => <span className="font-mono text-xs">{row.original.AgentVersion || "–"} <Badge variant="secondary">{row.original.Channel}</Badge></span> },
-    { id: "plat", header: "Plattform", accessorFn: (r) => `${r.OS}/${r.Arch}` },
-    { id: "nb", header: "NetBird", accessorFn: (r) => r.NetbirdStatus, cell: ({ row }) => row.original.NetbirdStatus === "connected" ? <StateBadge cls="ok" label={row.original.NetbirdIP || "verbunden"} /> : <span className="text-muted-foreground">{row.original.NetbirdStatus || "–"}</span> },
-    { id: "disk", header: "Platte", accessorFn: (r) => r.DiskFreeBytes, cell: ({ row }) => <span className="font-mono text-xs">{row.original.DiskTotalBytes ? `${gb(row.original.DiskFreeBytes)} / ${gb(row.original.DiskTotalBytes)} GB` : "–"}</span> },
-    { id: "enrolled", header: "Enrollt", accessorFn: (r) => r.EnrolledAt, cell: ({ getValue }) => <span className="text-muted-foreground">{fmtShort(String(getValue()))}</span> },
+    { id: "site", header: "Standort", accessorFn: (r) => (r.Assigned ? `${r.TenantName} ${r.SiteName}` : ""), cell: ({ row }) => { const r = row.original; return r.Assigned ? <><span className="block font-medium">{r.TenantName}</span><span className="block text-xs text-muted-foreground">{r.SiteName}</span></> : <><StateBadge cls="bad" label="ohne Standort" /><span className="mt-0.5 block font-mono text-xs text-muted-foreground">{r.Name || r.ID}</span></> } },
+    { id: "state", header: "Zustand", accessorFn: (r) => boxClass(r.State.Status, r.State.LastHeartbeat), cell: ({ row }) => <BoxState b={row.original} /> },
+    { id: "hb", header: "Gemeldet", accessorFn: (r) => r.State.LastHeartbeat, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.LastHeartbeat} /></span> },
+    { id: "agent", header: "Version", accessorFn: (r) => r.AgentVersion, meta: quiet, cell: ({ row }) => <span className="flex items-center gap-1.5"><span className="font-mono text-xs">{row.original.AgentVersion || "–"}</span>{row.original.Channel && row.original.Channel !== "stable" && <Badge variant="secondary">{row.original.Channel}</Badge>}</span> },
+    { id: "nb", header: "Techniker-Zugang", accessorFn: (r) => r.NetbirdOpStatus ?? "", meta: quiet, cell: ({ row }) => row.original.NetbirdOpStatus === "connected" ? <span className="font-mono text-xs">{row.original.NetbirdOpIP}</span> : <span className="text-muted-foreground">nicht verbunden</span> },
+    { id: "disk", header: "Platte frei", accessorFn: (r) => r.DiskFreeBytes, meta: { align: "right", className: "hidden lg:table-cell" }, cell: ({ row }) => <span className={row.original.DiskTotalBytes && row.original.DiskFreeBytes / row.original.DiskTotalBytes < 0.1 ? "font-semibold text-destructive" : "text-muted-foreground"}>{row.original.DiskTotalBytes ? `${gb(row.original.DiskFreeBytes)} von ${gb(row.original.DiskTotalBytes)} GB` : "–"}</span> },
   ]
+  const add = <Button asChild size="sm"><Link to="/keys"><Plus />Neue Box</Link></Button>
   return (
     <>
-      <PageHeader crumbs={[{ label: "Boxen" }]} title="Boxen" sub="Jede Box gehört zu genau einem Standort. Neue Boxen erscheinen hier nach dem Enrollment mit einem Key."
-        actions={<Button asChild variant="outline" size="sm"><Link to="/keys"><KeyRound />Enrollment-Keys</Link></Button>} />
-      <DataTable columns={cols} data={all} query={q} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP}`} onRowClick={(r) => navigate(`/boxes/${r.ID}`)} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || r.State.Status === "silent" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyText="Neue Boxen erscheinen nach dem Enrollment mit einem Key." />
+      <PageHeader crumbs={[{ label: "Boxen" }]} title="Boxen" actions={add} />
+      <DataTable columns={cols} data={all} query={q} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP} ${r.NetbirdOpIP ?? ""}`} searchPlaceholder="Kunde, Standort oder Adresse" rowTo={(r) => `/boxes/${r.ID}`} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || r.State.Status === "silent" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyAction={add} />
     </>
   )
 }

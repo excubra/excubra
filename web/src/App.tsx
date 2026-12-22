@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Routes, Route, Navigate, useLocation } from "react-router"
+import { Routes, Route, useLocation } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Toaster } from "@/components/ui/sonner"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CommandMenu } from "@/components/command-menu"
 import { Clock } from "@/components/clock"
+import { Crash } from "@/components/crash"
 import { StaleNotice } from "@/components/stale-notice"
 import { ApiError, failText, get, setCSRF, type Me } from "@/lib/api"
 import OverviewPage from "@/pages/overview"
@@ -32,6 +33,7 @@ import WebhooksPage from "@/pages/webhooks"
 import TokensPage from "@/pages/tokens"
 import UsersPage from "@/pages/users"
 import AuditPage from "@/pages/audit"
+import NotFound from "@/pages/not-found"
 
 export default function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: () => get<Me>("/api/me"), refetchInterval: 30_000 })
@@ -64,14 +66,14 @@ export default function App() {
       <SidebarInset className="@container/main h-svh overflow-hidden print:h-auto print:overflow-visible">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4 print:hidden">
           <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4 sm:mr-2" />
+          <Separator orientation="vertical" className="mr-1 data-vertical:h-4 data-vertical:self-center sm:mr-2" />
           <div id="crumbs" className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" />
           <StaleNotice />
           <div className="hidden sm:block"><Clock /></div>
         </header>
         <main id="main" className="flex-1 overflow-y-auto print:overflow-visible">
           <div className="flex flex-col gap-6 p-4 md:p-6 print:block print:p-0">
-            <Routes>
+            <Crash key={location.pathname}><Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/tenants" element={<TenantsPage />} />
               <Route path="/tenants/:id" element={<TenantPage />} />
@@ -93,12 +95,12 @@ export default function App() {
               <Route path="/tokens" element={<TokensPage />} />
               <Route path="/users" element={<UsersPage />} />
               <Route path="/audit" element={<AuditPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+              <Route path="*" element={<NotFound />} />
+            </Routes></Crash>
           </div>
         </main>
       </SidebarInset>
-      <CommandMenu open={open} onOpenChange={setOpen} />
+      <Crash key={"search" + open}><CommandMenu open={open} onOpenChange={setOpen} /></Crash>
       <Toaster position="bottom-right" richColors />
     </SidebarProvider>
     </TooltipProvider>

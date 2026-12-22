@@ -61,7 +61,7 @@ export function pingPct(p: Ping): string {
  * device answered, and how fast it answered last.
  */
 export function PingCell({ ping, className }: { ping?: Ping | null; className?: string }) {
-  if (!ping) return <span className={cn("text-xs text-muted-foreground", className)}>nicht beobachtet</span>
+  if (!ping) return null
   const title = ping.rounds
     ? `${ping.rounds - ping.failed} von ${ping.rounds} Prüfungen in 24 h erfolgreich`
     : "seit dem Einschalten noch keine abgeschlossene Runde"

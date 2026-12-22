@@ -31,7 +31,7 @@ export function Dot({ cls, className }: { cls: string; className?: string }) {
 export function LiveDot({ ok }: { ok: boolean }) {
   return (
     <span className="relative inline-flex size-2.5">
-      {ok && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />}
+      {ok && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60 motion-reduce:hidden" />}
       <span className={cn("relative inline-flex size-2.5 rounded-full", ok ? "bg-primary" : "bg-destructive")} />
     </span>
   )

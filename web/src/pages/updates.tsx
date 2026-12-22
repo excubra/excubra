@@ -1,23 +1,24 @@
 import { useState } from "react"
-import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Download, RefreshCw } from "lucide-react"
+import { ArrowRight, Bird, Boxes, Download, PackageCheck, RefreshCw, Server } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
-import { StatCard, StatGrid } from "@/components/stat-card"
+import { CardHead } from "@/components/card-head"
+import { Confirm } from "@/components/confirm"
+import { Hint } from "@/components/hint"
 import { DataTable } from "@/components/data-table"
 import { Ago } from "@/components/clock"
-import { LiveDot } from "@/components/status"
+import { StateBadge } from "@/components/status"
 import { Waiting } from "@/components/waiting"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { get, post, type Release, type UpdateRow, type UpdatesData } from "@/lib/api"
-import { fmtDateTime, fmtShort, isZero } from "@/lib/format"
+import { count, fmtShort, isZero, platform } from "@/lib/format"
 
-const NONE = "__none"
+const NONE = "__none", quiet = { className: "hidden md:table-cell" }
 
 export default function UpdatesPage() {
   const qc = useQueryClient()
@@ -30,102 +31,65 @@ export default function UpdatesPage() {
     onError: (e) => toast.error(e.message),
   })
   const cols: ColumnDef<UpdateRow, unknown>[] = [
-    { id: "box", header: "Box", accessorFn: (r) => r.Name || r.ID, cell: ({ row }) => <div className="flex items-center gap-2"><LiveDot ok={row.original.State.Status !== "silent"} /><div><Link to={`/boxes/${row.original.ID}`} className="font-medium hover:underline">{row.original.Name || row.original.ID}</Link><div className="text-xs text-muted-foreground">{row.original.Assigned ? `${row.original.TenantName} · ${row.original.SiteName}` : "nicht zugeordnet"}</div></div></div> },
-    { id: "version", header: "Version", accessorFn: (r) => r.AgentVersion, cell: ({ row }) => <div className="flex items-center gap-2 font-mono text-sm">{row.original.AgentVersion || "—"}{row.original.Target === "" ? <Badge variant="secondary">kein Ziel</Badge> : row.original.Behind ? <Badge variant="outline" className="border-destructive/40 text-destructive">veraltet → {row.original.Target}</Badge> : <Badge variant="outline" className="border-primary/40 text-primary">aktuell</Badge>}</div> },
-    { id: "channel", header: "Kanal", accessorFn: (r) => r.Channel, cell: ({ row }) => <ChannelSelect value={row.original.Channel || "stable"} onChange={(c) => act.mutate({ path: `/api/boxes/${row.original.ID}/channel`, form: { channel: c } })} /> },
-    { id: "os", header: "System", accessorFn: (r) => `${r.OS}/${r.Arch}`, cell: ({ getValue }) => <span className="font-mono text-xs text-muted-foreground">{String(getValue())}</span> },
-    { id: "seen", header: "Gesehen", accessorFn: (r) => r.LastSeen, cell: ({ row }) => <Ago t={row.original.LastSeen} /> },
-    { id: "note", header: "Letzte Meldung", accessorFn: (r) => r.LastNote?.Text ?? "", cell: ({ row }) => row.original.LastNote ? <div className="max-w-[18rem] truncate text-sm" title={row.original.LastNote.Text}><span className="font-mono text-xs text-muted-foreground">{fmtShort(row.original.LastNote.At)}</span> {row.original.LastNote.Text}</div> : <span className="text-muted-foreground">—</span> },
+    { id: "box", header: "Box", accessorFn: (r) => (r.Assigned ? `${r.TenantName} ${r.SiteName}` : r.Name || r.ID), cell: ({ row }) => { const r = row.original; return <><span className="block font-medium">{r.Assigned ? r.TenantName : r.Name || r.ID}</span><span className="block text-xs text-muted-foreground">{r.Assigned ? r.SiteName : "ohne Standort"}</span></> } },
+    { id: "version", header: "Version", accessorFn: (r) => (r.Behind ? 0 : r.Target ? 2 : 1), cell: ({ row }) => { const r = row.original; return <span className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm">{r.AgentVersion || "–"}</span>{r.Target === "" ? <Badge variant="secondary">kein Ziel</Badge> : r.Behind ? <Badge variant="outline" className="border-destructive/40 text-destructive"><ArrowRight />{r.Target}</Badge> : <StateBadge cls="ok" label="aktuell" />}</span> } },
+    { id: "channel", header: "Kanal", accessorFn: (r) => r.Channel, meta: quiet, cell: ({ row }) => <ChannelSelect value={row.original.Channel || "stable"} onChange={(c) => act.mutate({ path: `/api/boxes/${row.original.ID}/channel`, form: { channel: c } })} /> },
+    { id: "seen", header: "Gemeldet", accessorFn: (r) => r.LastSeen, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.LastSeen} /></span> },
+    { id: "note", header: "Letzte Meldung", accessorFn: (r) => r.LastNote?.Text ?? "", meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => row.original.LastNote ? <span className="line-clamp-2 max-w-md text-sm whitespace-normal text-muted-foreground" title={`${fmtShort(row.original.LastNote.At)} ${row.original.LastNote.Text}`}>{row.original.LastNote.Text}</span> : null },
     { id: "act", header: "", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => {
-      const waiting = (row.original.Pending ?? []).find((t) => t.Kind === "update")
-      return waiting ? <Badge variant="secondary">Update holen wartet <Ago t={waiting.IssuedAt} /></Badge> : <Button size="sm" variant="outline" onClick={() => act.mutate({ path: `/api/boxes/${row.original.ID}/tasks`, form: { kind: "update" } })} disabled={act.isPending}><Download />Update holen</Button>
+      const r = row.original
+      if ((r.Pending ?? []).some((t) => t.Kind === "update")) return <Badge variant="secondary">wird geholt</Badge>
+      return r.Behind ? <Button size="sm" variant="outline" onClick={() => act.mutate({ path: `/api/boxes/${r.ID}/tasks`, form: { kind: "update" } })} disabled={act.isPending}><Download />Jetzt holen</Button> : null
     } },
   ]
   const relCols: ColumnDef<Release, unknown>[] = [
     { id: "v", header: "Version", accessorFn: (r) => r.Version, cell: ({ getValue }) => <span className="font-mono">{String(getValue())}</span> },
-    { id: "os", header: "System", accessorFn: (r) => `${r.OS}/${r.Arch}`, cell: ({ getValue }) => <span className="font-mono text-xs text-muted-foreground">{String(getValue())}</span> },
-    { id: "min", header: "Min. Agent", accessorFn: (r) => r.MinAgentVersion || "—", cell: ({ getValue }) => <span className="font-mono text-xs">{String(getValue())}</span> },
-    { id: "url", header: "Quelle", accessorFn: (r) => r.URL, cell: ({ getValue }) => <span className="block max-w-[24rem] truncate font-mono text-xs text-muted-foreground" title={String(getValue())}>{String(getValue())}</span> },
-    { id: "at", header: "Hinterlegt", accessorFn: (r) => r.CreatedAt, cell: ({ getValue }) => fmtDateTime(String(getValue())) },
+    { id: "os", header: "System", accessorFn: (r) => platform(r.OS, r.Arch), cell: ({ getValue }) => <span className="font-mono text-xs text-muted-foreground">{String(getValue())}</span> },
+    { id: "at", header: "Seit", accessorFn: (r) => r.CreatedAt, cell: ({ getValue }) => <span className="text-muted-foreground">{fmtShort(String(getValue()))}</span> },
   ]
+  if (!d) return <><PageHeader crumbs={[{ label: "Updates" }]} title="Updates" /><Waiting q={q} className="h-64" /></>
+  const boxes = d.Boxes ?? [], sv = d.Server, held = sv?.heldBack ?? []
   return (
     <>
-      <PageHeader crumbs={[{ label: "Updates" }]} title="Updates" sub="Jede Box holt sich signierte Releases selbst; hier steht, welche Version ein Kanal anbietet und wer noch hinterherhinkt." />
-      {d ? (
-        <StatGrid>
-          <StatCard label="Auf Stand" value={d.Current} tone={d.Behind === 0 && d.Current > 0 ? "ok" : undefined} line1={`${d.Current} von ${(d.Boxes ?? []).length} Boxen laufen die Version ihres Kanals`} line2="Boxen prüfen einmal täglich von selbst" />
-          <StatCard label="Veraltet" value={d.Behind} tone={d.Behind > 0 ? "bad" : "ok"} line1={d.Behind ? "Kanal zeigt auf eine neuere Version" : "Keine Box hinkt hinterher"} line2="„Update holen“ stößt die Prüfung sofort an" />
-          <StatCard label="Ohne Ziel" value={d.NoTarget} line1={d.NoTarget ? "Kanal ohne Release" : "Jeder Kanal zeigt auf ein Release"} line2="Unten je Kanal eine Version wählen" />
-          <StatCard label="Releases" value={(d.Releases ?? []).length} line1={`${(d.Versions ?? []).length} Versionen hinterlegt`} line2="Nur signierte Releases, der Server hält keine Binaries" />
-        </StatGrid>
-      ) : <Waiting q={q} className="h-32" />}
-      {d?.Server && (
-        <Card className={d.Server.rolledBack ? "border-destructive/40" : ""}>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">Dieser Server<Badge variant="outline" className="font-mono">{d.Server.running}</Badge>{d.Server.available && <Badge variant="outline" className="border-primary/40 text-primary">{d.Server.available} verfügbar</Badge>}</CardTitle>
-            <CardDescription>
-              {!d.Server.enabled ? "Self-Update ist abgeschaltet; im Container ist das Image das Update." : d.Server.channel === "off" ? "Der Server aktualisiert sich nicht von selbst." : <>Folgt Kanal {d.Server.channel}, prüft täglich und auf Klick, installiert nur signierte Releases und geht bei Problemen nach fünf Minuten von selbst zurück.{d.Server.lastCheck && !isZero(d.Server.lastCheck) ? <> Zuletzt geprüft <Ago t={d.Server.lastCheck} />.</> : ""}</>}
-              {d.Server.lastError && <span className="text-destructive"> Zuletzt fehlgeschlagen: {d.Server.lastError}</span>}
-              {d.Server.rolledBack && <span className="text-destructive"> Letzter Versuch zurückgerollt: {d.Server.rolledBack}.</span>}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-2">
-            <Select value={d.Server.channel} onValueChange={(c) => act.mutate({ path: "/api/updates/server-channel", form: { channel: c } })} disabled={!d.Server.enabled}>
-              <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-              <SelectContent><SelectItem value="stable">stable</SelectItem><SelectItem value="canary">canary</SelectItem><SelectItem value="off">nicht automatisch</SelectItem></SelectContent>
-            </Select>
-            <Button size="sm" onClick={() => act.mutate({ path: "/api/updates/server" })} disabled={act.isPending || !d.Server.enabled || d.Server.channel === "off" || (d.Server.heldBack ?? []).length > 0} variant={d.Server.available ? "default" : "outline"}><Download />{d.Server.available ? `Jetzt auf ${d.Server.available} aktualisieren` : "Jetzt prüfen"}</Button>
-            {(d.Server.heldBack ?? []).length > 0 && (
-              <div className="w-full rounded-md border border-primary/40 bg-primary/5 p-3 text-sm">
-                <p className="font-medium">Der Server wartet auf {(d.Server.heldBack ?? []).length} Box{(d.Server.heldBack ?? []).length === 1 ? "" : "en"}, bevor er {d.Server.available} installiert.</p>
-                <p className="mt-1 text-muted-foreground">
-                  Eine Box darf höchstens zwei Minor-Versionen vom Server entfernt sein. Würde der Server jetzt springen, würde er diese Boxen ab sofort abweisen.
-                  Sie wurden aufgefordert, sofort zu aktualisieren; der Server sieht alle paar Minuten nach und installiert von selbst, sobald sie nachgezogen sind.
-                </p>
-                <ul className="mt-2 flex flex-col gap-1">
-                  {(d.Server.heldBack ?? []).map((b) => (
-                    <li key={b.id} className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{b.name}</span>
-                      <Badge variant="outline" className="font-mono">{b.version}</Badge>
-                    </li>
-                  ))}
-                </ul>
-                <Button size="sm" variant="outline" className="mt-3" disabled={act.isPending}
-                  onClick={() => act.mutate({ path: "/api/updates/server", form: { anyway: "1" } })}>
-                  Trotzdem installieren
-                </Button>
-                <p className="mt-1 text-xs text-muted-foreground">Nur wenn eine Box sich dauerhaft nicht aktualisieren lässt. Sie behält den Weg zu Update und Zertifikat und kann nachziehen.</p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-      {d && (
-        <div className="grid gap-4 @4xl/main:grid-cols-2">
-          {(["stable", "canary"] as const).map((ch) => (
-            <ChannelCard key={ch} channel={ch} current={d.Channels[ch] ?? ""} auto={!!d.Auto?.[ch]} versions={d.Versions ?? []} boxes={(d.Boxes ?? []).filter((b) => (b.Channel || "stable") === ch).length} pending={act.isPending}
-              onSet={(v) => act.mutate({ path: "/api/updates/channel", form: { channel: ch, version: v } })}
-              onRollout={() => act.mutate({ path: "/api/updates/rollout", form: { channel: ch } })} />
-          ))}
-        </div>
-      )}
-      {d && <DataTable columns={cols} data={d.Boxes ?? []} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.AgentVersion}`} searchPlaceholder="Box, Kunde oder Version" rowClass={(r) => r.Behind ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyText="Sobald eine Box eingeschrieben ist, steht sie hier mit ihrer Version." />}
-      {d && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Releases</CardTitle>
-            <CardDescription>
-              {d.Catalog ? (
-                <>Der Server liest den Katalog des Projekts jede Stunde{d.Catalog.lastCheck && !isZero(d.Catalog.lastCheck) ? <>, zuletzt <Ago t={d.Catalog.lastCheck} /></> : ", noch nicht geprüft"}.
-                  {d.Catalog.lastError ? <span className="text-destructive"> Zuletzt fehlgeschlagen: {d.Catalog.lastError}</span> : d.Catalog.lastAdded?.length ? ` Zuletzt neu: ${d.Catalog.lastAdded.join(", ")}.` : ""}
-                  {" "}Jede Box prüft die Signatur selbst; der Server hält keine Binaries.</>
-              ) : <>Der Katalog ist abgeschaltet; Releases werden auf dem Server mit <code className="font-mono text-xs">excubra server release import …</code> hinterlegt.</>}
-            </CardDescription>
-            {d.Catalog && <CardAction><Button size="sm" variant="outline" onClick={() => act.mutate({ path: "/api/updates/catalog" })} disabled={act.isPending}><RefreshCw />Katalog jetzt prüfen</Button></CardAction>}
-          </CardHeader>
-          <CardContent><DataTable columns={relCols} data={d.Releases ?? []} pageSize={10} emptyTitle="Noch kein Release im Katalog" emptyText="Sobald die Pipeline eine Version veröffentlicht, erscheint sie hier von selbst. Ohne Release bietet der Server keiner Box ein Update an; die Boxen laufen trotzdem weiter." /></CardContent>
-        </Card>
-      )}
+      <PageHeader crumbs={[{ label: "Updates" }]} title="Updates" hint="Jede Box holt sich ihr Update selbst, einmal am Tag, und nimmt nur signierte. Welche Version das ist, sagt ihr Kanal." />
+      <div className="grid gap-4 @3xl/main:grid-cols-2 @6xl/main:grid-cols-3">
+        {sv && (
+          <Card className={sv.rolledBack || sv.lastError ? "ring-destructive/40" : ""}>
+            <CardHead icon={Server} title="Dieser Server" badge={<Badge variant="outline" className="font-mono">{sv.running}</Badge>} hint="Prüft täglich, installiert nur signierte Versionen und geht nach fünf Minuten von selbst zurück, wenn etwas klemmt." />
+            <CardContent className="flex flex-col gap-3 text-sm">
+              {!sv.enabled ? <p className="text-muted-foreground">Läuft im Container, das Image ist das Update.</p> : !isZero(sv.lastCheck) && <p className="text-muted-foreground">Geprüft <Ago t={sv.lastCheck} /></p>}
+              {sv.lastError && <p className="text-destructive">{sv.lastError}</p>}
+              {sv.rolledBack && <p className="text-destructive">Zurückgerollt: {sv.rolledBack}</p>}
+              {held.length > 0 && (
+                <div className="rounded-lg border border-primary/40 bg-primary/5 p-3">
+                  <p className="flex items-center gap-1.5 font-medium">Wartet auf {count(held.length, "Box", "Boxen")}<Hint>Eine Box darf höchstens zwei Versionen hinter dem Server liegen, sonst weist er sie ab. Sie holen das Update gerade, danach installiert der Server von selbst.</Hint></p>
+                  <ul className="mt-2 flex flex-wrap gap-1">{held.map((b) => <li key={b.id}><Badge variant="outline">{b.name} <span className="font-mono">{b.version}</span></Badge></li>)}</ul>
+                  <Confirm title={`${sv.available} trotzdem installieren?`} action="Trotzdem installieren" onConfirm={() => act.mutate({ path: "/api/updates/server", form: { anyway: "1" } })} trigger={<Button size="sm" variant="outline" className="mt-3" disabled={act.isPending}>Trotzdem installieren</Button>}>Der Server nimmt von {held.map((b) => b.name).join(", ")} nichts mehr an, bis die Box das Update geholt hat.</Confirm>
+                </div>
+              )}
+              {sv.enabled && <div className="flex flex-wrap items-center gap-2">
+                <Select value={sv.channel} onValueChange={(c) => act.mutate({ path: "/api/updates/server-channel", form: { channel: c } })}>
+                  <SelectTrigger size="sm" className="w-40" aria-label="Kanal des Servers"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="stable">stable</SelectItem><SelectItem value="canary">canary</SelectItem><SelectItem value="off">nicht automatisch</SelectItem></SelectContent>
+                </Select>
+                <Button size="sm" onClick={() => act.mutate({ path: "/api/updates/server" })} disabled={act.isPending || sv.channel === "off" || held.length > 0} variant={sv.available ? "default" : "outline"}>{sv.available ? <><Download />Auf {sv.available} aktualisieren</> : <><RefreshCw />Prüfen</>}</Button>
+              </div>}
+            </CardContent>
+          </Card>
+        )}
+        {(["stable", "canary"] as const).map((ch) => (
+          <ChannelCard key={ch + (d.Channels[ch] ?? "") + String(!!d.Auto?.[ch])} channel={ch} current={d.Channels[ch] ?? ""} auto={!!d.Auto?.[ch]} versions={d.Versions ?? []} boxes={boxes.filter((b) => (b.Channel || "stable") === ch)} pending={act.isPending}
+            onSet={(v) => act.mutate({ path: "/api/updates/channel", form: { channel: ch, version: v } })}
+            onRollout={() => act.mutate({ path: "/api/updates/rollout", form: { channel: ch } })} />
+        ))}
+      </div>
+      <DataTable columns={cols} data={boxes} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.AgentVersion}`} searchPlaceholder="Box, Kunde oder Version" rowTo={(r) => `/boxes/${r.ID}`} initialSort={[{ id: "version", desc: false }]} rowClass={(r) => r.Behind ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" />
+      <Card>
+        <CardHead icon={PackageCheck} title="Verfügbare Versionen" hint={d.Catalog ? "Der Server liest jede Stunde, was veröffentlicht ist. Die Dateien holen sich die Boxen direkt und prüfen die Signatur selbst." : "Der Katalog ist aus. Versionen kommen mit „excubra server release import“ auf den Server."}
+          sub={d.Catalog && (d.Catalog.lastError ? <span className="text-destructive">{d.Catalog.lastError}</span> : !isZero(d.Catalog.lastCheck) ? <>Geprüft <Ago t={d.Catalog.lastCheck} /></> : null)}
+          action={d.Catalog && <Button size="sm" variant="outline" onClick={() => act.mutate({ path: "/api/updates/catalog" })} disabled={act.isPending}><RefreshCw />Prüfen</Button>} />
+        <CardContent><DataTable columns={relCols} data={d.Releases ?? []} pageSize={10} initialSort={[{ id: "at", desc: true }]} emptyTitle="Noch keine" /></CardContent>
+      </Card>
     </>
   )
 }
@@ -133,7 +97,7 @@ export default function UpdatesPage() {
 function ChannelSelect({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger size="sm" className="w-28"><SelectValue /></SelectTrigger>
+      <SelectTrigger size="sm" className="w-28" aria-label="Kanal"><SelectValue /></SelectTrigger>
       <SelectContent><SelectItem value="stable">stable</SelectItem><SelectItem value="canary">canary</SelectItem></SelectContent>
     </Select>
   )
@@ -141,28 +105,34 @@ function ChannelSelect({ value, onChange }: { value: string; onChange: (c: strin
 
 const AUTO = "auto"
 
-function ChannelCard({ channel, current, auto, versions, boxes, pending, onSet, onRollout }: { channel: string; current: string; auto: boolean; versions: string[]; boxes: number; pending: boolean; onSet: (v: string) => void; onRollout: () => void }) {
-  const [v, setV] = useState(auto ? AUTO : current || NONE)
+const nameOf = (b: UpdateRow) => (b.Assigned ? b.TenantName : b.Name || b.ID)
+
+// Which version a channel offers. Changing it reaches every box on it within a day, so
+// the question before it names the boxes.
+function ChannelCard({ channel, current, auto, versions, boxes, pending, onSet, onRollout }: { channel: string; current: string; auto: boolean; versions: string[]; boxes: UpdateRow[]; pending: boolean; onSet: (v: string) => void; onRollout: () => void }) {
+  const saved = auto ? AUTO : current || NONE
+  const [v, setV] = useState(saved)
+  const behind = boxes.filter((b) => b.Behind)
+  const who = boxes.length > 6 ? `${boxes.slice(0, 5).map(nameOf).join(", ")} und ${boxes.length - 5} weitere` : boxes.map(nameOf).join(", ")
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">Kanal <span className="font-mono">{channel}</span><Badge variant="secondary">{boxes} Box{boxes === 1 ? "" : "en"}</Badge></CardTitle>
-        <CardDescription>
-          {channel === "canary" ? "Erst VIICO, dann fünf Kundenboxen, dann der Rest: was hier steht, bekommt die Vorhut." : "Alle Boxen ohne besondere Einstellung."}
-          {auto ? ` Folgt dem neuesten Release, aktuell ${current || "noch keines"}.` : current ? ` Zeigt auf ${current}.` : " Zeigt auf keine Version."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-wrap items-center gap-2">
-        <Select value={v} onValueChange={setV}>
-          <SelectTrigger className="w-56"><SelectValue placeholder="Version" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={AUTO}>neuestes Release, automatisch</SelectItem>
-            <SelectItem value={NONE}>— keine Version —</SelectItem>
-            {versions.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Button size="sm" onClick={() => onSet(v === NONE ? "" : v)} disabled={pending || v === (auto ? AUTO : current || NONE)}>Kanal setzen</Button>
-        <Button size="sm" variant="outline" onClick={onRollout} disabled={pending || !current || boxes === 0}><Download />Alle {boxes} Boxen jetzt holen lassen</Button>
+      <CardHead icon={channel === "canary" ? Bird : Boxes} title={channel === "canary" ? "Canary" : "Stable"} badge={<><Badge variant="outline" className="font-mono">{current || "keine"}</Badge>{auto && <Badge variant="secondary">automatisch</Badge>}</>} hint={channel === "canary" ? "Bekommt neue Versionen zuerst." : "Alle Boxen, die nicht auf Canary stehen."} />
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <p className={behind.length ? "text-destructive" : "text-muted-foreground"}>{!boxes.length ? "Keine Box" : behind.length ? `${behind.length} von ${count(boxes.length, "Box", "Boxen")} veraltet` : `${count(boxes.length, "Box", "Boxen")}, ${current ? "alle aktuell" : "ohne Version"}`}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={v} onValueChange={setV}>
+            <SelectTrigger size="sm" className="w-48" aria-label={`Version für ${channel}`}><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={AUTO}>immer die neueste</SelectItem>
+              {versions.map((x) => <SelectItem key={x} value={x}>{x}</SelectItem>)}
+              <SelectItem value={NONE}>keine</SelectItem>
+            </SelectContent>
+          </Select>
+          {v !== saved ? <>
+            <Confirm danger={false} title={v === AUTO ? `${channel}: immer die neueste?` : v === NONE ? `${channel}: keine Version?` : `${channel} auf ${v}?`} action="Setzen" onConfirm={() => onSet(v === NONE ? "" : v)} trigger={<Button size="sm" disabled={pending}>Setzen</Button>}>{boxes.length ? `Gilt für ${who}. Sie holen es sich binnen eines Tages.` : "Auf diesem Kanal ist gerade keine Box."}</Confirm>
+            <Button size="sm" variant="ghost" onClick={() => setV(saved)}>Verwerfen</Button>
+          </> : behind.length > 0 && <Confirm danger={false} title={`${current} jetzt holen lassen?`} action="Jetzt holen" onConfirm={onRollout} trigger={<Button size="sm" variant="outline" disabled={pending || !current}><Download />Jetzt holen</Button>}>{who}: Die Boxen holen das Update in der nächsten Minute und starten ihren Agenten neu.</Confirm>}
+        </div>
       </CardContent>
     </Card>
   )

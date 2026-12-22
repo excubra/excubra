@@ -1,14 +1,18 @@
 import { Link, useParams } from "react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { ListChecks, MessageSquareText } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { BoxTech } from "@/components/box-tech"
+import { CardHead } from "@/components/card-head"
 import { TaskMenu } from "@/components/task-menu"
 import { NoteList, TaskList } from "@/components/task-list"
-import { StateBadge, boxClass } from "@/components/status"
+import { StateBadge } from "@/components/status"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Waiting } from "@/components/waiting"
+import { BoxState } from "@/pages/boxes"
 import { get, type BoxData } from "@/lib/api"
+import { count } from "@/lib/format"
 
 export default function BoxPage() {
   const { id = "" } = useParams()
@@ -18,25 +22,19 @@ export default function BoxPage() {
   const d = q.data
   if (!d) return <Waiting q={q} className="h-64" />
   const b = d.Row
-  const c = boxClass(b.State.Status, b.State.LastHeartbeat)
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["box", id] }); qc.invalidateQueries({ queryKey: ["boxes"] }); qc.invalidateQueries({ queryKey: ["me"] }) }
+  const refresh = () => { for (const k of [["box", id], ["boxes"], ["me"]]) qc.invalidateQueries({ queryKey: k }) }
   const pending = (d.Tasks ?? []).filter((t) => !t.DoneAt).length
+  const name = b.Name || (b.Assigned ? `Box ${b.SiteName}` : "Neue Box")
   return (
     <>
-      <PageHeader crumbs={[{ label: "Boxen", to: "/boxes" }, { label: b.Name || b.ID }]}
-        title={<>{b.Name || <span className="font-mono">{b.ID}</span>}{c === "online" ? <StateBadge cls="ok" label="online" /> : c === "silent" ? <StateBadge cls="silent" label="schweigt" /> : <Badge variant="secondary">noch kein Heartbeat</Badge>}{!b.Assigned && <StateBadge cls="bad" label="nicht zugeordnet" />}{pending > 0 && <Badge variant="secondary">{pending === 1 ? "1 Aufgabe wartet" : `${pending} Aufgaben warten`}</Badge>}</>}
-        sub={b.Assigned ? <span>{b.TenantName} · <Link className="hover:underline" to={`/sites/${b.SiteID}`}>{b.SiteName}</Link></span> : "Unten einem Standort zuordnen, dann sieht EX0 das Netz dahinter."}
+      <PageHeader crumbs={[{ label: "Boxen", to: "/boxes" }, { label: name }]} title={name}
+        extra={<><BoxState b={b} />{!b.Assigned && <StateBadge cls="bad" label="ohne Standort" />}{pending > 0 && <Badge variant="secondary">{count(pending, "Aufgabe wartet", "Aufgaben warten")}</Badge>}</>}
+        sub={b.Assigned && <Link className="underline-offset-2 hover:underline" to={`/sites/${b.SiteID}`}>{b.TenantName} · {b.SiteName}</Link>}
         actions={<TaskMenu path={`/api/boxes/${id}/tasks`} onDone={refresh} />} />
-      <BoxTech box={b} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} />
-      <div className="grid gap-4 @4xl/main:grid-cols-2">
-        <Card>
-          <CardHeader><CardTitle>Aufgaben</CardTitle><CardDescription>Was die Konsole der Box aufgetragen hat, neueste zuerst. Ergebnisse kommen mit dem Heartbeat.</CardDescription></CardHeader>
-          <CardContent><TaskList tasks={d.Tasks ?? []} /></CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle>Meldungen der Box</CardTitle><CardDescription>Was der Agent einem Menschen sagen wollte: Rollbacks, abgelehnte Updates, NetBird.</CardDescription></CardHeader>
-          <CardContent><NoteList notes={d.Notes ?? []} /></CardContent>
-        </Card>
+      <BoxTech key={[b.ID, b.Name, b.Channel, b.DiscoveryMode, b.SiteID, d.Subnets].join("|")} box={b} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} />
+      <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
+        <Card><CardHead icon={ListChecks} title="Aufgaben" /><CardContent><TaskList tasks={d.Tasks ?? []} /></CardContent></Card>
+        <Card><CardHead icon={MessageSquareText} title="Meldungen der Box" /><CardContent><NoteList notes={d.Notes ?? []} /></CardContent></Card>
       </div>
     </>
   )

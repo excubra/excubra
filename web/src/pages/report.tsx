@@ -40,10 +40,12 @@ const day = (t: string) => new Date(t).toLocaleDateString("de-DE", { day: "2-dig
 
 function Table({ head, rows, right = [] }: { head: string[]; rows: React.ReactNode[][]; right?: number[] }) {
   return (
+    <div className="overflow-x-auto print:overflow-visible">
     <table className="w-full text-sm">
       <thead><tr className="border-b text-left text-muted-foreground">{head.map((h, i) => <th key={h} className={`py-1 pr-3 font-normal ${right.includes(i) ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i} className="border-b last:border-0">{r.map((c, j) => <td key={j} className={`py-1 pr-3 ${right.includes(j) ? "text-right tabular-nums" : ""}`}>{c}</td>)}</tr>)}</tbody>
     </table>
+    </div>
   )
 }
 
@@ -63,7 +65,7 @@ export default function ReportPage() {
       <div className="print:hidden">
         <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: r?.tenantName || id, to: `/tenants/${id}` }, { label: "Monatsbericht" }]} title="Monatsbericht" sub={r ? <span>{r.tenantName}</span> : null}
           actions={<>
-            <Input type="month" value={month} onChange={(e) => e.target.value && setParams({ month: e.target.value })} className="w-40" />
+            <Input type="month" value={month} onChange={(e) => e.target.value && setParams({ month: e.target.value })} className="w-44" aria-label="Monat" />
             <Button size="sm" variant="outline" asChild><a href={`/api/tenants/${id}/report.md?month=${month}`}><Download />Markdown</a></Button>
             <Button size="sm" onClick={() => window.print()} disabled={!r}><Printer />Drucken</Button>
           </>} />

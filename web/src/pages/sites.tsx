@@ -5,15 +5,15 @@ import { ChevronsDownUp, ChevronsUpDown, List, Map as MapIcon, MapPin, Search, X
 import { PageHeader } from "@/components/page-header"
 import { Group, useGroups } from "@/components/group"
 import { SiteMap, type MapPoint } from "@/components/site-map"
-import { StateBadge } from "@/components/status"
+import { SiteState } from "@/components/site-state"
 import { Ago } from "@/components/clock"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Waiting } from "@/components/waiting"
 import { get, type Me, type SiteRow } from "@/lib/api"
+import { count } from "@/lib/format"
 
 // How bad is it: the sort key that puts what needs a person on top.
 const rank = (r: SiteRow) => (!r.HasBox ? 1 : !r.Online ? 3 : r.Down > 0 ? 2 : 0)
@@ -56,8 +56,8 @@ export default function SitesPage() {
     return out.sort((a, b) => b.trouble - a.trouble || a.name.localeCompare(b.name, "de"))
   }, [matching])
 
-  // open what needs attention, and everything while searching
-  const alwaysOpen = filter.trim() ? groups.map((g) => g.id) : groups.filter((g) => g.trouble > 0 || g.findings > 0).map((g) => g.id)
+  // open what needs attention, and everything while it is a handful or searched
+  const alwaysOpen = filter.trim() || matching.length <= 12 ? groups.map((g) => g.id) : groups.filter((g) => g.trouble > 0 || g.findings > 0).map((g) => g.id)
   const { isOpen, toggle, setAll } = useGroups(alwaysOpen)
   const ids = groups.map((g) => g.id)
   const allOpen = ids.length > 0 && ids.every(isOpen)
@@ -74,9 +74,7 @@ export default function SitesPage() {
       <PageHeader
         crumbs={[{ label: "Standorte" }]}
         title="Standorte"
-        sub={rows.length
-          ? <>{rows.length} Standorte bei {new Set(rows.map((r) => r.Tenant.ID)).size} Kunden · {totalTrouble ? <span className="text-destructive">{totalTrouble} mit Störung</span> : "alle ruhig"}. Nach Kunde gruppiert, Störungen zuerst.</>
-          : "Jeder Standort, nach Kunde gruppiert. Suchen, aufklappen, hinein."}
+        sub={rows.length > 0 && <>{count(rows.length, "Standort", "Standorte")} bei {count(new Set(rows.map((r) => r.Tenant.ID)).size, "Kunden", "Kunden")}{totalTrouble ? <>, <span className="text-destructive">{totalTrouble} mit Störung</span></> : ""}</>}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup type="single" value={view} onValueChange={(v) => v && setView(v)} variant="outline" size="sm">
@@ -92,16 +90,13 @@ export default function SitesPage() {
 
       <div className="relative w-full sm:w-80">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Standort, Kunde, Box oder Adresse" className="h-9 w-full pl-8" />
+        <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Standort, Kunde oder Adresse" aria-label="Standorte durchsuchen" className="h-9 w-full pl-8" />
       </div>
 
       {view === "karte" ? (
         !q.data ? <Waiting q={q} className="h-96" /> : points.length === 0 ? (
           <Empty className="border"><EmptyHeader><EmptyTitle>Noch nichts auf der Karte</EmptyTitle>
-            <EmptyDescription>
-              Ein Standort erscheint hier, sobald er eine Adresse hat. Die trägt man auf der Standort-Seite ein, unter <span className="font-medium">Adresse</span>; die Koordinaten sucht die Konsole einmal und merkt sie sich.
-              {rows.length > 0 && <> {rows.length} Standort{rows.length === 1 ? "" : "e"} warten darauf.</>}
-            </EmptyDescription></EmptyHeader></Empty>
+            <EmptyDescription>Mit einer Adresse erscheint ein Standort hier. Sie steht am Standort unter „Technik“.</EmptyDescription></EmptyHeader></Empty>
         ) : (
           <div className="flex flex-col gap-3">
             {/* The chosen site sits on the map, the way a map app does it: what you
@@ -127,15 +122,12 @@ export default function SitesPage() {
                       <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="Schließen" onClick={() => setPicked(undefined)}><X /></Button>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      {!chosen.HasBox ? <Badge variant="secondary">ohne Box</Badge>
-                        : !chosen.Online ? <StateBadge cls="silent" label="Box schweigt" />
-                          : chosen.Down ? <StateBadge cls="down" label={`${chosen.Down} ausgefallen`} />
-                            : <StateBadge cls="ok" label="online" />}
-                      {chosen.findings > 0 && <Link to="/findings" className="text-xs font-semibold text-destructive hover:underline">{chosen.findings} Findings</Link>}
+                      <SiteState s={chosen} />
+                      {chosen.findings > 0 && <Link to={`/findings?site=${chosen.Site.ID}`} className="text-xs font-semibold text-destructive hover:underline">{count(chosen.findings, "Befund", "Befunde")}</Link>}
                     </div>
                     {chosen.Site.Address && <p className="mt-2 flex items-start gap-1 text-xs text-muted-foreground"><MapPin className="mt-0.5 size-3 shrink-0" />{chosen.Site.Address}</p>}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {chosen.Monitored} beobachtet · {chosen.Devices} Geräte
+                      {chosen.Monitored} beobachtet · {count(chosen.Devices, "Gerät", "Geräte")}
                       {chosen.HasBox && chosen.Box ? <> · Box <Ago t={chosen.Box.State.LastHeartbeat} /></> : null}
                     </p>
                     <Button size="sm" className="mt-3 w-full" onClick={() => navigate(`/sites/${chosen.Site.ID}`)}>Zum Standort</Button>
@@ -155,29 +147,23 @@ export default function SitesPage() {
         )
       ) : !q.data ? <Waiting q={q} className="h-96" /> : groups.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>{rows.length ? "Nichts gefunden" : "Noch kein Standort"}</EmptyTitle>
-          <EmptyDescription>{rows.length ? "Kein Standort passt zur Suche." : <span>Unter <Link className="underline" to="/tenants">Kunden</Link> den ersten Kunden und Standort anlegen.</span>}</EmptyDescription></EmptyHeader></Empty>
+          </EmptyHeader>{rows.length ? <Button variant="outline" size="sm" onClick={() => setFilter("")}>Suche leeren</Button> : <Button size="sm" asChild><Link to="/tenants">Zu den Kunden</Link></Button>}</Empty>
       ) : (
         <div className="flex flex-col gap-3">
           {groups.map((g) => (
             <Group key={g.id} open={isOpen(g.id)} onToggle={() => toggle(g.id)} tone={g.trouble ? "bad" : "plain"}
               title={g.name}
-              meta={<>{g.sites.length} Standort{g.sites.length === 1 ? "" : "e"}{g.trouble ? <span className="text-destructive"> · {g.trouble} mit Störung</span> : null}{g.findings ? ` · ${g.findings} Findings` : ""}</>}>
+              meta={<>{g.sites.length} Standort{g.sites.length === 1 ? "" : "e"}{g.trouble ? <span className="text-destructive"> · {g.trouble} mit Störung</span> : null}</>}>
               <ul className="divide-y">
                 {g.sites.map((s) => (
-                  <li key={s.Site.ID}>
-                    <button type="button" onClick={() => navigate(`/sites/${s.Site.ID}`)}
-                      className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left transition-colors hover:bg-muted/40">
-                      <span className="min-w-0 flex-1 truncate font-medium">{s.Site.Name}</span>
-                      {!s.HasBox ? <Badge variant="secondary">ohne Box</Badge>
-                        : !s.Online ? <StateBadge cls="silent" label="Box schweigt" />
-                          : s.Down ? <StateBadge cls="down" label={`${s.Down} ausgefallen`} />
-                            : <StateBadge cls="ok" label="online" />}
-                      {s.findings > 0 && <Link to="/findings" onClick={(e) => e.stopPropagation()} className="text-xs font-semibold text-destructive hover:underline">{s.findings} Findings</Link>}
-                      <span className="w-full text-xs text-muted-foreground sm:w-auto">
-                        {s.Monitored} beobachtet · {s.Devices} Geräte
-                        {s.HasBox && s.Box ? <> · Box <Ago t={s.Box.State.LastHeartbeat} /></> : null}
-                      </span>
-                    </button>
+                  <li key={s.Site.ID} className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 transition-colors hover:bg-muted/40">
+                    {/* the whole row is the link to the site; what stands above it keeps its own click */}
+                    <Link to={`/sites/${s.Site.ID}`} className="min-w-0 flex-1 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset">{s.Site.Name}</Link>
+                    {s.findings > 0 && <Link to={`/findings?site=${s.Site.ID}`} className="relative z-10 text-xs font-semibold text-destructive hover:underline">{count(s.findings, "Befund", "Befunde")}</Link>}
+                    <SiteState s={s} />
+                    <span className="w-full text-xs text-muted-foreground sm:w-52 sm:text-right">
+                      {s.Monitored} beobachtet · {count(s.Devices, "Gerät", "Geräte")}
+                    </span>
                   </li>
                 ))}
               </ul>

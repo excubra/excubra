@@ -1,9 +1,10 @@
-import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Siren } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead, Fact } from "@/components/card-head"
+import { FindingsLink } from "@/components/findings-link"
 import { Badge } from "@/components/ui/badge"
+import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Waiting } from "@/components/waiting"
 import { get, post, type SiteScan } from "@/lib/api"
@@ -24,18 +25,12 @@ export function CanaryCard({ siteId }: { siteId: string }) {
   if (!d) return <Waiting q={q} className="h-36" />
   const armed = d.armed ?? []
   return (
-    <Card className={d.signals > 0 ? "border-destructive/40" : ""}>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Siren className="size-4" />Live-Erkennung<Badge variant="outline" className={d.canary ? "border-primary/40 text-primary" : "text-muted-foreground"}>{d.canary ? "an" : "aus"}</Badge></CardTitle>
-        <CardDescription>Die Box gibt sich als das aus, was ein Eindringling sucht: Freigaben, Fernwartung, Datenbank. Kein echtes Gerät klopft dort an. Wer es tut, wer die Box abtastet, wer das Netz absucht oder das Gateway nachahmt, wird in der Minute gemeldet: als Ereignis und als Finding am Gerät, aus dem es kommt. Die Box antwortet nichts und sendet nichts.</CardDescription>
-        <CardAction>
-          <label className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">{d.hasBox ? "Köder" : "keine Box"}</span><Switch checked={d.canary} disabled={!d.hasBox || m.isPending} onCheckedChange={(on) => m.mutate(on)} /></label>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="grid gap-1 text-sm">
-        <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Köder-Ports</span><span>{armed.length > 0 ? armed.map((p) => <span key={p} className="mr-2 font-mono">{p}{decoyNames[p] ? <span className="text-muted-foreground"> {decoyNames[p]}</span> : null}</span>) : d.canary ? <span className="text-muted-foreground">{d.hasBox ? "noch keine gemeldet; die Box öffnet sie mit dem nächsten Heartbeat (Agent ab 0.5)" : "–"}</span> : <span className="text-muted-foreground">geschlossen</span>}</span></div>
-        <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Sieht immer</span><span className="text-muted-foreground">Anklopfen an jedem Port der Box, auch geblockte; ARP-Absuchen des Netzes; eine Adresse, die die MAC wechselt</span></div>
-        <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Findings</span><span>{d.signals > 0 ? <Link className="underline text-destructive" to="/findings">{d.signals} offen aus der Live-Erkennung</Link> : "keine offenen; ein Signal, das einen Tag still war, schließt sich von selbst"}</span></div>
+    <Card className={d.signals > 0 ? "ring-destructive/40" : ""}>
+      <CardHead icon={Siren} title="Live-Erkennung" hint="Die Box stellt Köder auf, an denen kein echtes Gerät anklopft. Wer es tut, das Netz absucht oder das Gateway nachahmt, wird sofort gemeldet."
+        action={<Switch checked={d.canary} aria-label="Live-Erkennung" disabled={!d.hasBox || m.isPending} onCheckedChange={(on) => m.mutate(on)} />} />
+      <CardContent className="grid gap-2">
+        <Fact k="Köder">{armed.length > 0 ? <span className="flex flex-wrap gap-1">{armed.map((p) => <Badge key={p} variant="secondary" title={`Port ${p}`}>{decoyNames[p] ?? p}</Badge>)}</span> : d.canary && d.hasBox ? "noch keine gemeldet" : "–"}</Fact>
+        <Fact k="Befunde"><FindingsLink n={d.signals} site={siteId} /></Fact>
       </CardContent>
     </Card>
   )

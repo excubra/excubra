@@ -1,15 +1,19 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Pause, Play, Plug, RefreshCw, ShieldCheck, Trash2 } from "lucide-react"
+import { KeyRound, MoreHorizontal, Pause, Play, Plug, ShieldCheck, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { CardHead, Fact, Fold } from "@/components/card-head"
+import { Confirm } from "@/components/confirm"
+import { FormDialog } from "@/components/form-dialog"
+import { Hint } from "@/components/hint"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Ago } from "@/components/clock"
 import { SealFingerprint } from "@/components/seal-fingerprint"
@@ -35,20 +39,12 @@ export function ConnectorPanel({ deviceId }: { deviceId: string }) {
   if (!d) return <Waiting q={q} className="h-48" />
   return (
     <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Plug className="size-4" />Konnektoren</CardTitle>
-          <CardDescription>Die Box liest das Gerät über seine API. Zugangsdaten werden hier im Browser für genau diese Box versiegelt; der Server sieht sie nie, nur die Box kann sie öffnen.</CardDescription>
-          <CardAction><ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></CardAction>
-        </CardHeader>
-        <CardContent className="grid gap-2 text-sm @2xl/main:grid-cols-2">
-          <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Box</span><span>{d.box ? <>{d.box.Name || d.box.ID} <Badge variant="outline" className={d.online ? "border-primary/40 text-primary" : "border-destructive/40 text-destructive"}>{d.online ? "online" : "schweigt"}</Badge></> : <span className="text-destructive">keine Box am Standort</span>}</span></div>
-          <div className="grid grid-cols-[140px_1fr] gap-3"><span className="text-muted-foreground">Siegelschlüssel</span><span><SealFingerprint sealKey={d.sealKey} /> <span className="text-xs text-muted-foreground">beim ersten Mal mit der Box vergleichen</span></span></div>
-        </CardContent>
-      </Card>
       {d.connectors.length === 0 && (
-        <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Plug /></EmptyMedia><EmptyTitle>Noch kein Konnektor</EmptyTitle><EmptyDescription>„Verbinden“ oben rechts: FortiGate mit API-Token, STARFACE mit Benutzer und Passwort. Die Box liest dann alle paar Minuten Status, Version, Lizenz und Zähler.</EmptyDescription></EmptyHeader></Empty>
+        <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Plug /></EmptyMedia><EmptyTitle className="flex items-center gap-2">Noch kein Konnektor<Hint>Die Box liest das Gerät dann über seine API: Status, Version, Lizenz. Das geht mit {d.kinds.map((k) => k.label).join(", ")}. Zugangsdaten werden hier im Browser für die Box versiegelt, der Server kann sie nicht lesen.</Hint></EmptyTitle>
+          {!d.box ? <EmptyDescription>Am Standort steht keine Box.</EmptyDescription> : !d.sealKey && <EmptyDescription>Die Box ist zu alt dafür und braucht ein Update.</EmptyDescription>}</EmptyHeader>
+          <ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></Empty>
       )}
+      {d.connectors.length > 0 && <div className="flex justify-end"><ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></div>}
       {d.connectors.map((c) => <ConnectorCard key={c.id} c={c} d={d} deviceId={deviceId} pending={act.isPending} onAct={(path, form) => act.mutate({ path, form })} onDone={refresh} />)}
     </div>
   )
@@ -70,31 +66,30 @@ const METRIC_LABEL: Record<string, (v: number) => string> = {
 
 function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: ConnectorView; d: DeviceConnectors; deviceId: string; pending: boolean; onAct: (path: string, form?: Record<string, string>) => void; onDone: () => void }) {
   const st = CLASS_LABEL[c.class]
+  const [gone, setGone] = useState(false)
   const metrics = Object.entries(c.metrics).filter(([k]) => METRIC_LABEL[k]).sort(([a], [b]) => a.localeCompare(b))
   return (
     <Card className={c.class === "failed" ? "border-destructive/40" : ""}>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">{c.kindLabel}<span className="font-mono text-sm font-normal text-muted-foreground">{c.url}</span><Badge variant="outline" className={st.cls}>{st.label}</Badge></CardTitle>
-        <CardDescription>
-          {c.lastAt ? <>zuletzt gelesen <Ago t={c.lastAt} /> · alle {Math.round(c.intervalS / 60)} min</> : `alle ${Math.round(c.intervalS / 60)} min, sobald die Box die Zugangsdaten hat`}
-          {" · "}versiegelt von {c.sealedBy || "?"} am {fmtDateTime(c.sealedAt)}
-          {c.tlsFingerprint ? " · Zertifikat festgenagelt" : c.seenFingerprint ? " · Zertifikat nicht festgenagelt" : ""}
-        </CardDescription>
-        <CardAction className="flex flex-wrap gap-2">
-          {!c.tlsFingerprint && c.seenFingerprint && <Button size="sm" variant="outline" title={c.seenFingerprint} onClick={() => onAct(`/api/connectors/${c.id}/pin`)} disabled={pending}><ShieldCheck />Zertifikat festnageln</Button>}
+      <CardHead title={<>{c.kindLabel}<span className="font-mono text-sm font-normal wrap-anywhere text-muted-foreground">{c.url}</span></>} badge={<Badge variant="outline" className={st.cls}>{st.label}</Badge>}
+        sub={c.lastAt ? <>Gelesen <Ago t={c.lastAt} />, alle {Math.round(c.intervalS / 60)} min</> : "Wartet auf die erste Lesung"}
+        action={<>
+          {!c.tlsFingerprint && c.seenFingerprint && <Button size="sm" variant="outline" title={c.seenFingerprint} onClick={() => onAct(`/api/connectors/${c.id}/pin`)} disabled={pending}><ShieldCheck />Zertifikat bestätigen</Button>}
           <ConnectDialog d={d} deviceId={deviceId} onDone={onDone} existing={c} />
-          <Button size="sm" variant="outline" onClick={() => onAct(`/api/connectors/${c.id}/toggle`)} disabled={pending}>{c.disabled ? <><Play />Fortsetzen</> : <><Pause />Pausieren</>}</Button>
-          <AlertDialog>
-            <AlertDialogTrigger asChild><Button size="sm" variant="outline" className="text-destructive"><Trash2 />Entfernen</Button></AlertDialogTrigger>
-            <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Konnektor entfernen?</AlertDialogTitle><AlertDialogDescription>Die versiegelten Zugangsdaten werden gelöscht, die Box hört auf, das Gerät zu lesen. Gesammelte Messwerte bleiben in den Tagesdatenbanken.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Abbrechen</AlertDialogCancel><AlertDialogAction onClick={() => onAct(`/api/connectors/${c.id}/delete`)}>Entfernen</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
-          </AlertDialog>
-        </CardAction>
-      </CardHeader>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={`Mehr zu ${c.kindLabel}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem disabled={pending} onSelect={() => onAct(`/api/connectors/${c.id}/toggle`)}>{c.disabled ? <Play /> : <Pause />}{c.disabled ? "Fortsetzen" : "Pausieren"}</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => setGone(true)}><Trash2 />Entfernen</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Confirm open={gone} onOpenChange={setGone} title={`${c.kindLabel} entfernen?`} action="Entfernen" onConfirm={() => onAct(`/api/connectors/${c.id}/delete`)}>Die Zugangsdaten werden gelöscht, und die Box liest das Gerät nicht mehr.</Confirm>
+        </>} />
       <CardContent className="flex flex-col gap-4">
-        {c.class === "failed" && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"><span className="font-medium text-destructive">Lesung fehlgeschlagen:</span> {c.lastError}</div>}
+        {c.class === "failed" && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">{c.lastError}</div>}
         {metrics.length > 0 && <div className="flex flex-wrap gap-2">{metrics.map(([k, v]) => <Badge key={k} variant="secondary" className="font-mono text-xs">{METRIC_LABEL[k](v)}</Badge>)}</div>}
         {metrics.length > 0 && <MetricChart connectorId={c.id} metrics={c.metrics} />}
         {c.kind === "proxmox" ? <ProxmoxFacts facts={c.facts} /> : <FactsView facts={c.facts} />}
+        <Fold title="Zugang"><Fact k="Versiegelt">{c.sealedBy || "–"}, {fmtDateTime(c.sealedAt)}</Fact><Fact k="Zertifikat">{c.tlsFingerprint ? "bestätigt" : c.seenFingerprint ? "nicht bestätigt" : "–"}</Fact><Fact k="Siegelschlüssel"><SealFingerprint sealKey={d.sealKey} /></Fact></Fold>
       </CardContent>
     </Card>
   )
@@ -112,7 +107,7 @@ const label = (k: string) => FACT_LABEL[k] ?? k.replace(/_/g, " ")
 export function FactsView({ facts }: { facts: Record<string, unknown> }) {
   const entries = Object.entries(facts ?? {}).filter(([k]) => !k.startsWith("_") && k !== "problems")
   const problems = Array.isArray(facts?.problems) ? (facts.problems as string[]) : []
-  if (entries.length === 0 && problems.length === 0) return <p className="text-sm text-muted-foreground">Noch keine Facts. Die erste Lesung kommt mit dem nächsten Heartbeat nach dem Config-Pull.</p>
+  if (entries.length === 0 && problems.length === 0) return <p className="text-sm text-muted-foreground">Noch nichts gelesen.</p>
   const scalars = entries.filter(([, v]) => v === null || typeof v !== "object")
   const complex = entries.filter(([, v]) => v !== null && typeof v === "object")
   return (
@@ -180,84 +175,47 @@ function Cell({ v, k }: { v: unknown; k?: string }) {
   return <span>{s}</span>
 }
 
+const FIELD: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID", secret: "Geheimnis des Tokens" }
+const FIELD_HINT: Record<string, string> = { token_id: "benutzer@pve!name" }
+const URL_HINT: Record<string, string> = { starface: "https://starface.kunde.example", proxmox: "https://192.168.1.10:8006" }
+const EVERY = [["60", "1 min"], ["300", "5 min"], ["900", "15 min"], ["3600", "1 h"]]
+
 // ConnectDialog seals the credential in the browser and posts only the ciphertext.
 function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors; deviceId: string; onDone: () => void; existing?: ConnectorView }) {
-  const [open, setOpen] = useState(false)
-  const [kind, setKind] = useState(existing?.kind ?? d.kinds[0]?.kind ?? "fortigate")
-  const [url, setUrl] = useState(existing?.url ?? "")
+  const [kind, setKind] = useState("")
+  const [url, setUrl] = useState("")
   const [fields, setFields] = useState<Record<string, string>>({})
-  const [interval, setInterval] = useState(String(existing?.intervalS ?? 300))
-  const [pin, setPin] = useState(existing?.tlsFingerprint ?? "")
-  const [busy, setBusy] = useState(false)
+  const [interval, setInterval] = useState("300")
+  const [pin, setPin] = useState("")
   const [mode, setMode] = useState("")
   const opt: KindOption | undefined = d.kinds.find((k) => k.kind === kind)
   const modes = opt?.modes ?? []
-  const activeMode = modes.find((m) => m.id === mode) ?? modes[0]
+  const activeMode = modes.find((x) => x.id === mode) ?? modes[0]
   const credFields = activeMode ? activeMode.fields : (opt?.fields ?? [])
+  const filled = credFields.filter((f) => (fields[f] ?? "").trim() !== "")
+  const complete = filled.length === credFields.length || (!!existing && filled.length === 0)
   const canSeal = !!d.sealKey && !!d.box
-  const submit = async () => {
-    setBusy(true)
-    try {
-      const form: Record<string, string> = { kind, url, interval_s: interval, tls_fingerprint: pin }
-      const filled = credFields.filter((f) => (fields[f] ?? "").trim() !== "")
-      if (!existing && filled.length !== credFields.length) throw new Error("Zugangsdaten unvollständig.")
-      if (filled.length > 0) {
-        if (filled.length !== credFields.length) throw new Error("Zugangsdaten unvollständig; entweder alle Felder oder keins.")
-        const cred: Record<string, string> = {}
-        for (const f of credFields) cred[f] = fields[f].trim()
-        form.sealed = await sealFor(d.sealKey, JSON.stringify(cred))
-      }
-      const r = await post(existing ? `/api/connectors/${existing.id}/secret` : `/api/devices/${deviceId}/connectors`, form)
-      toast.success(r.message)
-      setOpen(false); setFields({})
-      onDone()
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  const fieldLabel: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID (benutzer@realm!name)", secret: "Geheimnis des Tokens" }
-  const urlHint: Record<string, string> = { starface: "https://starface.kunde.local", proxmox: "https://192.168.1.10:8006" }
   return (
-    <>
-      <Button size="sm" variant={existing ? "outline" : "default"} onClick={() => setOpen(true)} disabled={!canSeal} title={canSeal ? "" : "Die Box hat noch keinen Siegelschlüssel gemeldet"}>{existing ? <><RefreshCw />Zugangsdaten erneuern</> : <><Plug />Verbinden</>}</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{existing ? `${existing.kindLabel} · Zugangsdaten erneuern` : "Gerät über seine API verbinden"}</DialogTitle>
-            <DialogDescription>Die Zugangsdaten werden in diesem Browser für die Box <span className="font-mono">{d.box?.Name || d.box?.ID}</span> versiegelt (Siegelschlüssel <SealFingerprint sealKey={d.sealKey} />). Der Server speichert nur das Chiffrat.</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4">
-            {!existing && (
-              <div className="grid gap-2"><Label>Art</Label>
-                <Select value={kind} onValueChange={setKind}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{d.kinds.map((k) => <SelectItem key={k.kind} value={k.kind}>{k.label}</SelectItem>)}</SelectContent></Select>
-              </div>
-            )}
-            {modes.length > 0 && (
-              <div className="grid gap-2"><Label>Zugang</Label>
-                <Select value={activeMode?.id ?? ""} onValueChange={(v) => { setMode(v); setFields({}) }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{modes.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent></Select>
-                {activeMode && <span className="text-xs text-muted-foreground">{activeMode.hint}</span>}
-              </div>
-            )}
-            <div className="grid gap-2"><Label>Adresse der API</Label><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={urlHint[kind] ?? "https://192.168.1.1"} className="font-mono" /><span className="text-xs text-muted-foreground">Nur Schema und Host, wie die Box das Gerät im LAN erreicht.</span></div>
-            {credFields.map((f) => (
-              <div key={f} className="grid gap-2"><Label>{fieldLabel[f] ?? f}{existing ? " (leer lassen = unverändert)" : ""}</Label><Input type={f === "token" || f === "secret" || f.endsWith("password") ? "password" : "text"} autoComplete="off" value={fields[f] ?? ""} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
-            ))}
-            {kind === "starface" && !existing && <p className="text-xs text-muted-foreground">STARFACE: ein Benutzer mit Administratorrecht; ab Version 10 wird OAuth 2.0 (rest-client-headless) benutzt, davor die klassische Anmeldung.</p>}
-            <div className="grid gap-4 @md/main:grid-cols-2">
-              <div className="grid gap-2"><Label>Lesetakt</Label>
-                <Select value={interval} onValueChange={setInterval}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="60">jede Minute</SelectItem><SelectItem value="300">alle 5 Minuten</SelectItem><SelectItem value="900">alle 15 Minuten</SelectItem><SelectItem value="3600">jede Stunde</SelectItem></SelectContent></Select>
-              </div>
-              <div className="grid gap-2"><Label>Zertifikat (SHA-256, optional)</Label><Input value={pin} onChange={(e) => setPin(e.target.value)} placeholder="leer = beim ersten Lesen merken" className="font-mono" /></div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Abbrechen</Button>
-            <Button onClick={submit} disabled={busy || !url}>{busy ? "Versiegle …" : existing ? "Speichern" : "Versiegeln und verbinden"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+    <FormDialog wide title={existing ? existing.kindLabel : "Gerät verbinden"} submit={existing ? "Speichern" : "Verbinden"} ready={!!url.trim() && complete}
+      hint={<><p>Die Zugangsdaten werden in diesem Browser für die Box versiegelt. Der Server speichert nur das Ergebnis und kann es nicht öffnen.</p><p>Siegelschlüssel der Box: <SealFingerprint sealKey={d.sealKey} /></p></>}
+      trigger={<Button size="sm" variant={existing ? "outline" : "default"} disabled={!canSeal}>{existing ? <><KeyRound />Zugang ändern</> : <><Plug />Verbinden</>}</Button>}
+      onOpen={() => { setKind(existing?.kind ?? d.kinds[0]?.kind ?? "fortigate"); setUrl(existing?.url ?? ""); setFields({}); setInterval(String(existing?.intervalS ?? 300)); setPin(existing?.tlsFingerprint ?? ""); setMode("") }}
+      onSubmit={async () => {
+        const form: Record<string, string> = { kind, url, interval_s: interval, tls_fingerprint: pin }
+        if (filled.length > 0) form.sealed = await sealFor(d.sealKey, JSON.stringify(Object.fromEntries(credFields.map((f) => [f, fields[f].trim()]))))
+        const r = await post(existing ? `/api/connectors/${existing.id}/secret` : `/api/devices/${deviceId}/connectors`, form)
+        onDone()
+        return r
+      }}>
+      {!existing && <div className="grid gap-2"><Label>Art</Label><ToggleGroup type="single" variant="outline" size="sm" className="flex-wrap" value={kind} onValueChange={(v) => { if (v) { setKind(v); setFields({}); setMode("") } }}>{d.kinds.map((k) => <ToggleGroupItem key={k.kind} value={k.kind}>{k.label}</ToggleGroupItem>)}</ToggleGroup></div>}
+      {modes.length > 1 && <div className="grid gap-2"><Label htmlFor="c-mode">Zugang</Label><Select value={activeMode?.id ?? ""} onValueChange={(v) => { setMode(v); setFields({}) }}><SelectTrigger id="c-mode" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{modes.map((x) => <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>)}</SelectContent></Select></div>}
+      {(activeMode?.hint || kind === "starface") && !existing && <p className="text-sm text-muted-foreground">{activeMode?.hint || "Ein Benutzer mit Administratorrecht."}</p>}
+      <div className="grid gap-2"><Label htmlFor="c-url">Adresse im Netz des Kunden</Label><Input id="c-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={URL_HINT[kind] ?? "https://192.168.1.1"} className="font-mono" /></div>
+      {credFields.map((f) => (
+        <div key={f} className="grid gap-2"><Label htmlFor={`c-${f}`}>{FIELD[f] ?? f}</Label><Input id={`c-${f}`} type={f === "token" || f === "secret" || f.endsWith("password") ? "password" : "text"} autoComplete="off" spellCheck={false} data-1p-ignore value={fields[f] ?? ""} placeholder={existing ? "•••••••• hinterlegt" : FIELD_HINT[f] ?? ""} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
+      ))}
+      <div className="grid gap-2"><Label>Lesen alle</Label><ToggleGroup type="single" variant="outline" size="sm" value={interval} onValueChange={(v) => v && setInterval(v)}>{EVERY.map(([v, l]) => <ToggleGroupItem key={v} value={v}>{l}</ToggleGroupItem>)}</ToggleGroup></div>
+      <Fold title="Zertifikat vorgeben"><div className="grid gap-2"><Label htmlFor="c-pin">SHA-256</Label><Input id="c-pin" spellCheck={false} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="leer: beim ersten Lesen merken" className="font-mono" /></div></Fold>
+    </FormDialog>
   )
 }

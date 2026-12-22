@@ -1,19 +1,28 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Bot, Bug, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { CardHead } from "@/components/card-head"
+import { Confirm } from "@/components/confirm"
+import { FormDialog } from "@/components/form-dialog"
+import { Hint } from "@/components/hint"
 import { StateBadge } from "@/components/status"
 import { Ago } from "@/components/clock"
-import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
-import { Textarea } from "@/components/ui/textarea"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Waiting } from "@/components/waiting"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
+import { Textarea } from "@/components/ui/textarea"
+import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
+import { count, isZero, n } from "@/lib/format"
 
-// Server-side settings an operator edits rarely: today the technicians' NetBird stack.
+// What the server itself is connected to: one card per service, its state, and one button
+// that sets it up. Secrets go in and never come back out.
 export default function SettingsPage() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["settings-netbird"], queryFn: () => get<{ available: boolean; settings?: NetbirdSettings }>("/api/settings/netbird") })
@@ -21,181 +30,173 @@ export default function SettingsPage() {
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
-  const d = q.data
-  const a = qa.data
-  const v = qv.data
-  const dn = qd.data
+  const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
+  const d = q.data, a = qa.data, v = qv.data, dn = qd.data
   if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
   return (
     <>
-      <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" sub="Was der Server über unsere eigene Infrastruktur wissen muss. Zugangsdaten von Kundengeräten stehen nicht hier, die liegen versiegelt bei den Boxen." />
-      <div className="flex flex-col gap-4">
-        {a.available && a.settings ? <AIForm s={a.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-ai"] })} /> : null}
-        {v.available ? <VulnForm hasKey={!!v.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-vuln"] })} /> : null}
-        {qp.data ? <PatchesForm d={qp.data} onSaved={() => qc.invalidateQueries({ queryKey: ["patches"] })} /> : <Waiting q={qp} className="h-32" />}
-        {dn.available && dn.status ? <DNSForm status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-dns"] })} /> : null}
-        {d.available && d.settings ? <NetbirdForm s={d.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-netbird"] })} /> : <p className="text-sm text-muted-foreground">Fernzugriff ist auf diesem Server nicht aktiv.</p>}
+      <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" />
+      <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
+        {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
+        {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={saved("settings-dns")} />}
+        {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
+        {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
+        {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
       </div>
     </>
   )
 }
 
-function AIForm({ s, onSaved }: { s: AISettings; onSaved: () => void }) {
-  const [provider, setProvider] = useState(s.provider || "off")
-  const [url, setUrl] = useState(s.url)
-  const [model, setModel] = useState(s.model)
-  const [key, setKey] = useState("")
-  const m = useMutation({
+function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
+  return <div className="grid min-w-0 gap-2"><span className="flex items-center gap-1.5"><Label htmlFor={id}>{label}</Label>{hint && <Hint>{hint}</Hint>}</span>{children}</div>
+}
+
+/** A field for something secret: it never shows what is stored, only that something is. */
+function SecretInput({ id, value, onChange, stored }: { id: string; value: string; onChange: (v: string) => void; stored: boolean }) {
+  return <Input id={id} type="password" autoComplete="off" spellCheck={false} data-1p-ignore value={value} onChange={(e) => onChange(e.target.value)} placeholder={stored ? "•••••••• hinterlegt" : ""} className="font-mono" />
+}
+
+function useRun(onSaved: () => void) {
+  return useMutation({
     mutationFn: ({ path, form }: { path: string; form?: Record<string, string> }) => post(path, form),
-    onSuccess: (r) => { toast.success(r.message); setKey(""); onSaved() },
+    onSuccess: (r) => { toast.success(r.message); onSaved() },
     onError: (e) => toast.error(e.message),
   })
+}
+
+const TestButton = ({ run, path, disabled }: { run: ReturnType<typeof useRun>; path: string; disabled?: boolean }) =>
+  <Button size="sm" variant="outline" onClick={() => run.mutate({ path })} disabled={run.isPending || disabled}>{run.isPending ? <Spinner /> : <PlugZap />}Prüfen</Button>
+const setup = (done: boolean) => <Button size="sm" variant={done ? "outline" : "default"}><Settings2 />{done ? "Ändern" : "Einrichten"}</Button>
+const missing = <Badge variant="secondary">nicht eingerichtet</Badge>
+
+function NetbirdCard({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }) {
+  const [v, setV] = useState({ url: "", token: "", tech_group: "", lan_group: "", box_group: "" })
+  const run = useRun(onSaved)
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value })
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>KI-Auswertung</CardTitle>
-        <CardDescription>Das Modell, das die Lagebilder liest (ADR-0019). Anthropic über die Messages-API, oder alles, was die OpenAI-Chat-Schnittstelle spricht, zum Beispiel ein Ollama im Haus. Der Schlüssel wird nie wieder angezeigt.{s.hasKey ? " Ein Schlüssel ist hinterlegt." : " Noch kein Schlüssel hinterlegt."} Je Kunde entscheidet der Schalter auf der Kundenseite, ob überhaupt etwas an das Modell geht.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4 @3xl/main:grid-cols-2">
-        <div className="grid gap-2"><Label>Anbieter</Label><Select value={provider} onValueChange={setProvider}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="anthropic">Anthropic</SelectItem><SelectItem value="openai">OpenAI-kompatibel (Ollama, OpenAI, …)</SelectItem><SelectItem value="off">aus</SelectItem></SelectContent></Select></div>
-        <div className="grid gap-2"><Label htmlFor="ai-model">Modell</Label><Input id="ai-model" value={model} onChange={(e) => setModel(e.target.value)} placeholder={provider === "anthropic" ? "claude-fable-5-1" : "gpt-oss:120b"} className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="ai-url">Basis-URL (leer = Standard des Anbieters)</Label><Input id="ai-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={provider === "anthropic" ? "https://api.anthropic.com" : "http://127.0.0.1:11434"} className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="ai-key">API-Schlüssel{s.hasKey ? " (leer lassen = unverändert)" : ""}</Label><Input id="ai-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} className="font-mono" /></div>
-        <div className="flex items-end gap-2">
-          <Button onClick={() => m.mutate({ path: "/api/settings/ai", form: { provider, url, model, key } })} disabled={m.isPending}>Speichern</Button>
-          <Button variant="outline" onClick={() => m.mutate({ path: "/api/settings/ai/test" })} disabled={m.isPending || provider === "off"}>Verbindung prüfen</Button>
-        </div>
-      </CardContent>
+      <CardHead icon={Waypoints} title="NetBird der Techniker" badge={s.hasToken ? <StateBadge cls="ok" label="eingerichtet" /> : missing}
+        hint="Schaltet man an einem Standort den Fernzugriff ein, legt EX0 hier Netzwerk, Ressource und Router an. Der API-Token gehört einem eigenen Admin-Benutzer des Stacks."
+        action={<>
+          <TestButton run={run} path="/api/settings/netbird/test" disabled={!s.hasToken} />
+          <FormDialog wide trigger={setup(s.hasToken)} title="NetBird der Techniker" submit="Speichern" ready={!!v.url.trim()} onOpen={() => setV({ url: s.url, token: "", tech_group: s.techGroup, lan_group: s.lanGroup, box_group: s.boxGroup })}
+            onSubmit={async () => { const r = await post("/api/settings/netbird", v); onSaved(); return r }}>
+            <Field id="nb-url" label="Management-URL"><Input id="nb-url" value={v.url} onChange={set("url")} placeholder="https://technik.vpn.example.test" className="font-mono" /></Field>
+            <Field id="nb-token" label="API-Token"><SecretInput id="nb-token" value={v.token} onChange={(x) => setV({ ...v, token: x })} stored={s.hasToken} /></Field>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field id="nb-tech" label="Gruppe Techniker"><Input id="nb-tech" value={v.tech_group} onChange={set("tech_group")} className="font-mono" /></Field>
+              <Field id="nb-lan" label="Gruppe Kunden-LANs"><Input id="nb-lan" value={v.lan_group} onChange={set("lan_group")} className="font-mono" /></Field>
+              <Field id="nb-box" label="Gruppe Boxen"><Input id="nb-box" value={v.box_group} onChange={set("box_group")} className="font-mono" /></Field>
+            </div>
+          </FormDialog>
+        </>} />
+      {s.url && <CardContent className="font-mono text-sm wrap-anywhere text-muted-foreground">{s.url}</CardContent>}
     </Card>
   )
 }
 
-function DNSForm({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; extra: string; hasKey: boolean; onSaved: () => void }) {
+function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; extra: string; hasKey: boolean; onSaved: () => void }) {
   const [own, setOwn] = useState(extra)
   const [key, setKey] = useState("")
-  const m = useMutation({
-    mutationFn: (form: Record<string, string>) => post("/api/settings/dns", form),
-    onSuccess: (r) => { toast.success(r.message); setKey(""); onSaved() },
-    onError: (e) => { toast.error(e.message); onSaved() },
-  })
-  const sources = Object.entries(status.sources).map(([k, n]) => `${k} ${n}`).join(", ")
+  const run = useRun(onSaved)
   const failing = status.needsKey || status.lastError !== ""
+  const mine = extra.split(/\s+/).filter(Boolean).length
+  // The list reloads with the save, so what it says about the source is news either way.
+  const send = async (form: Record<string, string>) => { try { return await post("/api/settings/dns", form) } finally { onSaved() } }
   return (
-    <Card className={status.stale ? "border-destructive/40" : ""}>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">DNS-Blockliste{status.stale ? <StateBadge cls="bad" label={status.domains > 0 ? "veraltet" : "keine Liste"} /> : status.domains > 0 && !failing ? <StateBadge cls="ok" label="aktuell" /> : null}</CardTitle>
-        <CardDescription>Was die DNS-Sensoren der Boxen melden oder blocken (ADR-0020): Malware- und Steuerserver-Domains von abuse.ch (URLhaus, ThreatFox), täglich frisch, plus eigene Domains.</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="grid gap-1 text-sm">
-          <div>{status.domains > 0 ? <>{status.domains} Domains ({sources}), geladen <Ago t={status.fetchedAt} />, Version <span className="font-mono">{status.version}</span></> : <span className="text-muted-foreground">Noch keine Liste geladen.</span>}</div>
-          {status.needsKey
-            ? <div className="text-destructive">abuse.ch gibt die Listen nur noch mit einem Auth-Key heraus. Er ist kostenlos: auf auth.abuse.ch anmelden, den Key anlegen und hier eintragen.</div>
-            : failing ? <div className={status.stale ? "text-destructive" : "text-muted-foreground"}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</div> : null}
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="grid gap-2"><Label htmlFor="abusech-key">Auth-Key von abuse.ch{hasKey ? " (hinterlegt; leer lassen = unverändert)" : ""}</Label><Input id="abusech-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} className="w-96 font-mono" /></div>
-          <Button onClick={() => m.mutate({ key })} disabled={m.isPending || !key}>Speichern und laden</Button>
-          {hasKey && <Button variant="outline" onClick={() => m.mutate({ clear: "1" })} disabled={m.isPending}>Schlüssel entfernen</Button>}
-        </div>
-        <div className="grid gap-2"><Label htmlFor="dns-extra">Eigene Domains (eine je Zeile; Unterdomains zählen mit)</Label><Textarea id="dns-extra" rows={4} value={own} onChange={(e) => setOwn(e.target.value)} placeholder="ex0-test.example&#10;bekannter-schaedling.example" className="font-mono" /></div>
-        <div><Button variant="outline" onClick={() => m.mutate({ extra: own })} disabled={m.isPending}>Eigene Domains speichern</Button></div>
+    <Card className={status.stale ? "ring-destructive/40" : ""}>
+      <CardHead icon={ListX} title="DNS-Blockliste" badge={status.stale ? <StateBadge cls="bad" label={status.domains > 0 ? "veraltet" : "keine Liste"} /> : status.domains > 0 && !failing ? <StateBadge cls="ok" label="aktuell" /> : null}
+        hint="Bekannte Schad-Domains von abuse.ch (URLhaus, ThreatFox), täglich frisch, dazu eigene. Die DNS-Sensoren der Boxen melden oder blocken sie."
+        action={<>
+          <FormDialog trigger={<Button size="sm" variant="outline">Eigene Domains{mine > 0 && <Badge variant="secondary">{mine}</Badge>}</Button>} title="Eigene Domains" submit="Speichern" onOpen={() => setOwn(extra)} onSubmit={() => send({ extra: own })}>
+            <Field id="dns-extra" label="Eine je Zeile" hint="Unterdomains zählen mit."><Textarea id="dns-extra" rows={8} spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} placeholder="schaedling.example" className="font-mono" /></Field>
+          </FormDialog>
+          <FormDialog trigger={setup(hasKey)} title="Auth-Key von abuse.ch" submit="Speichern und laden" ready={!!key} onOpen={() => setKey("")} onSubmit={() => send({ key })}>
+            <Button asChild variant="outline" className="justify-self-start"><a href="https://auth.abuse.ch/" target="_blank" rel="noreferrer"><ExternalLink />Kostenlosen Key holen</a></Button>
+            <Field id="abusech-key" label="Auth-Key"><SecretInput id="abusech-key" value={key} onChange={setKey} stored={hasKey} /></Field>
+            {hasKey && <RemoveSecret title="Auth-Key entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/dns", form: { clear: "1" } })}>Die Liste wird dann nicht mehr aktualisiert.</RemoveSecret>}
+          </FormDialog>
+        </>} />
+      <CardContent className="text-sm text-muted-foreground">
+        {status.domains > 0 ? <>{n(status.domains)} Domains, Stand <Ago t={status.fetchedAt} /></> : "Noch keine Liste geladen."}
+        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein kostenloser Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
       </CardContent>
     </Card>
   )
 }
 
-function VulnForm({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void }) {
+function RemoveSecret({ title, children, onConfirm }: { title: string; children: ReactNode; onConfirm: () => void }) {
+  return <Confirm title={title} action="Entfernen" onConfirm={onConfirm} trigger={<Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive"><Trash2 />Hinterlegtes entfernen</Button>}>{children}</Confirm>
+}
+
+const PROVIDERS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI-kompatibel", off: "aus" }
+
+function AISettingsCard({ s, onSaved }: { s: AISettings; onSaved: () => void }) {
+  const [v, setV] = useState({ provider: "off", url: "", model: "", key: "" })
+  const run = useRun(onSaved)
+  const on = !!s.provider && s.provider !== "off"
+  return (
+    <Card>
+      <CardHead icon={Bot} title="KI-Auswertung" badge={!on ? <Badge variant="secondary">aus</Badge> : s.provider === "anthropic" && !s.hasKey ? <StateBadge cls="bad" label="Schlüssel fehlt" /> : <StateBadge cls="ok" label={PROVIDERS[s.provider] ?? s.provider} />}
+        hint="Das Modell, das die Lage eines Standorts liest und einschätzt. Ob ein Kunde dabei ist, entscheidet der Schalter auf seiner Seite."
+        action={<>
+          <TestButton run={run} path="/api/settings/ai/test" disabled={!on} />
+          <FormDialog trigger={setup(on)} title="KI-Auswertung" submit="Speichern" onOpen={() => setV({ provider: s.provider || "off", url: s.url, model: s.model, key: "" })} onSubmit={async () => { const r = await post("/api/settings/ai", v); onSaved(); return r }}>
+            <Field id="ai-provider" label="Anbieter"><Select value={v.provider} onValueChange={(provider) => setV({ ...v, provider })}><SelectTrigger id="ai-provider" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="anthropic">Anthropic</SelectItem><SelectItem value="openai">OpenAI-kompatibel (Ollama, OpenAI, …)</SelectItem><SelectItem value="off">aus</SelectItem></SelectContent></Select></Field>
+            {v.provider !== "off" && <>
+              <Field id="ai-model" label="Modell"><Input id="ai-model" spellCheck={false} value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder={v.provider === "anthropic" ? "claude-fable-5-1" : "gpt-oss:120b"} className="font-mono" /></Field>
+              <Field id="ai-key" label="API-Schlüssel"><SecretInput id="ai-key" value={v.key} onChange={(key) => setV({ ...v, key })} stored={s.hasKey} /></Field>
+              <Field id="ai-url" label="Adresse" hint="Leer lassen für die Standardadresse des Anbieters."><Input id="ai-url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder={v.provider === "anthropic" ? "https://api.anthropic.com" : "http://127.0.0.1:11434"} className="font-mono" /></Field>
+            </>}
+          </FormDialog>
+        </>} />
+      {on && s.model && <CardContent className="font-mono text-sm text-muted-foreground">{s.model}</CardContent>}
+    </Card>
+  )
+}
+
+function VulnCard({ hasKey, onSaved }: { hasKey: boolean; onSaved: () => void }) {
   const [key, setKey] = useState("")
-  const m = useMutation({
-    mutationFn: (form: Record<string, string>) => post("/api/settings/vuln", form),
-    onSuccess: (r) => { toast.success(r.message); setKey(""); onSaved() },
-    onError: (e) => toast.error(e.message),
-  })
+  const run = useRun(onSaved)
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Schwachstellen-Datenbanken</CardTitle>
-        <CardDescription>Jede Version, die der Scan oder ein Konnektor erkennt, wird gegen NVD (Upstream), OSV (Debian- und Ubuntu-Pakete, mit zurückportierten Fixes) und die CISA-Liste der aktiv ausgenutzten Lücken gehalten; Findings der Quelle „CVE-Abgleich“. Läuft ohne Schlüssel, dann erlaubt NVD fünf Anfragen pro halbe Minute. Ein kostenloser NVD-Schlüssel (nvd.nist.gov/developers/request-an-api-key) macht es zehnmal schneller.{hasKey ? " Ein Schlüssel ist hinterlegt." : " Noch kein Schlüssel hinterlegt."}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-wrap items-end gap-2">
-        <div className="grid gap-2"><Label htmlFor="nvd-key">NVD-API-Schlüssel</Label><Input id="nvd-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} className="w-80 font-mono" /></div>
-        <Button onClick={() => m.mutate({ key })} disabled={m.isPending || !key}>Speichern</Button>
-        {hasKey && <Button variant="outline" onClick={() => m.mutate({ clear: "1" })} disabled={m.isPending}>Schlüssel entfernen</Button>}
-      </CardContent>
-    </Card>
-  )
-}
-
-function NetbirdForm({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }) {
-  const [url, setUrl] = useState(s.url)
-  const [token, setToken] = useState("")
-  const [tech, setTech] = useState(s.techGroup)
-  const [lan, setLan] = useState(s.lanGroup)
-  const [box, setBox] = useState(s.boxGroup)
-  const m = useMutation({
-    mutationFn: ({ path, form }: { path: string; form?: Record<string, string> }) => post(path, form),
-    onSuccess: (r) => { toast.success(r.message); setToken(""); onSaved() },
-    onError: (e) => toast.error(e.message),
-  })
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Techniker-Stack (NetBird)</CardTitle>
-        <CardDescription>Der NetBird-Stack, in dem die Techniker sind. EX0 legt dort je Standort Netzwerk, Ressource und Router an, wenn der Fernzugriff eingeschaltet wird. Der API-Token gehört einem eigenen Admin-Benutzer des Stacks und lässt sich dort jederzeit widerrufen.{s.hasToken ? " Ein Token ist hinterlegt." : " Noch kein Token hinterlegt."}</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4 @3xl/main:grid-cols-2">
-        <div className="grid gap-2"><Label htmlFor="nb-url">Management-URL</Label><Input id="nb-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://viico.vpn.example.test" className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="nb-token">API-Token{s.hasToken ? " (leer lassen = unverändert)" : ""}</Label><Input id="nb-token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="nb-tech">Gruppe der Techniker</Label><Input id="nb-tech" value={tech} onChange={(e) => setTech(e.target.value)} className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="nb-lan">Gruppe der Kunden-LANs</Label><Input id="nb-lan" value={lan} onChange={(e) => setLan(e.target.value)} className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="nb-box">Gruppe der Boxen</Label><Input id="nb-box" value={box} onChange={(e) => setBox(e.target.value)} className="font-mono" /></div>
-        <div className="flex items-end gap-2">
-          <Button onClick={() => m.mutate({ path: "/api/settings/netbird", form: { url, token, tech_group: tech, lan_group: lan, box_group: box } })} disabled={m.isPending}>Speichern</Button>
-          <Button variant="outline" onClick={() => m.mutate({ path: "/api/settings/netbird/test" })} disabled={m.isPending || !s.hasToken}>Verbindung prüfen</Button>
-        </div>
-      </CardContent>
+      <CardHead icon={Bug} title="CVE-Abgleich" badge={<StateBadge cls="ok" label={hasKey ? "schnell, mit Schlüssel" : "läuft"} />}
+        hint="Gleicht jede erkannte Version mit NVD, OSV und der CISA-Liste ausgenutzter Lücken ab. Mit einem kostenlosen NVD-Schlüssel geht das zehnmal schneller."
+        action={
+          <FormDialog trigger={<Button size="sm" variant="outline"><Settings2 />{hasKey ? "Ändern" : "Schlüssel eintragen"}</Button>} title="NVD-Schlüssel" submit="Speichern" ready={!!key} onOpen={() => setKey("")} onSubmit={async () => { const r = await post("/api/settings/vuln", { key }); onSaved(); return r }}>
+            <Button asChild variant="outline" className="justify-self-start"><a href="https://nvd.nist.gov/developers/request-an-api-key" target="_blank" rel="noreferrer"><ExternalLink />Kostenlosen Schlüssel holen</a></Button>
+            <Field id="nvd-key" label="API-Schlüssel"><SecretInput id="nvd-key" value={key} onChange={setKey} stored={hasKey} /></Field>
+            {hasKey && <RemoveSecret title="NVD-Schlüssel entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/vuln", form: { clear: "1" } })}>Der Abgleich läuft weiter, nur langsamer.</RemoveSecret>}
+          </FormDialog>
+        } />
     </Card>
   )
 }
 
 // Read-only credentials for the endpoint manager. It is the only source that sees
 // inside a Windows machine; a scan sees only what a service announces on the wire.
-function PatchesForm({ d, onSaved }: { d: PatchesData; onSaved: () => void }) {
-  const [url, setUrl] = useState(d.baseUrl)
-  const [cid, setCid] = useState("")
-  const [sec, setSec] = useState("")
-  const m = useMutation({
-    mutationFn: (form: Record<string, string>) => post("/api/patches/credentials", form),
-    onSuccess: (r) => { toast.success(r.message); setSec(""); onSaved() },
-    onError: (e) => toast.error(e.message),
-  })
+function PatchesCard({ d, onSaved }: { d: PatchesData; onSaved: () => void }) {
+  const [v, setV] = useState({ baseUrl: "", clientId: "", clientSecret: "" })
+  const run = useRun(onSaved)
   const st = d.status
-  const ran = st?.at && !st.at.startsWith("0001")
+  const bad = d.orgErr || st?.error
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Patch-Stand der Windows-Maschinen (Action1)</CardTitle>
-        <CardDescription>
-          Der Endpunkt-Manager hat einen Agenten auf jeder Maschine und weiß, welche Anwendung in welcher Version läuft — das sieht ein Scan von außen nicht, weil eine Windows-Anwendung kein Banner ins Netz stellt. EX0 liest das stündlich und macht daraus Findings je Gerät.
-          Die Zugangsdaten gehören einem eigenen API-Benutzer nur mit Leserechten; verteilt wird nichts.{d.hasSecret ? " Ein Schlüssel ist hinterlegt." : " Noch kein Schlüssel hinterlegt."}
-          {" "}Welcher Kunde welche Organisation dort ist, wird auf der Kundenseite verknüpft — ohne Verknüpfung wird für einen Kunden nichts gelesen.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4 @3xl/main:grid-cols-2">
-        <div className="grid gap-2"><Label htmlFor="a1-url">API-Basis-URL</Label><Input id="a1-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://app.eu.action1.com/api/3.0" className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="a1-id">Client-ID{d.configured ? " (leer lassen = unverändert)" : ""}</Label><Input id="a1-id" value={cid} onChange={(e) => setCid(e.target.value)} autoComplete="off" className="font-mono" /></div>
-        <div className="grid gap-2"><Label htmlFor="a1-sec">Client-Secret{d.hasSecret ? " (leer lassen = unverändert)" : ""}</Label><Input id="a1-sec" type="password" autoComplete="off" value={sec} onChange={(e) => setSec(e.target.value)} className="font-mono" /></div>
-        <div className="flex items-end gap-2">
-          <Button onClick={() => m.mutate({ baseUrl: url, clientId: cid, clientSecret: sec })} disabled={m.isPending || (!cid && !d.configured)}>Speichern</Button>
-          {d.configured && <Button variant="outline" onClick={() => m.mutate({ baseUrl: url, clientId: "", clientSecret: "" })} disabled={m.isPending}>Zugang entfernen</Button>}
-        </div>
-        <div className="text-sm text-muted-foreground @3xl/main:col-span-2">
-          {d.orgErr ? <p className="text-destructive">Der Manager antwortet nicht: {d.orgErr}</p>
-            : !d.configured ? <p>Ohne Zugangsdaten wird nichts gelesen.</p>
-              : <p>{d.orgs?.length ?? 0} Organisation{(d.orgs?.length ?? 0) === 1 ? "" : "en"} sichtbar, {d.links?.length ?? 0} davon einem Kunden zugeordnet.{ran ? ` Letzter Abgleich: ${st.machines} Maschinen, ${st.matched} einem Gerät zugeordnet, ${st.findings} Finding${st.findings === 1 ? "" : "s"}.` : " Der erste Abgleich läuft kurz nach dem Start."}{st?.error ? ` Zuletzt mit Fehler: ${st.error}` : ""}</p>}
-        </div>
-      </CardContent>
+      <CardHead icon={MonitorCheck} title="Windows-Patchstand (Action1)" badge={!d.configured ? missing : bad ? <StateBadge cls="bad" label="Fehler" /> : <StateBadge cls="ok" label="liest" />}
+        hint="Action1 weiß, welche Anwendung in welcher Version auf einem Windows-PC läuft. EX0 liest das stündlich mit einem Benutzer, der nur lesen darf. Welche Organisation zu welchem Kunden gehört, steht auf der Kundenseite."
+        action={
+          <FormDialog trigger={setup(d.configured)} title="Action1" submit="Speichern" ready={!!v.baseUrl.trim() && (d.configured || (!!v.clientId && !!v.clientSecret))} onOpen={() => setV({ baseUrl: d.baseUrl, clientId: "", clientSecret: "" })} onSubmit={async () => { const r = await post("/api/patches/credentials", v); onSaved(); return r }}>
+            <Field id="a1-url" label="Adresse der API"><Input id="a1-url" value={v.baseUrl} onChange={(e) => setV({ ...v, baseUrl: e.target.value })} placeholder="https://app.eu.action1.com/api/3.0" className="font-mono" /></Field>
+            <Field id="a1-id" label="Client-ID"><Input id="a1-id" autoComplete="off" spellCheck={false} value={v.clientId} onChange={(e) => setV({ ...v, clientId: e.target.value })} placeholder={d.configured ? "hinterlegt" : ""} className="font-mono" /></Field>
+            <Field id="a1-sec" label="Client-Secret"><SecretInput id="a1-sec" value={v.clientSecret} onChange={(clientSecret) => setV({ ...v, clientSecret })} stored={d.hasSecret} /></Field>
+            {d.configured && <RemoveSecret title="Zugang zu Action1 entfernen?" onConfirm={() => run.mutate({ path: "/api/patches/credentials", form: { clear: "1" } })}>EX0 liest dann für keinen Kunden mehr den Patchstand.</RemoveSecret>}
+          </FormDialog>
+        } />
+      {d.configured && (
+        <CardContent className="text-sm text-muted-foreground">
+          {bad ? <span className="text-destructive">{bad}</span> : <>{d.links?.length ?? 0} von {count(d.orgs?.length ?? 0, "Organisation", "Organisationen")} einem Kunden zugeordnet{!isZero(st?.at) && <>, {st.matched} von {count(st.machines, "Maschine", "Maschinen")} einem Gerät. Gelesen <Ago t={st.at} /></>}</>}
+        </CardContent>
+      )}
     </Card>
   )
 }

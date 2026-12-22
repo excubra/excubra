@@ -185,11 +185,12 @@ export interface UpdatesData {
   Versions: string[] | null; Behind: number; Current: number; NoTarget: number; Catalog: CatalogStatus | null; Server: ServerUpdateStatus | null
 }
 export interface HostData {
-  View: HostRow; Row: HostRow; Box: BoxRow; Site: Site; Tenant: Tenant; Siblings: HostRow[] | null
+  View: HostRow; Row: HostRow; Box: Omit<BoxRow, "State">; Site: Site; Tenant: Tenant; Siblings: HostRow[] | null
   Windows: MaintenanceWindow[] | null; Form: { ICMP: boolean; TCPPort: number; HTTPURL: string; Kept: string[] }; Rounds: number; Failed: number; Availability: number
   Events: EventRow[] | null; Hours: HourBucket[] | null; Tab: string
 }
 export interface MaintenanceWindow { ID: string; Scope: string; TargetID: string; Until: string; Reason: string; SetBy: string; StartedAt?: string }
+export interface MaintenanceData { Windows: (MaintenanceWindow & { TargetName?: string })[] | null; Tenants: { ID: string; Name: string }[] | null; Sites: { ID: string; Name: string; TenantID: string }[] | null; Hosts: { ID: string; Name: string; Address: string }[] | null }
 export interface KeyRow { id: string; note: string; siteId: string; siteName: string; createdAt: string; expiresAt: string; usedAt: string | null; usedBy: string; revokedAt: string | null }
 export interface KeysData { keys: KeyRow[]; sites: { ID: string; Name: string }[] | null }
 export interface InstallerCommand { title: string; cmd: string }
@@ -201,7 +202,7 @@ export interface LogRow { eventId: string; occurredAt: string; receivedAt: strin
 export interface DeviceLogs { entries: LogRow[] | null; source: boolean; days: number; lastContact: string }
 export interface WebhookRow { id: string; name: string; url: string; enabled: boolean; createdAt: string }
 export interface UserRow { id: string; name: string; totp: boolean; disabled: boolean; locked: boolean; lockedUntil: string | null; failedLogins: number; createdAt: string }
-export interface AuditRow { ID: number; At: string; Actor: string; Action: string; Target: string; Summary: string }
+export interface AuditRow { ID: number; At: string; Actor: string; Action: string; Target: string; Summary: string; TargetName?: string; TargetHref?: string }
 export interface SearchHit { kind: string; id: string; title: string; sub: string; href: string; tenant: string }
 export interface ConnectorView {
   id: string; deviceId: string; kind: string; kindLabel: string; url: string; sealedBy: string; sealedAt: string; intervalS: number

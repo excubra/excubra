@@ -2,12 +2,16 @@ import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Sparkles } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead } from "@/components/card-head"
+import { Card, CardContent } from "@/components/ui/card"
+import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Ago } from "@/components/clock"
 import { Waiting } from "@/components/waiting"
+import { actorName } from "@/lib/audit"
 import { get, post, type SiteAI } from "@/lib/api"
+import { count } from "@/lib/format"
 
 // The AI's assessment of a site (ADR-0019): it reads the situation and says what
 // matters; nothing here executes anything.
@@ -27,17 +31,10 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
   return (
     <div className="flex flex-col gap-4">
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Sparkles className="size-4" />KI-Einschätzung{b && <Badge variant="outline" className={riskCls(b.Risk)}>Risiko {b.Risk}</Badge>}</CardTitle>
-          <CardDescription>
-            Das Modell liest das Lagebild dieses Standorts, Geräte, Dienste, Findings, Ereignisse, Konnektor-Facts, und sagt, was zählt. Es führt nichts aus. Jeder Aufruf steht im Audit.
-            {d.scope !== "facts" && <> · <span className="text-foreground">Für diesen Kunden ist die KI aus</span>, einschalten unter <Link className="underline" to={`/tenants/${tenantId}`}>Kunde</Link>.</>}
-            {!d.available && <> · Kein Anbieter eingetragen: <Link className="underline" to="/settings">Einstellungen</Link>.</>}
-          </CardDescription>
-          <CardAction>
-            <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || d.busy || !d.available || d.scope !== "facts"}>{d.busy ? "läuft …" : "Jetzt einschätzen"}</Button>
-          </CardAction>
-        </CardHeader>
+        <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={riskCls(b.Risk)}>Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
+          hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}
+          action={!d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">Anbieter einrichten</Link></Button> : d.scope !== "facts" ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
+            : <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || d.busy}>{d.busy && <Spinner />}{d.busy ? "liest …" : "Jetzt einschätzen"}</Button>} />
         {b ? (
           <CardContent className="flex flex-col gap-4">
             <p className="max-w-[80ch] text-sm">{b.Summary}</p>
@@ -50,21 +47,18 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
                   </li>
                 ))}
               </ol>
-            ) : <p className="text-sm text-muted-foreground">Keine Prioritäten, nichts Dringendes.</p>}
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span><Ago t={b.At} /> · {b.Provider} {b.Model} · {Math.round(b.PromptBytes / 1024)} KB gesendet · {Math.round(b.DurationMS / 1000)} s · angefragt von {b.RequestedBy}</span>
-              {d.findings > 0 && <Link className="underline" to="/findings">{d.findings} Findings vom Modell offen</Link>}
-            </div>
+            ) : <p className="text-sm text-muted-foreground">Nichts Dringendes.</p>}
+            {d.findings > 0 && <Button size="sm" variant="outline" className="self-start" asChild><Link to={`/findings?site=${siteId}`}>{count(d.findings, "Befund der KI", "Befunde der KI")}</Link></Button>}
           </CardContent>
         ) : (
-          <CardContent><p className="text-sm text-muted-foreground">{d.scope === "facts" && d.available ? "Noch keine Einschätzung. Nachts um fünf kommt die erste, oder oben rechts jetzt anfordern." : "Noch keine Einschätzung."}</p></CardContent>
+          <CardContent className="text-sm text-muted-foreground">{!d.available ? "Kein KI-Anbieter eingerichtet." : d.scope !== "facts" ? "Für diesen Kunden aus." : "Noch keine Einschätzung."}</CardContent>
         )}
       </Card>
       {d.history.length > 1 && (
         <Card>
-          <CardHeader><CardTitle>Verlauf</CardTitle><CardDescription>Die letzten Einschätzungen, neueste zuerst.</CardDescription></CardHeader>
+          <CardHead title="Frühere" />
           <CardContent className="flex flex-col gap-2 text-sm">
-            {d.history.slice(1).map((h) => <div key={h.ID} className="grid grid-cols-[110px_80px_1fr] gap-3"><span className="text-muted-foreground"><Ago t={h.At} /></span><Badge variant="outline" className={riskCls(h.Risk) + " w-fit"}>{h.Risk}</Badge><span>{h.Summary}</span></div>)}
+            {d.history.slice(1).map((h) => <div key={h.ID} className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 sm:grid-cols-[110px_80px_1fr]"><span className="text-muted-foreground"><Ago t={h.At} /></span><Badge variant="outline" className={riskCls(h.Risk) + " w-fit"}>{h.Risk}</Badge><span className="col-span-full sm:col-span-1">{h.Summary}</span></div>)}
           </CardContent>
         </Card>
       )}

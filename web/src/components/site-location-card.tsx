@@ -2,7 +2,10 @@ import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { MapPin, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead, Fold } from "@/components/card-head"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent } from "@/components/ui/card"
+import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -57,28 +60,20 @@ export function SiteLocationCard({ site, map, onChanged }: { site: Site; map?: M
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><MapPin className="size-4" />Adresse</CardTitle>
-        <CardDescription>
-          Wo dieser Standort steht. Mit Adresse erscheint er auf der Karte unter Standorte, und bei einer Störung sieht man auf einen Blick, wo sie ist.
-          Die Koordinaten sucht der Server einmal bei OpenStreetMap und merkt sie sich; danach verlässt die Adresse das Haus nicht mehr.
-        </CardDescription>
-      </CardHeader>
+      <CardHead icon={MapPin} title="Adresse" badge={site.Located && <Badge variant="secondary">auf der Karte</Badge>} hint="Mit Adresse erscheint der Standort auf der Karte. Der Server sucht die Koordinaten einmal bei OpenStreetMap und merkt sie sich." />
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`addr-${site.ID}`}>Straße, PLZ und Ort</Label>
-          <div className="flex flex-wrap gap-2">
+          <Label htmlFor={`addr-${site.ID}`} className="sr-only">Straße, PLZ und Ort</Label>
+          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (address.trim()) search.mutate() }}>
             <Input id={`addr-${site.ID}`} value={address} onChange={(e) => setAddress(e.target.value)}
               placeholder="Musterweg 1, 12345 Musterstadt" className="min-w-0 flex-1" />
-            <Button variant="outline" onClick={() => search.mutate()} disabled={!address.trim() || search.isPending}>
-              <Search />{search.isPending ? "sucht …" : "Suchen"}
-            </Button>
-          </div>
+            <Button type="submit" variant="outline" disabled={!address.trim() || search.isPending}>{search.isPending ? <Spinner /> : <Search />}Suchen</Button>
+          </form>
         </div>
 
         {hits && hits.length > 1 && (
           <div className="flex flex-col gap-1 rounded-md border p-2">
-            <p className="px-1 text-xs text-muted-foreground">Mehrere Treffer. Welcher ist es?</p>
+            <p className="px-1 text-xs text-muted-foreground">Welche?</p>
             {hits.map((h) => (
               <button key={`${h.lat},${h.lon}`} type="button"
                 onClick={() => { setLat(String(h.lat)); setLon(String(h.lon)); setHits(null) }}
@@ -89,6 +84,7 @@ export function SiteLocationCard({ site, map, onChanged }: { site: Site; map?: M
           </div>
         )}
 
+        <Fold title={coords ? "Koordinaten" : "Koordinaten von Hand"}>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor={`lat-${site.ID}`}>Breitengrad</Label>
@@ -99,6 +95,7 @@ export function SiteLocationCard({ site, map, onChanged }: { site: Site; map?: M
             <Input id={`lon-${site.ID}`} value={lon} onChange={(e) => setLon(e.target.value)} placeholder="13.3777" inputMode="decimal" />
           </div>
         </div>
+        </Fold>
 
         {/* A preview only helps when there is something under the pin. With the
             drawn outlines alone, a single point on a country shape says nothing,
@@ -114,12 +111,8 @@ export function SiteLocationCard({ site, map, onChanged }: { site: Site; map?: M
 
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => save.mutate(undefined)} disabled={!dirty || save.isPending}>Speichern</Button>
-          {site.Located && (
-            <Button variant="outline" onClick={() => save.mutate(true)} disabled={save.isPending}>
-              <Trash2 />Von der Karte nehmen
-            </Button>
-          )}
-          {!coords && address.trim() && <span className="text-sm text-muted-foreground">Ohne Koordinaten wird die Adresse gespeichert, der Standort bleibt aber von der Karte weg.</span>}
+          {site.Located && <Button variant="ghost" onClick={() => save.mutate(true)} disabled={save.isPending}><Trash2 />Von der Karte nehmen</Button>}
+          {dirty && !coords && address.trim() && <span className="text-sm text-muted-foreground">Noch ohne Punkt auf der Karte</span>}
         </div>
       </CardContent>
     </Card>

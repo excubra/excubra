@@ -7,7 +7,8 @@ export function Clock() {
 }
 
 // Ago re-renders every second so "vor 29 s" stays true.
-export function Ago({ t }: { t?: string | null }) {
+// `bare` leaves the "vor" away, for a sentence that already says "seit".
+export function Ago({ t, bare }: { t?: string | null; bare?: boolean }) {
   const [, tick] = useState(0)
   useEffect(() => { const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i) }, [])
   if (!t || t.startsWith("0001-01-01")) return <>–</>
@@ -21,5 +22,5 @@ export function Ago({ t }: { t?: string | null }) {
   else if (s < 3600) out = `${Math.floor(s / 60)} min`
   else if (s < 172800) out = `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`
   else out = `${Math.floor(s / 86400)} Tagen` // dative: it is always read as "vor …" or "in …"
-  return <>{d < 0 ? `in ${out}` : `vor ${out}`}</>
+  return <>{bare ? out : d < 0 ? `in ${out}` : `vor ${out}`}</>
 }

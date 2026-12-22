@@ -85,7 +85,7 @@ function BackupOf({ g, b, now }: { g: Guest; b?: Backup; now: number }) {
 export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
   const now = useNow()
   const f = facts as Facts
-  if (!f || !f.version) return <p className="text-sm text-muted-foreground">Noch nichts gelesen. Die erste Lesung kommt mit dem nächsten Heartbeat nach dem Config-Pull.</p>
+  if (!f || !f.version) return <p className="text-sm text-muted-foreground">Noch nichts gelesen.</p>
   const nodes = f.nodes ?? [], guests = f.guests ?? [], storages = f.storages ?? [], disks = f.disks ?? [], pools = f.zfs ?? []
   const b = f.backup
   const running = guests.filter((g) => g.status === "running").length

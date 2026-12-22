@@ -2,7 +2,8 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { FileText, ScrollText } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead } from "@/components/card-head"
+import { Card, CardContent } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -10,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Ago } from "@/components/clock"
 import { Waiting } from "@/components/waiting"
 import { get, type DeviceLogs, type LogRow } from "@/lib/api"
-import { fmtDateTime, fmtShort } from "@/lib/format"
+import { count, fmtDateTime, fmtShort } from "@/lib/format"
 
 // The families of the contract (ADR-0023 §3). A family matches its kind and
 // every sub-kind: "auth" is auth.refused, auth.emergency, auth.device.new, …
@@ -72,13 +73,7 @@ export function SourceLogs({ deviceId, note }: { deviceId: string; note: string 
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ScrollText className="size-4" />Was die Anwendung meldet</CardTitle>
-        <CardDescription>
-          Letzter Kontakt <Ago t={d.lastContact} />. Die Anwendung schickt ihre Ereignisse selbst; was die Regeln daraus machen, steht unter Prävention.
-          {entries.length >= LIMIT ? ` Gezeigt werden die neuesten ${LIMIT} — für ältere den Zeitraum verkleinern oder nach Art filtern.` : ""}
-        </CardDescription>
-      </CardHeader>
+      <CardHead icon={ScrollText} title="Meldungen" sub={<>Letzter Kontakt <Ago t={d.lastContact} />{entries.length >= LIMIT ? `, die neuesten ${LIMIT}` : ""}</>} hint="Die Anwendung schickt ihre Ereignisse selbst. Was daran auffällt, steht unter Prävention." />
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Select value={family} onValueChange={setFamily}>
@@ -94,8 +89,8 @@ export function SourceLogs({ deviceId, note }: { deviceId: string; note: string 
               <SelectItem value="90">90 Tage</SelectItem>
             </SelectContent>
           </Select>
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Person, Adresse, Text" className="w-full sm:w-72" />
-          <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground">{shown.length} Einträge</span>
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Person, Adresse, Text" aria-label="Meldungen durchsuchen" className="w-full sm:w-72" />
+          <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground">{count(shown.length, "Eintrag", "Einträge")}</span>
         </div>
         <div className="max-h-[36rem] overflow-auto rounded-md border">
           <Table>

@@ -12,16 +12,15 @@ export function TaskState({ t }: { t: BoxTask }) {
 
 // Tasks of one box, newest first: what was asked, by whom, and what the box answered.
 export function TaskList({ tasks }: { tasks: BoxTask[] }) {
-  if (tasks.length === 0) return <p className="text-sm text-muted-foreground">Noch keine Aufgabe. Über „Aktionen“ oben rechts eine einreihen.</p>
+  if (tasks.length === 0) return <p className="text-sm text-muted-foreground">Keine</p>
   return (
     <ul className="divide-y">
       {tasks.map((t) => (
         <li key={t.ID} className="flex items-start gap-3 py-2 text-sm">
           <TaskState t={t} />
           <div className="min-w-0 flex-1">
-            <div className="font-medium">{taskLabel(t.Kind)} <span className="font-normal text-muted-foreground">· {t.IssuedBy.replace(/^console:/, "") || "System"} · {fmtDateTime(t.IssuedAt)}</span></div>
+            <div className="font-medium">{taskLabel(t.Kind)} </div><div className="text-xs text-muted-foreground">{t.IssuedBy.replace(/^console:/, "") || "System"}, {fmtDateTime(t.IssuedAt)}</div>
             {t.Detail && <div className="text-xs text-muted-foreground">{t.Detail}</div>}
-            {t.DoneAt && <div className="text-xs text-muted-foreground">gemeldet {fmtDateTime(t.DoneAt)}</div>}
           </div>
         </li>
       ))}
@@ -31,7 +30,7 @@ export function TaskList({ tasks }: { tasks: BoxTask[] }) {
 
 // Heartbeat notes: the agent's own words for an operator (rollbacks, refused updates, NetBird).
 export function NoteList({ notes }: { notes: BoxNote[] }) {
-  if (notes.length === 0) return <p className="text-sm text-muted-foreground">Keine Meldung. Die Box hatte nichts zu beanstanden.</p>
+  if (notes.length === 0) return <p className="text-sm text-muted-foreground">Keine</p>
   return (
     <ul className="divide-y">
       {notes.map((n) => (

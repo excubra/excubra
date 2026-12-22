@@ -1,9 +1,12 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "react-router"
 import { ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead } from "@/components/card-head"
+import { Confirm } from "@/components/confirm"
+import { StateBadge } from "@/components/status"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Waiting } from "@/components/waiting"
@@ -33,21 +36,14 @@ export function PatchOrgCard({ tenantId, tenantName }: { tenantId: string; tenan
   const taken = new Set((d.links ?? []).filter((l) => l.tenantId !== tenantId).map((l) => l.orgId))
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4" />Patch-Stand der Windows-Maschinen</CardTitle>
-        <CardDescription>
-          Der Scan liest Banner aus dem Netz, und eine Windows-Anwendung hat keines. Der Endpunkt-Manager hat einen Agenten auf der Maschine und weiß es genau.
-          Verknüpft man diesen Kunden mit seiner Organisation dort, erscheinen fehlende Updates und bekannte Lücken je Gerät unter <Link className="underline" to="/findings">Prävention</Link>.
-          Es wird nur gelesen; verteilt wird nichts.
-        </CardDescription>
-      </CardHeader>
+      <CardHead icon={ShieldCheck} title="Windows-Patchstand" badge={current ? <StateBadge cls="ok" label="verknüpft" /> : <Badge variant="secondary">nicht verknüpft</Badge>} hint="Welche Organisation in Action1 zu diesem Kunden gehört. Danach stehen fehlende Updates und Lücken bei jedem Gerät. Es wird nur gelesen." />
       <CardContent className="flex flex-col gap-3">
-        {d.orgErr && <p className="text-sm text-destructive">Die Organisationen lassen sich gerade nicht lesen: {d.orgErr}</p>}
+        {d.orgErr && <p className="text-sm text-destructive">{d.orgErr}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <Select value={chosen} onValueChange={setPick}>
-            <SelectTrigger className="w-full sm:w-80"><SelectValue placeholder="Organisation wählen" /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-80" aria-label={`Organisation von ${tenantName}`}><SelectValue placeholder="Organisation wählen" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>— nicht verknüpft —</SelectItem>
+              <SelectItem value={NONE}>nicht verknüpft</SelectItem>
               {(d.orgs ?? []).map((o) => (
                 <SelectItem key={o.id} value={o.id} disabled={taken.has(o.id)}>
                   {o.name}{taken.has(o.id) ? " · schon vergeben" : ""}
@@ -55,21 +51,10 @@ export function PatchOrgCard({ tenantId, tenantName }: { tenantId: string; tenan
               ))}
             </SelectContent>
           </Select>
-          <Button size="sm" disabled={m.isPending || chosen === (current?.orgId ?? NONE)}
-            onClick={() => m.mutate(chosen === NONE ? "" : chosen)}>
-            {chosen === NONE && current ? "Verknüpfung lösen" : "Verknüpfen"}
-          </Button>
+          {chosen !== (current?.orgId ?? NONE) && (chosen === NONE
+            ? <Confirm title="Verknüpfung lösen?" action="Lösen" onConfirm={() => m.mutate("")} trigger={<Button disabled={m.isPending}>Lösen</Button>}>Für {tenantName} wird dann kein Patchstand mehr gelesen.</Confirm>
+            : <Button disabled={m.isPending} onClick={() => m.mutate(chosen)}>Verknüpfen</Button>)}
         </div>
-        {current ? (
-          <p className="text-sm text-muted-foreground">{tenantName} liest aus „{current.orgName}". Der Abgleich läuft stündlich.</p>
-        ) : (
-          <p className="text-sm text-muted-foreground">Noch nicht verknüpft. Ohne Verknüpfung wird für diesen Kunden nichts gelesen.</p>
-        )}
-        {d.status?.unmatched?.length ? (
-          <p className="text-sm text-muted-foreground">
-            {d.status.unmatched.length} Maschine{d.status.unmatched.length === 1 ? "" : "n"} ohne Gerät — unten in der Liste, dort lässt sich das Gerät auswählen.
-          </p>
-        ) : null}
       </CardContent>
     </Card>
   )

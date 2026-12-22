@@ -4,7 +4,8 @@ import { Link } from "react-router"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { CardHead } from "@/components/card-head"
+import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Ago } from "@/components/clock"
@@ -37,19 +38,12 @@ export function PatchMachines({ tenantId }: { tenantId: string }) {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Maschinen im Endpunkt-Manager</CardTitle>
-        <CardDescription>
-          {machines.length} Maschine{machines.length === 1 ? "" : "n"}, {machines.length - orphans} einem Gerät zugeordnet.
-          {orphans > 0 ? " Die ohne Gerät stehen oben: Ihr Name drüben passt zu keinem Gerät, das eine Box gesehen hat — such das richtige aus, dann bleibt die Zuweisung." : " Alles zugeordnet."}
-          {" "}Der Patch-Stand steht dann beim Gerät, nicht in einem zweiten Portal.
-        </CardDescription>
-      </CardHeader>
+      <CardHead title="Windows-Maschinen" badge={<><Badge variant="secondary">{machines.length}</Badge>{orphans > 0 && <Badge variant="outline" className="border-destructive/40 text-destructive">{orphans} ohne Gerät</Badge>}</>} hint="Zugeordnet wird über den Namen. Passt er nicht, hier das Gerät auswählen, das bleibt dann so." />
       <CardContent className="overflow-x-auto">
         <Table>
           <TableHeader><TableRow>
             <TableHead>Maschine</TableHead><TableHead>Agent</TableHead><TableHead>Lücken</TableHead>
-            <TableHead>Updates</TableHead><TableHead>Gerät in EX0</TableHead>
+            <TableHead>Updates</TableHead><TableHead>Gerät</TableHead>
           </TableRow></TableHeader>
           <TableBody>
             {machines.map((x: PatchMachine) => (
@@ -80,9 +74,9 @@ export function PatchMachines({ tenantId }: { tenantId: string }) {
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <Select defaultValue={x.deviceId || NONE} onValueChange={(v) => m.mutate({ endpoint: x.endpointId, device: v === NONE ? "" : v })}>
-                        <SelectTrigger className="w-64"><SelectValue placeholder="Gerät wählen" /></SelectTrigger>
+                        <SelectTrigger className="w-64" aria-label={`Gerät zu ${x.name}`}><SelectValue placeholder="Gerät wählen" /></SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={NONE}>— kein Gerät —</SelectItem>
+                          <SelectItem value={NONE}>kein Gerät</SelectItem>
                           {devices.map((d) => (
                             <SelectItem key={d.id} value={d.id}>{d.name}{d.ip ? ` · ${d.ip}` : ""}</SelectItem>
                           ))}

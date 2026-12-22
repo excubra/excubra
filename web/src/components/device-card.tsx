@@ -39,7 +39,7 @@ export function DeviceCardView({ devices, onToggle, busy, onOpen }: {
           {r.Monitored && <div className="px-4"><PingCell ping={r.Ping} /></div>}
           <div className="mt-auto flex items-center justify-between gap-2 px-4 text-xs text-muted-foreground">
             <span className="truncate">{r.Vendor || "Hersteller unbekannt"}</span>
-            <span className={cn("shrink-0", r.GoneAt && "text-destructive")}>{r.GoneAt ? <>weg seit <Ago t={r.GoneAt} /></> : `seit ${fmtShort(r.FirstSeen)}`}</span>
+            <span className={cn("shrink-0", r.GoneAt && "text-destructive")}>{r.GoneAt ? <>weg seit <Ago t={r.GoneAt} bare /></> : `seit ${fmtShort(r.FirstSeen)}`}</span>
           </div>
         </Card>
       ))}

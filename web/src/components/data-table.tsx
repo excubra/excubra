@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react"
+import { useState, type MouseEvent, type ReactNode } from "react"
+import { Link, useNavigate } from "react-router"
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel,
   useReactTable, type ColumnDef, type PaginationState, type RowSelectionState, type SortingState, type Row,
 } from "@tanstack/react-table"
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search } from "lucide-react"
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X } from "lucide-react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,8 +14,9 @@ import { Waiting } from "@/components/waiting"
 import { cn } from "@/lib/utils"
 
 // What a column may say about itself: alignment, and the classes that let it step
-// aside on a narrow screen (meta: { className: "hidden md:table-cell" }).
-type ColMeta = { align?: string; className?: string }
+// aside on a narrow screen (meta: { className: "hidden md:table-cell" }). `link` marks the
+// cell that carries the row's link; without it that is the first one.
+type ColMeta = { align?: string; className?: string; link?: boolean }
 const meta = (def: { meta?: unknown }): ColMeta | undefined => def.meta as ColMeta | undefined
 
 // The one table for the console: sortable, searchable, paginated, optional row selection.
@@ -22,16 +24,23 @@ const meta = (def: { meta?: unknown }): ColMeta | undefined => def.meta as ColMe
 // in memory; the server keeps the queries, the browser keeps the interaction fast.
 export function DataTable<T>({
   columns, data, search, searchPlaceholder = "Filtern …", toolbar, pageSize = 25, emptyTitle = "Nichts da", emptyText,
-  query, onRowClick, rowClass, selection, footer, initialSort,
+  query, rowTo, rowClass, selection, footer, initialSort, emptyAction,
 }: {
   columns: ColumnDef<T, unknown>[]; data: T[]; search?: (row: T) => string; searchPlaceholder?: string; toolbar?: ReactNode; pageSize?: number
   emptyTitle?: string; emptyText?: ReactNode
   /** The request behind the rows. Without its answer the table is not empty, it is unknown. */
   query?: { data: unknown; error: unknown }
-  onRowClick?: (row: T) => void; rowClass?: (row: T) => string
+  /** Where a row leads. The first cell carries the link, so the keyboard and a new tab work too. */
+  rowTo?: (row: T) => string; rowClass?: (row: T) => string; emptyAction?: ReactNode
   /** Rows can be ticked. The page keeps the ids, never row numbers: the list behind them changes with every poll and every filter. */
   selection?: { id: (row: T) => string; ids: string[]; onChange: (ids: string[]) => void }; footer?: ReactNode; initialSort?: SortingState
 }) {
+  const navigate = useNavigate()
+  const open = (e: MouseEvent, to: string) => {
+    if ((e.target as HTMLElement).closest("button,a,input,label,[role=switch],[role=menuitem],[role=checkbox]") || window.getSelection()?.toString()) return
+    if (e.metaKey || e.ctrlKey || e.button === 1) window.open(to, "_blank", "noopener")
+    else if (e.button === 0) navigate(to)
+  }
   const [sorting, setSorting] = useState<SortingState>(initialSort ?? [])
   const [globalFilter, setGlobalFilter] = useState("")
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
@@ -56,6 +65,12 @@ export function DataTable<T>({
   const total = table.getFilteredRowModel().rows.length
   const ticked = selection ? table.getSelectedRowModel().rows.length : 0 // also those the search hides: actions work on all of them
   const unanswered = !!query && query.data === undefined
+  const nothing = data.length === 0 // then there is nothing to search, sort or count either
+  const linkId = (columns.find((c) => meta(c)?.link) ?? columns[selection ? 1 : 0])?.id // which cell carries the row's link
+  if (nothing) {
+    if (unanswered) return <Waiting q={query} className="h-40" />
+    return <Empty className="border py-10"><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle>{emptyText && <EmptyDescription>{emptyText}</EmptyDescription>}</EmptyHeader>{emptyAction}</Empty>
+  }
   return (
     <div className="flex flex-col gap-3">
       {(search || toolbar) && (
@@ -63,7 +78,8 @@ export function DataTable<T>({
           {search && (
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={globalFilter} onChange={(e) => table.setGlobalFilter(e.target.value)} placeholder={searchPlaceholder} className="h-8 w-full pl-8" />
+              <Input value={globalFilter} onChange={(e) => table.setGlobalFilter(e.target.value)} placeholder={searchPlaceholder} aria-label={searchPlaceholder} className="h-8 w-full pr-8 pl-8" />
+              {globalFilter && <Button variant="ghost" size="icon-xs" aria-label="Suche leeren" className="absolute top-1/2 right-1 -translate-y-1/2" onClick={() => table.setGlobalFilter("")}><X /></Button>}
             </div>
           )}
           {toolbar}
@@ -76,12 +92,15 @@ export function DataTable<T>({
               <TableRow key={hg.id}>
                 {hg.headers.map((h) => {
                   const sorted = h.column.getIsSorted()
+                  const label = h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())
+                  const right = meta(h.column.columnDef)?.align === "right"
                   return (
-                    <TableHead key={h.id} className={cn(h.column.getCanSort() && "cursor-pointer select-none", meta(h.column.columnDef)?.align === "right" && "text-right", meta(h.column.columnDef)?.className)} onClick={h.column.getCanSort() ? h.column.getToggleSortingHandler() : undefined}>
-                      <span className="inline-flex items-center gap-1">
-                        {h.isPlaceholder ? null : flexRender(h.column.columnDef.header, h.getContext())}
-                        {sorted === "asc" && <ArrowUp className="size-3" />}{sorted === "desc" && <ArrowDown className="size-3" />}
-                      </span>
+                    <TableHead key={h.id} aria-sort={sorted ? (sorted === "asc" ? "ascending" : "descending") : undefined} className={cn(right && "text-right", meta(h.column.columnDef)?.className)}>
+                      {h.column.getCanSort()
+                        ? <button type="button" onClick={h.column.getToggleSortingHandler()} className={cn("group/sort -mx-1 inline-flex h-8 items-center gap-1 rounded px-1 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50", right && "flex-row-reverse")}>
+                            {label}{sorted === "asc" ? <ArrowUp className="size-3" /> : sorted === "desc" ? <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-0 group-hover/sort:opacity-50" />}
+                          </button>
+                        : label}
                     </TableHead>
                   )
                 })}
@@ -89,22 +108,28 @@ export function DataTable<T>({
             ))}
           </TableHeader>
           <TableBody>
-            {rows.length ? rows.map((row) => (
-              <TableRow key={row.id} data-state={row.getIsSelected() && "selected"} className={cn(onRowClick && "cursor-pointer", rowClass?.(row.original))} onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest("button,a,input,[role=switch],[role=menuitem]")) return; onRowClick(row.original) } : undefined}>
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id} className={cn(meta(cell.column.columnDef)?.align === "right" && "text-right tabular-nums", meta(cell.column.columnDef)?.className)}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                ))}
-              </TableRow>
-            )) : (
-              <TableRow><TableCell colSpan={columns.length} className="h-40">
-                {unanswered ? <Waiting q={query} className="h-full" /> : <Empty className="py-6"><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle>{emptyText && <EmptyDescription>{emptyText}</EmptyDescription>}</EmptyHeader></Empty>}
-              </TableCell></TableRow>
+            {rows.length ? rows.map((row) => {
+              const to = rowTo?.(row.original)
+              return (
+                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"} className={cn(to && "cursor-pointer", rowClass?.(row.original))} onClick={to ? (e) => open(e, to) : undefined} onAuxClick={to ? (e) => open(e, to) : undefined}>
+                  {row.getVisibleCells().map((cell) => {
+                    const inner = flexRender(cell.column.columnDef.cell, cell.getContext())
+                    return (
+                      <TableCell key={cell.id} className={cn(meta(cell.column.columnDef)?.align === "right" && "text-right tabular-nums", meta(cell.column.columnDef)?.className)}>
+                        {to && cell.column.id === linkId ? <Link to={to} className="block rounded outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{inner}</Link> : inner}
+                      </TableCell>
+                    )
+                  })}
+                </TableRow>
+              )
+            }) : (
+              <TableRow><TableCell colSpan={columns.length} className="h-28 text-center text-muted-foreground">Nichts passt zur Suche. <Button variant="link" size="sm" className="px-1" onClick={() => table.setGlobalFilter("")}>Suche leeren</Button></TableCell></TableRow>
             )}
           </TableBody>
         </Table>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>{[ticked > 0 && `${ticked} ausgewählt`, !unanswered && `${total} Zeile${total === 1 ? "" : "n"}`].filter(Boolean).join(" · ")}</span>
+        {(ticked > 0 || total > pageSize || globalFilter) && <span>{[ticked > 0 && `${ticked} ausgewählt`, globalFilter ? `${total} von ${data.length}` : total > pageSize && `${total} Zeilen`].filter(Boolean).join(" · ")}</span>}
         {footer}
         <div className="ml-auto flex items-center gap-2">
           {total > pageSize && (
@@ -115,10 +140,10 @@ export function DataTable<T>({
                 <SelectContent>{[10, 25, 50, 100, 250].map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}</SelectContent>
               </Select>
               <span className="tabular-nums">{table.getState().pagination.pageIndex + 1}/{table.getPageCount()}</span>
-              <Button variant="outline" size="icon-sm" className="hidden sm:inline-flex" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}><ChevronsLeft /></Button>
-              <Button variant="outline" size="icon-sm" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}><ChevronLeft /></Button>
-              <Button variant="outline" size="icon-sm" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}><ChevronRight /></Button>
-              <Button variant="outline" size="icon-sm" className="hidden sm:inline-flex" onClick={() => table.setPageIndex(table.getPageCount() - 1)} disabled={!table.getCanNextPage()}><ChevronsRight /></Button>
+              <Button variant="outline" size="icon-sm" aria-label="Erste Seite" className="hidden sm:inline-flex" onClick={() => table.setPageIndex(0)} disabled={!table.getCanPreviousPage()}><ChevronsLeft /></Button>
+              <Button variant="outline" size="icon-sm" aria-label="Zurück" onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}><ChevronLeft /></Button>
+              <Button variant="outline" size="icon-sm" aria-label="Weiter" onClick={() => table.nextPage()} disabled={!table.getCanNextPage()}><ChevronRight /></Button>
+              <Button variant="outline" size="icon-sm" aria-label="Letzte Seite" className="hidden sm:inline-flex" onClick={() => table.setPageIndex(table.getPageCount() - 1)} disabled={!table.getCanNextPage()}><ChevronsRight /></Button>
             </>
           )}
         </div>

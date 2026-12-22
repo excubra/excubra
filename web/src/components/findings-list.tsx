@@ -1,71 +1,110 @@
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { Link } from "react-router"
-import { useMutation } from "@tanstack/react-query"
-import { Check, ShieldAlert, Undo2 } from "lucide-react"
+import { Check, ChevronRight, ShieldCheck, Undo2 } from "lucide-react"
 import { toast } from "sonner"
+import { AckDialog, undoAck, type AckTarget } from "@/components/ack-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Ago } from "@/components/clock"
-import { post, type FindingView } from "@/lib/api"
+import { failText, type FindingView } from "@/lib/api"
 import { fmtDateTime } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
-export const SEVERITY: Record<FindingView["severity"], { label: string; cls: string }> = {
+const SEVERITY: Record<FindingView["severity"], { label: string; cls: string }> = {
   high: { label: "hoch", cls: "border-destructive/50 text-destructive" },
   medium: { label: "mittel", cls: "border-foreground/40 text-foreground" },
   low: { label: "niedrig", cls: "text-muted-foreground" },
 }
 
-export function SeverityBadge({ s }: { s: FindingView["severity"] }) {
-  return <Badge variant="outline" className={"shrink-0 " + SEVERITY[s].cls}>{SEVERITY[s].label}</Badge>
+export function SeverityBadge({ s, className }: { s: FindingView["severity"]; className?: string }) {
+  return <Badge variant="outline" className={cn("w-16 shrink-0", SEVERITY[s].cls, className)}>{SEVERITY[s].label}</Badge>
 }
 
-// Findings, worst first. Each can be acknowledged with a note, like every other problem.
-export function FindingsList({ items, onChanged, showDevice = true, emptyText = "Die Regeln haben nichts zu beanstanden." }: { items: FindingView[]; onChanged: () => void; showDevice?: boolean; emptyText?: string }) {
-  const [ack, setAck] = useState<FindingView | null>(null)
-  const [note, setNote] = useState("")
-  const m = useMutation({
-    mutationFn: ({ path, form }: { path: string; form: Record<string, string> }) => post(path, form),
-    onSuccess: (r) => { toast.success(r.message); setAck(null); setNote(""); onChanged() },
-    onError: (e) => toast.error(e.message),
-  })
-  if (items.length === 0) return <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><ShieldAlert /></EmptyMedia><EmptyTitle>Nichts offen</EmptyTitle><EmptyDescription>{emptyText}</EmptyDescription></EmptyHeader></Empty>
+const target = (f: FindingView): AckTarget => ({ kind: "finding", id: f.id, since: f.firstSeen, title: f.title })
+
+// Findings as a list to work through: one line each, the detail one click away, a tick to
+// take several at once. With `byDevice` they stand under the device they belong to, because
+// that is what somebody walks to.
+export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = "Nichts offen" }: { items: FindingView[]; onChanged: () => void; byDevice?: boolean; emptyTitle?: string }) {
+  const [ack, setAck] = useState<AckTarget[]>([])
+  const [ticked, setTicked] = useState<string[]>([])
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const groups = useMemo(() => {
+    const by = new Map<string, FindingView[]>()
+    for (const f of items) { const k = byDevice ? f.deviceId || f.siteId : ""; by.set(k, [...(by.get(k) ?? []), f]) }
+    return [...by.values()]
+  }, [items, byDevice])
+  if (items.length === 0) {
+    return <Empty className="py-8"><EmptyHeader><EmptyMedia variant="icon"><ShieldCheck /></EmptyMedia><EmptyTitle>{emptyTitle}</EmptyTitle></EmptyHeader></Empty>
+  }
+  const can = items.filter((f) => !f.ack && !f.resolvedAt)
+  const picked = can.filter((f) => ticked.includes(f.id))
+  const tick = (ids: string[], on: boolean) => setTicked((t) => on ? [...new Set([...t, ...ids])] : t.filter((x) => !ids.includes(x)))
+  const row = (f: FindingView) => {
+    const shown = open[f.id] ?? (!byDevice && items.length <= 3)
+    return (
+      <li key={f.id} className={f.ack || f.resolvedAt ? "opacity-70" : ""}>
+        <div className="flex items-start gap-2 px-3 py-1.5 transition-colors hover:bg-muted/40">
+          {!f.ack && !f.resolvedAt && <span className="flex h-7 items-center"><Checkbox checked={ticked.includes(f.id)} onCheckedChange={(on) => tick([f.id], !!on)} aria-label={`${f.title} auswählen`} /></span>}
+          <button type="button" aria-expanded={shown} onClick={() => setOpen((o) => ({ ...o, [f.id]: !shown }))} className="flex min-h-7 min-w-0 flex-1 items-start gap-2 rounded py-0.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+            <SeverityBadge s={f.severity} className="mt-px" />
+            <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{f.title}
+              {f.ackLapsed && <Badge variant="outline" className="ml-2 border-destructive/40 text-destructive">wieder offen</Badge>}
+              {f.awaySince && <Badge variant="secondary" className="ml-2">Gerät aus</Badge>}
+            </span>
+            <span className="mt-0.5 hidden shrink-0 text-xs text-muted-foreground sm:block">{f.resolvedAt ? <>behoben <Ago t={f.resolvedAt} /></> : f.ack ? <>quittiert <Ago t={f.ack.at} /></> : <Ago t={f.firstSeen} />}</span>
+            <ChevronRight className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", shown && "rotate-90")} />
+          </button>
+          {!f.resolvedAt && (f.ack
+            ? <Button variant="ghost" size="icon-sm" title="Quittierung zurücknehmen" aria-label={`Quittierung zurücknehmen: ${f.title}`} onClick={() => { undoAck({ kind: "finding", id: f.id }).then(onChanged, (e) => toast.error(failText(e))) }}><Undo2 /></Button>
+            : <Button variant="outline" size="icon-sm" title="Quittieren" aria-label={`Quittieren: ${f.title}`} onClick={() => setAck([target(f)])}><Check /></Button>)}
+        </div>
+        {shown && (
+          <div className="flex flex-col gap-1.5 px-3 pb-3 text-sm sm:pl-10">
+            <p className="max-w-[80ch] wrap-anywhere text-muted-foreground">{f.detail}</p>
+            {f.ackLapsed && <p>War quittiert von {f.ackLapsed.actor}{f.ackLapsed.note ? `: „${f.ackLapsed.note}“` : ""}. {f.ackLapsed.why}.</p>}
+            {f.ack && <p>{f.ack.actor}{f.ack.note ? `: „${f.ack.note}“` : " hat quittiert"}</p>}
+            <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+              {f.source && <span>{f.source}</span>}
+              <span>seit {fmtDateTime(f.firstSeen)}</span>
+              {f.resolvedAt ? <span>behoben {fmtDateTime(f.resolvedAt)}</span> : f.awaySince ? <span>Gerät zuletzt im Netz <Ago t={f.awaySince} /></span> : <span>geprüft <Ago t={f.lastSeen} /></span>}
+            </p>
+          </div>
+        )}
+      </li>
+    )
+  }
   return (
     <>
-      <ul className="flex flex-col gap-2">
-        {items.map((f) => (
-          <li key={f.id} className={"rounded-md border px-3 py-2 " + (f.resolvedAt ? "opacity-60" : f.ack ? "opacity-70" : f.severity === "high" ? "border-destructive/40" : "")}>
-            <div className="flex flex-wrap items-start gap-2">
-              <SeverityBadge s={f.severity} />
-              <div className="min-w-0 flex-1">
-                <div className="font-medium">{f.title}</div>
-                <div className="text-xs text-muted-foreground">
-                  {showDevice && <><Link to={`/devices/${f.deviceId}?tab=praevention`} className="hover:underline">{f.device || f.deviceId}</Link>{f.ownBox && <span title="Unsere eigene Box in diesem Netz. Der Kunde muss hier nichts tun."> (EX0-Box)</span>} · {f.tenant}{f.site ? ` · ${f.site}` : ""} · </>}{f.source ? <>{f.source} · </> : null}
-                  {f.resolvedAt ? <>behoben {fmtDateTime(f.resolvedAt)}, bestand seit {fmtDateTime(f.firstSeen)}</> : <>seit <Ago t={f.firstSeen} /> · zuletzt bestätigt <Ago t={f.lastSeen} /></>}
-                  {f.ack && <> · quittiert von {f.ack.actor} <Ago t={f.ack.at} />{f.ack.note ? ` · „${f.ack.note}“` : ""}</>}
-                </div>
-                {f.ackLapsed && <div className="mt-0.5 text-xs text-foreground">Wieder offen: {f.ackLapsed.why}. War quittiert von {f.ackLapsed.actor} <Ago t={f.ackLapsed.at} />{f.ackLapsed.note ? ` · „${f.ackLapsed.note}“` : ""}</div>}
-                {f.awaySince && <div className="mt-0.5 text-xs text-muted-foreground">Gerät zuletzt im Netz <Ago t={f.awaySince} />, seitdem nicht neu geprüft.</div>}
-                <p className="mt-1 text-sm text-muted-foreground">{f.detail}</p>
+      {groups.map((g) => {
+        const f = g[0]
+        const ids = g.filter((x) => !x.ack && !x.resolvedAt).map((x) => x.id)
+        const on = ids.filter((x) => ticked.includes(x)).length
+        return (
+          <div key={f.deviceId || f.siteId} className="border-b last:border-b-0">
+            {byDevice && (
+              <div className="flex items-center gap-2 bg-muted/20 px-3 py-1.5">
+                {ids.length > 0 && <Checkbox checked={on === ids.length ? true : on ? "indeterminate" : false} onCheckedChange={(c) => tick(ids, !!c)} aria-label={`Alles an ${f.device || f.site} auswählen`} />}
+                {f.deviceId ? <Link to={`/devices/${f.deviceId}?tab=praevention`} className="truncate text-sm font-medium hover:underline">{f.device || f.deviceId}</Link> : <span className="truncate text-sm font-medium">{f.site || f.tenant}</span>}
+                {f.ownBox && <Badge variant="secondary" title="Unsere eigene Box. Der Kunde muss hier nichts tun.">unsere Box</Badge>}
+                {f.deviceId && f.site && <span className="truncate text-xs text-muted-foreground">{f.site}</span>}
+                <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{g.length}</span>
               </div>
-              {!f.resolvedAt && (f.ack
-                ? <Button variant="ghost" size="icon" className="size-8" title="Quittierung zurücknehmen" onClick={() => m.mutate({ path: "/api/ack/delete", form: { kind: "finding", id: f.id } })}><Undo2 /></Button>
-                : <Button variant="outline" size="sm" onClick={() => setAck(f)}><Check />Quittieren</Button>)}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <Dialog open={ack !== null} onOpenChange={(o) => { if (!o) setAck(null) }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Finding quittieren</DialogTitle><DialogDescription>{ack?.title}. Bleibt sichtbar, zählt aber nicht mehr als offen. Verschwindet die Ursache oder wird es schlimmer, verfällt die Quittierung von selbst.</DialogDescription></DialogHeader>
-          <p className="text-sm text-muted-foreground">Schon behoben? Dann nicht quittieren. Die nächste Prüfung schließt das Finding von selbst, wenn die Ursache weg ist.</p>
-          <div className="grid gap-2"><Label htmlFor="fnd-note">Notiz (optional)</Label><Input id="fnd-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="z. B. bewusst so, Kunde will Fernwartung über WAN" maxLength={200} /></div>
-          <DialogFooter><Button variant="outline" onClick={() => setAck(null)}>Abbrechen</Button><Button onClick={() => ack && m.mutate({ path: "/api/ack", form: { kind: "finding", id: ack.id, since: ack.firstSeen, note } })} disabled={m.isPending}>Quittieren</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
+            )}
+            <ul className="divide-y">{g.map(row)}</ul>
+          </div>
+        )
+      })}
+      {picked.length > 0 && (
+        <div className="sticky bottom-2 z-20 mx-2 my-2 flex items-center gap-2 rounded-xl bg-popover p-2 pl-3 text-sm shadow-lg ring-1 ring-foreground/20">
+          <span className="tabular-nums">{picked.length} ausgewählt</span>
+          <Button size="sm" className="ml-auto" onClick={() => setAck(picked.map(target))}><Check />Quittieren</Button>
+          <Button size="sm" variant="ghost" onClick={() => setTicked([])}>Abwählen</Button>
+        </div>
+      )}
+      <AckDialog targets={ack} onClose={() => setAck([])} onDone={() => { setTicked([]); onChanged() }} />
     </>
   )
 }

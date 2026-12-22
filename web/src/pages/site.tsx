@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { LayoutGrid, List, Radar, Wrench, EyeOff, Eye } from "lucide-react"
+import { Eye, EyeOff, LayoutGrid, List, Plus, Radar, Wrench, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -27,7 +27,10 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { CopyId } from "@/components/copy"
+import { Hours } from "@/components/hours"
+import { MaintenanceDialog } from "@/components/maintenance-dialog"
 import { SiteLocationCard } from "@/components/site-location-card"
 import { ConnectIP } from "@/components/connect"
 import { PingCell } from "@/components/ping-bar"
@@ -35,7 +38,9 @@ import { SuggestWatchButton } from "@/components/suggest-watch"
 import { PinButton } from "@/components/pin-button"
 import { Waiting } from "@/components/waiting"
 import { get, post, type DeviceCard, type HostCard, type Me, type SiteData } from "@/lib/api"
-import { fmtShort, fmtTime, share } from "@/lib/format"
+import { fmtShort, share } from "@/lib/format"
+
+const quiet = { className: "hidden md:table-cell" }
 
 export default function SitePage() {
   const { id = "" } = useParams()
@@ -68,55 +73,54 @@ export default function SitePage() {
   const setTab = (t: string) => { const p = new URLSearchParams(params); p.set("tab", t); setParams(p, { replace: true }) }
   const setRange = (r: string) => { const p = new URLSearchParams(params); p.set("range", r); setParams(p, { replace: true }) }
 
+  const toggle = (r: DeviceCard, on: boolean) => act.mutate({ path: on ? `/api/devices/${r.ID}/watch` : `/api/hosts/${r.HostID}/unwatch` })
   const devCols: ColumnDef<DeviceCard, unknown>[] = [
     { id: "sel", enableSorting: false, header: ({ table }) => <Checkbox checked={table.getIsAllPageRowsSelected() || (table.getIsSomePageRowsSelected() && "indeterminate")} onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)} aria-label="Alle" />, cell: ({ row }) => <Checkbox checked={row.getIsSelected()} onCheckedChange={(v) => row.toggleSelected(!!v)} aria-label="Auswählen" disabled={row.original.IsBox} /> },
-    { id: "kind", header: "Art", accessorFn: (r) => `${r.KindLabel} ${r.Vendor}`, cell: ({ row }) => <span className="flex items-center gap-2 text-muted-foreground"><DeviceMark kind={row.original.Kind} vendor={row.original.Vendor} active={row.original.Monitored} />{row.original.KindLabel}</span> },
-    { id: "name", header: "Gerät", accessorFn: (r) => r.Name, cell: ({ row }) => <div><Link to={`/devices/${row.original.ID}`} className="font-medium hover:underline">{row.original.Name}</Link>{row.original.Hostname && row.original.Hostname !== row.original.Name && <div className="text-xs text-muted-foreground">{row.original.Hostname}</div>}</div> },
-    { id: "ip", header: "Adresse", accessorFn: (r) => r.IP, cell: ({ row }) => <ConnectIP ip={row.original.IP} ways={row.original.Ways} sub={row.original.MAC} className="text-sm" /> },
-    { id: "vendor", header: "Hersteller", accessorFn: (r) => r.Vendor, cell: ({ getValue }) => <span className="text-muted-foreground">{String(getValue() || "unbekannt")}</span> },
-    { id: "ping", header: "Erreichbarkeit", enableSorting: true, accessorFn: (r) => (r.Ping ? r.Ping.pct : -1), meta: { className: "hidden @3xl/main:table-cell" }, cell: ({ row }) => <PingCell ping={row.original.Ping} /> },
-    { id: "state", header: "Zustand", accessorFn: (r) => (r.Monitored ? r.StateClass : "zz"), cell: ({ row }) => { const r = row.original; if (r.IsBox) return <Badge variant="secondary">diese Box</Badge>; if (r.IsUplink) return <span className="flex gap-1"><StateBadge cls={r.StateClass} /><Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge></span>; return r.Monitored ? <StateBadge cls={r.StateClass} /> : <span className="text-muted-foreground">nicht beobachtet</span> } },
-    { id: "seen", header: "Gesehen", accessorFn: (r) => r.LastSeen, cell: ({ row }) => <span className={"text-xs " + (row.original.GoneAt ? "text-destructive" : "text-muted-foreground")}>{row.original.GoneAt ? <>weg seit <Ago t={row.original.GoneAt} /></> : <>seit {fmtShort(row.original.FirstSeen)}</>}</span> },
-    { id: "watch", header: "Beobachten", enableSorting: false, cell: ({ row }) => { const r = row.original; return r.IsBox ? null : <Switch checked={r.Monitored} disabled={!r.IP || act.isPending} aria-label={`${r.Name} beobachten`} onCheckedChange={(on) => act.mutate({ path: on ? `/api/devices/${r.ID}/watch` : `/api/hosts/${r.HostID}/unwatch` })} /> } },
+    { id: "name", header: "Gerät", accessorFn: (r) => r.Name, meta: { link: true }, cell: ({ row }) => { const r = row.original; return <span className="flex items-center gap-2.5"><DeviceMark kind={r.Kind} vendor={r.Vendor} active={r.Monitored} /><span className="min-w-0"><span className="block max-w-[40vw] truncate font-medium md:max-w-44 2xl:max-w-80" title={r.Name}>{r.Name}</span>{r.Hostname && r.Hostname !== r.Name ? <span className="hidden max-w-44 truncate text-xs text-muted-foreground md:block 2xl:max-w-80">{r.Hostname}</span> : null}<span className="block font-mono text-xs text-muted-foreground md:hidden">{r.IP}</span>{r.Monitored && <span className="mt-1 block md:hidden"><StateBadge cls={r.StateClass} /></span>}</span></span> } },
+    { id: "ip", header: "Adresse", accessorFn: (r) => r.IP.split(".").map((x) => x.padStart(3, "0")).join("."), meta: quiet, cell: ({ row }) => <ConnectIP ip={row.original.IP} ways={row.original.Ways} sub={row.original.MAC} className="text-sm" /> },
+    { id: "kind", header: "Art", accessorFn: (r) => `${r.KindLabel} ${r.Vendor}`, meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => <><span className="block">{row.original.KindLabel}</span><span className="block text-xs text-muted-foreground">{row.original.Vendor}</span></> },
+    { id: "state", header: "Zustand", accessorFn: (r) => (r.Monitored ? r.StateClass : "zz"), meta: quiet, cell: ({ row }) => { const r = row.original; if (r.IsBox) return <Badge variant="secondary">diese Box</Badge>; if (r.GoneAt && !r.Monitored) return <span className="text-xs text-muted-foreground">weg <Ago t={r.GoneAt} /></span>; if (!r.Monitored) return null; return <span className="flex flex-wrap items-center gap-1"><StateBadge cls={r.StateClass} />{r.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}</span> } },
+    { id: "ping", header: "Letzte 24 h", accessorFn: (r) => (r.Ping ? r.Ping.pct : -1), meta: { className: "hidden @3xl/main:table-cell" }, cell: ({ row }) => row.original.Ping ? <PingCell ping={row.original.Ping} /> : null },
+    { id: "seen", header: "Neu seit", accessorFn: (r) => r.FirstSeen, meta: { className: "hidden 2xl:table-cell" }, cell: ({ row }) => <span className="text-xs text-muted-foreground">{fmtShort(row.original.FirstSeen)}</span> },
+    { id: "watch", header: "Beobachten", accessorFn: (r) => (r.Monitored ? 0 : 1), meta: { align: "right" }, cell: ({ row }) => { const r = row.original; return r.IsBox ? null : <Switch className="after:-inset-x-1.5" checked={r.Monitored} disabled={!r.IP || act.isPending} aria-label={`${r.Name} beobachten`} onCheckedChange={(on) => toggle(r, on)} /> } },
   ]
   const hostCols: ColumnDef<HostCard, unknown>[] = [
-    { id: "name", header: "Host", accessorFn: (r) => r.Name, cell: ({ row }) => <div><Link to={`/hosts/${row.original.ID}`} className="font-medium hover:underline">{row.original.Name}</Link>{row.original.Vendor && <div className="text-xs text-muted-foreground">{row.original.Vendor}</div>}</div> },
-    { id: "ip", header: "Adresse", accessorFn: (r) => r.Address, cell: ({ getValue }) => <span className="font-mono text-sm">{String(getValue())}</span> },
-    { id: "state", header: "Zustand", accessorFn: (r) => r.StateClass, cell: ({ row }) => <StateBadge cls={row.original.StateClass} label={row.original.StateLabel} /> },
-    { id: "since", header: "Seit", accessorFn: (r) => r.State.Since, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.Since} /></span> },
-    { id: "avail", header: "Verfügbarkeit 24 h", accessorFn: (r) => r.Avail.Pct, cell: ({ row }) => <span className="flex items-center gap-2"><span className={row.original.Avail.Pct < 0 ? "text-muted-foreground" : "font-mono " + (row.original.Avail.Pct < 90 ? "text-destructive" : "")}>{share(row.original.Avail.Pct)}</span><span className="inline-flex h-3.5 w-28 gap-px">{row.original.Avail.Hours.map((h, i) => <i key={i} title={`${h.Label}: ${share(h.Pct)}`} className={"flex-1 rounded-[1px] " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</span></span> },
-    { id: "check", header: "Prüfung", accessorFn: (r) => r.Checks, cell: ({ getValue }) => <span className="text-muted-foreground">{String(getValue())}</span> },
-    { id: "uplink", header: "Uplink", accessorFn: (r) => (r.IsUplink ? "1" : r.UplinkName), cell: ({ row }) => row.original.IsUplink ? <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge> : row.original.UplinkName ? <span className="text-muted-foreground">hinter {row.original.UplinkName}</span> : <span className="text-muted-foreground">–</span> },
-    { id: "act", header: "", enableSorting: false, cell: ({ row }) => <Button variant="ghost" size="xs" onClick={() => act.mutate({ path: `/api/hosts/${row.original.ID}/uplink` })}>{row.original.IsUplink ? "Uplink aufheben" : "Als Uplink"}</Button> },
+    { id: "name", header: "Gerät", accessorFn: (r) => r.Name, cell: ({ row }) => <><span className="block max-w-[45vw] truncate font-medium md:max-w-72" title={row.original.Name}>{row.original.Name}</span><span className="block font-mono text-xs text-muted-foreground">{row.original.Address}</span></> },
+    { id: "state", header: "Zustand", accessorFn: (r) => r.StateClass, cell: ({ row }) => <span className="flex flex-wrap items-center gap-1"><StateBadge cls={row.original.StateClass} label={row.original.StateLabel} />{row.original.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}</span> },
+    { id: "since", header: "Seit", accessorFn: (r) => r.State.Since, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.Since} /></span> },
+    { id: "avail", header: "Letzte 24 h", accessorFn: (r) => r.Avail.Pct, meta: quiet, cell: ({ row }) => <span className="flex items-center gap-2"><Hours slim hours={row.original.Avail.Hours} /><span className={row.original.Avail.Pct < 0 ? "text-muted-foreground" : "tabular-nums " + (row.original.Avail.Pct < 90 ? "text-destructive" : "")}>{share(row.original.Avail.Pct)}</span></span> },
+    { id: "check", header: "Prüfung", accessorFn: (r) => r.Checks, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="text-muted-foreground">{String(getValue())}</span> },
+    { id: "uplink", header: "Hinter", accessorFn: (r) => r.UplinkName, meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => <span className="text-muted-foreground">{row.original.UplinkName || "–"}</span> },
   ]
 
   if (!d && q.error) return <Waiting q={q} />
-  if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</StatGrid><Skeleton className="h-96" /></div>
+  if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</StatGrid><Skeleton className="h-96" /></div>
   const online = !!d.Box && d.Online
   const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was
+  const noBox = !d.Box && (
+    <Empty className="border py-8"><EmptyHeader><EmptyMedia variant="icon"><Radar /></EmptyMedia><EmptyTitle>Noch keine Box an diesem Standort</EmptyTitle></EmptyHeader>
+      <div className="flex flex-wrap justify-center gap-2"><Button size="sm" asChild><Link to="/keys"><Plus />Neue Box</Link></Button><Button size="sm" variant="outline" asChild><Link to="/boxes">Vorhandene zuordnen</Link></Button></div></Empty>
+  )
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.Tenant.Name, to: `/tenants/${d.Tenant.ID}` }, { label: d.Site.Name }]}
         title={<>{d.Site.Name}{d.Box ? <span className="flex items-center gap-2 text-sm font-medium"><LiveDot ok={online} />{online ? "online" : "Box schweigt"}</span> : <Badge variant="secondary">keine Box</Badge>}</>}
-        sub={<span className="font-mono">{d.Site.ID}</span>}
-        actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<Button asChild variant="outline" size="sm"><Link to={`/maintenance?site=${d.Site.ID}`}><Wrench />Wartung planen</Link></Button></>} />
+        extra={<CopyId id={d.Site.ID} label="Kennung des Standorts" />}
+        actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<MaintenanceDialog scope="site" targetId={d.Site.ID} targetName={d.Site.Name} onDone={refresh} trigger={<Button variant="outline" size="sm"><Wrench />Wartung</Button>} /></>} />
 
       <StatGrid>
-        <StatCard label="Box" value={d.Box ? (online ? "online" : "schweigt") : "keine"} tone={d.Box ? (online ? "ok" : "bad") : undefined} badge={d.Box ? <Badge variant="outline" className="font-mono">{d.Box.Name || d.Box.ID}</Badge> : undefined}
-          line1={d.Box ? <>Heartbeat <Ago t={d.Box.State.LastHeartbeat} /></> : "Erst eine Box zuordnen"} line2={d.Box ? `Agent ${d.Box.AgentVersion || "–"} · ${d.Box.NetbirdStatus === "connected" ? "NetBird verbunden" : "kein Overlay"}` : "Ohne Box kein Inventar"} />
-        <StatCard label="Geräte im Netz" value={d.Devices?.length ?? 0} badge={d.Box ? <Badge variant="outline">{d.Box.DiscoveryMode === "sweep" ? "Sweep 15 min" : "passiv"}</Badge> : undefined}
-          line1={(d.Kinds ?? []).slice(0, 3).map((k) => `${k.N} ${k.Label}`).join(" · ") || "noch nichts gesehen"} line2={`${d.Monitored} beobachtet${d.Ignored ? ` · ${d.Ignored} ignoriert` : ""}`} />
-        <StatCard label="Ausgefallen" value={d.Down} tone={d.Down ? "bad" : undefined} badge={d.Down ? <StateBadge cls="down" label="rot" /> : blind ? <StateBadge cls="unknown" /> : d.Monitored && d.Up === d.Monitored ? <StateBadge cls="ok" label="alles ok" /> : undefined}
-          line1={`${d.Up} von ${d.Monitored} erreichbar`} line2={blind ? (d.Box ? "Box schweigt, niemand prüft" : "Keine Box, niemand prüft") : d.Unknown ? `${d.Unknown} noch ohne Ergebnis` : d.Maint ? `${d.Maint} in Wartung` : "Prüfung jede Minute per Ping"} />
-        <StatCard label="Ereignisse 24 h" value={d.Events?.length ?? 0} badge={d.Red ? <StateBadge cls="down" label={`${d.Red} rot`} /> : <Badge variant="outline">ruhig</Badge>}
-          line1={d.Events?.[0]?.Title ?? "Kein Ereignis"} line2={d.Events?.[0] ? `zuletzt ${fmtTime(d.Events[0].occurred_at)}` : "Nur Zustandswechsel"} />
+        <StatCard label="Box" value={d.Box ? (online ? "online" : "schweigt") : "keine"} tone={d.Box ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
+        <StatCard label="Geräte" value={d.Devices?.length ?? 0} active={tab === "netz"} onClick={() => setTab("netz")} line={[...(d.Kinds ?? [])].sort((a, b) => b.N - a.N).slice(0, 2).map((k) => `${k.N} ${k.Label}`).join(", ") || "noch keine"} />
+        <StatCard label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
+          line={blind ? "niemand prüft" : !d.Monitored ? "noch nichts" : `${d.Up} von ${d.Monitored} erreichbar${d.Maint ? `, ${d.Maint} in Wartung` : d.Unknown ? `, ${d.Unknown} offen` : ""}`} />
+        <StatCard label="Ereignisse 24 h" value={d.Events?.length ?? 0} tone={d.Red ? "bad" : undefined} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.Events?.[0] ? <>{d.Events[0].Title} <Ago t={d.Events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="netz">Netz <Badge variant="secondary" className="ml-1">{d.Devices?.length ?? 0}</Badge></TabsTrigger>
-          <TabsTrigger value="ueberwachung">Überwachung <Badge variant={d.Down ? "destructive" : "secondary"} className="ml-1">{d.Monitored}</Badge></TabsTrigger>
-          <TabsTrigger value="ereignisse">Ereignisse <Badge variant="secondary" className="ml-1">{d.Events?.length ?? 0}</Badge></TabsTrigger>
+          <TabsTrigger value="netz">Netz</TabsTrigger>
+          <TabsTrigger value="ueberwachung">Überwachung</TabsTrigger>
+          <TabsTrigger value="ereignisse">Ereignisse</TabsTrigger>
           <TabsTrigger value="technik">Technik</TabsTrigger>
           <TabsTrigger value="ki">KI</TabsTrigger>
         </TabsList>
@@ -126,7 +130,7 @@ export default function SitePage() {
         </TabsContent>
 
         <TabsContent value="netz" className="mt-4 flex flex-col gap-4">
-          {!d.Box && <Alert><Radar /><AlertTitle>Keine Box an diesem Standort</AlertTitle><AlertDescription>Ohne Box kein Inventar und keine Prüfungen. <Link className="underline" to="/boxes">Zu den Boxen</Link></AlertDescription></Alert>}
+          {noBox}
           <div className="flex flex-wrap items-center gap-2">
             <ToggleGroup type="single" value={kind} onValueChange={(v) => v && setKind(v)} variant="outline" size="sm" className="flex-wrap">
               <ToggleGroupItem value="all">Alle <span className="ml-1 text-muted-foreground">{d.Devices?.length ?? 0}</span></ToggleGroupItem>
@@ -134,15 +138,7 @@ export default function SitePage() {
               <ToggleGroupItem value="mon">Beobachtet <span className="ml-1 text-muted-foreground">{d.Monitored}</span></ToggleGroupItem>
             </ToggleGroup>
             <div className="ml-auto flex items-center gap-2">
-              {selected.length > 0 && view === "table" && (
-                <>
-                  <span className="text-sm text-muted-foreground">{selected.length} ausgewählt</span>
-                  <Button size="sm" variant="outline" onClick={() => bulk((x) => (!x.Monitored && x.IP ? post(`/api/devices/${x.ID}/watch`) : null))}><Eye />Beobachten</Button>
-                  <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Monitored ? post(`/api/hosts/${x.HostID}/unwatch`) : null))}><EyeOff />Nicht mehr</Button>
-                  <Button size="sm" variant="ghost" onClick={() => bulk((x) => post(`/api/devices/${x.ID}/ignore`, { ignored: x.Ignored ? "0" : "1" }))}>Ignorieren an/aus</Button>
-                </>
-              )}
-              {selected.length === 0 && <SuggestWatchButton siteId={id} onDone={refresh} />}
+              {d.Box && <SuggestWatchButton siteId={id} onDone={refresh} />}
               <ToggleGroup type="single" value={view} onValueChange={(v) => { if (v) { setView(v as "table" | "cards"); localStorage.setItem("ex0.devview", v) } }} variant="outline" size="sm">
                 <ToggleGroupItem value="table" aria-label="Tabelle"><List /></ToggleGroupItem>
                 <ToggleGroupItem value="cards" aria-label="Karten"><LayoutGrid /></ToggleGroupItem>
@@ -150,44 +146,44 @@ export default function SitePage() {
             </div>
           </div>
           {view === "table" ? (
-            <DataTable columns={devCols} data={devices} search={(r) => r.Text} searchPlaceholder="Name, IP, MAC, Hersteller" selection={{ id: (r) => r.ID, ids: ticked, onChange: setTicked }} pageSize={50} onRowClick={(r) => navigate(`/devices/${r.ID}`)} initialSort={[{ id: "state", desc: false }]} rowClass={(r) => (r.Ignored ? "opacity-50" : "") + (r.Monitored && r.StateClass === "down" ? " border-l-2 border-l-destructive" : "")} emptyTitle="Noch keine Geräte gesehen" emptyText="Die Box meldet Geräte mit jedem Heartbeat; der erste Sweep läuft eine halbe Minute nach dem Start." />
+            <>
+              <DataTable columns={devCols} data={devices} search={(r) => r.Text} searchPlaceholder="Name, IP, MAC, Hersteller" selection={{ id: (r) => r.ID, ids: ticked, onChange: setTicked }} pageSize={50} rowTo={(r) => `/devices/${r.ID}`} initialSort={[{ id: "state", desc: false }]} rowClass={(r) => (r.Ignored ? "opacity-50" : "") + (r.Monitored && r.StateClass === "down" ? " border-l-2 border-l-destructive" : "")} emptyTitle={kind === "all" ? "Noch keine Geräte" : "Keine"} emptyText={kind === "all" && d.Box ? "Die Box sucht das Netz gerade ab." : undefined} />
+              {selected.length > 0 && (
+                <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-2 rounded-xl bg-popover p-2 pl-3 text-sm shadow-lg ring-1 ring-foreground/20">
+                  <span className="mr-auto tabular-nums">{selected.length} ausgewählt</span>
+                  {selected.some((x) => !x.Monitored && x.IP) && <Button size="sm" onClick={() => bulk((x) => (!x.Monitored && x.IP ? post(`/api/devices/${x.ID}/watch`) : null))}><Eye />Beobachten</Button>}
+                  {selected.some((x) => x.Monitored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Monitored ? post(`/api/hosts/${x.HostID}/unwatch`) : null))}><EyeOff />Nicht mehr beobachten</Button>}
+                  {selected.some((x) => !x.Ignored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Ignored ? null : post(`/api/devices/${x.ID}/ignore`, { ignored: "1" })))}>Ignorieren</Button>}
+                  {selected.some((x) => x.Ignored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Ignored ? post(`/api/devices/${x.ID}/ignore`, { ignored: "0" }) : null))}>Nicht mehr ignorieren</Button>}
+                  <Button size="icon-sm" variant="ghost" aria-label="Auswahl aufheben" onClick={() => setTicked([])}><X /></Button>
+                </div>
+              )}
+            </>
           ) : (
-            <DeviceCardView devices={devices} onToggle={(r, on) => act.mutate({ path: on ? `/api/devices/${r.ID}/watch` : `/api/hosts/${r.HostID}/unwatch` })} busy={act.isPending} onOpen={(r) => navigate(`/devices/${r.ID}`)} />
+            <DeviceCardView devices={devices} onToggle={toggle} busy={act.isPending} onOpen={(r) => navigate(`/devices/${r.ID}`)} />
           )}
         </TabsContent>
 
         <TabsContent value="ueberwachung" className="mt-4 flex flex-col gap-4">
-          <AvailabilityChart chart={d.Chart} range={range} onRange={setRange} />
-          <DataTable columns={hostCols} data={d.Hosts ?? []} search={(r) => `${r.Name} ${r.Address} ${r.Vendor}`} initialSort={[{ id: "state", desc: true }]} rowClass={(r) => r.StateClass === "down" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch nichts beobachtet" emptyText="Im Reiter „Netz“ Geräte einschalten, dann prüft die Box sie jede Minute." footer={<span className="text-xs">3 verpasste Prüfungen sind rot, 2 Erfolge wieder grün · Uplink weg unterdrückt alles dahinter · Box still nach 3½ Minuten friert ein</span>} />
+          {d.Chart.Hosts > 0 && <AvailabilityChart chart={d.Chart} range={range} onRange={setRange} />}
+          <DataTable columns={hostCols} data={d.Hosts ?? []} search={(r) => `${r.Name} ${r.Address} ${r.Vendor}`} searchPlaceholder="Gerät oder Adresse" rowTo={(r) => `/hosts/${r.ID}`} initialSort={[{ id: "state", desc: true }]} rowClass={(r) => r.StateClass === "down" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch nichts beobachtet" emptyAction={<Button size="sm" onClick={() => setTab("netz")}>Geräte auswählen</Button>} />
         </TabsContent>
 
         <TabsContent value="ereignisse" className="mt-4">
-          <EventList events={d.Events ?? []} showWhere={false} emptyText="Kein Ereignis in den letzten 24 Stunden." footer={<Link className="underline" to={`/events?site=${d.Site.ID}`}>Alle Ereignisse dieses Standorts</Link>} />
+          <EventList events={d.Events ?? []} showWhere={false} footer={<Link className="underline" to={`/events?site=${d.Site.ID}&range=7d`}>Letzte 7 Tage</Link>} />
         </TabsContent>
 
         <TabsContent value="technik" className="mt-4 flex flex-col gap-6">
-          <section className="flex flex-col gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Standort</h2>
-            <SiteLocationCard site={d.Site} map={me.data?.map} onChanged={refresh} />
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Erkennung</h2>
-            <div className="grid gap-4 @5xl/main:grid-cols-2">
-              <CanaryCard siteId={id} />
-              <DNSCard siteId={id} />
-              <div className="@5xl/main:col-span-2"><ScanCard siteId={id} /></div>
-            </div>
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Zugang und Box</h2>
-            <RemoteAccessCard siteId={id} />
-            {d.Box ? <BoxTech box={d.Box} site={d.Site} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} /> : (
-              <Alert><Radar /><AlertTitle>Keine Box an diesem Standort</AlertTitle><AlertDescription>Unter <Link className="underline" to="/boxes">Boxen</Link> eine enrollte Box diesem Standort zuordnen.</AlertDescription></Alert>
-            )}
-          </section>
+          <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /></div></Section>
+          <Section title="Zugang"><RemoteAccessCard siteId={id} /></Section>
+          <Section title="Box">{d.Box ? <BoxTech key={[d.Box.ID, d.Box.Name, d.Box.Channel, d.Box.DiscoveryMode, d.Subnets].join("|")} box={d.Box} site={d.Site} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} /> : noBox}</Section>
+          <Section title="Karte"><SiteLocationCard site={d.Site} map={me.data?.map} onChanged={refresh} /></Section>
         </TabsContent>
       </Tabs>
-      <span className="hidden" onClick={() => navigate("/")} />
     </>
   )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="flex flex-col gap-3"><h2 className="text-sm font-medium text-muted-foreground">{title}</h2>{children}</section>
 }

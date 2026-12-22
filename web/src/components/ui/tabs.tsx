@@ -24,7 +24,7 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit max-w-full items-center justify-center overflow-x-auto rounded-lg p-[3px] text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>[data-slot=tabs-trigger]]:shrink-0 group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
+  "group/tabs-list relative inline-flex w-fit max-w-full items-center justify-start overflow-x-auto rounded-lg p-[3px] text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>[data-slot=tabs-trigger]]:shrink-0 group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
   {
     variants: {
       variant: {
@@ -44,8 +44,20 @@ function TabsList({
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List> &
   VariantProps<typeof tabsListVariants>) {
+  // On a phone the list may be wider than the screen: the open tab is brought into view,
+  // once, when it changes. Later the reader scrolls as they like.
+  const list = React.useRef<HTMLDivElement>(null)
+  const shown = React.useRef("")
+  React.useEffect(() => {
+    const el = list.current?.querySelector<HTMLElement>("[data-state=active]")
+    if (!list.current || !el || el.id === shown.current) return
+    shown.current = el.id
+    const l = list.current
+    if (el.offsetLeft < l.scrollLeft || el.offsetLeft + el.offsetWidth > l.scrollLeft + l.clientWidth) l.scrollLeft = el.offsetLeft + el.offsetWidth - l.clientWidth + 4
+  })
   return (
     <TabsPrimitive.List
+      ref={list}
       data-slot="tabs-list"
       data-variant={variant}
       className={cn(tabsListVariants({ variant }), className)}
