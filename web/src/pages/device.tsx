@@ -23,7 +23,7 @@ import { get, post, type DeviceDetail, type ServiceRow } from "@/lib/api"
 import { ConnectorPanel } from "@/components/connector-panel"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
-import { fmtDateTime, fmtTime, pct } from "@/lib/format"
+import { fmtDateTime, fmtTime, share } from "@/lib/format"
 
 function Row({ k, children, mono }: { k: string; children: React.ReactNode; mono?: boolean }) {
   return <div className="grid grid-cols-[150px_1fr] gap-3 text-sm"><span className="text-muted-foreground">{k}</span><span className={mono ? "font-mono text-[13px]" : ""}>{children}</span></div>
@@ -81,7 +81,7 @@ export default function DevicePage() {
         <StatGrid>
           <StatCard label="Zustand" value={dev.Monitored ? dev.StateLabel : "nicht beobachtet"} tone={dev.Monitored ? (dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : undefined) : undefined}
             line1={host && !host.State.Since.startsWith("0001") ? <>seit <Ago t={host.State.Since} /></> : dev.Monitored ? "noch keine Prüfung" : "Einschalten, dann prüft die Box jede Minute"} line2={host ? `Prüfung ${host.Checks}` : "ICMP-Ping von der Box im LAN"} />
-          <StatCard label="Verfügbarkeit 24 h" value={host ? `${pct(host.Avail.Pct)} %` : "–"} tone={host && host.Avail.Pct < 90 ? "bad" : undefined} line1={host ? `${host.Avail.Failed} von ${host.Avail.Rounds} Prüfungen fehlgeschlagen` : "Erst mit Beobachtung"} line2={host?.IsUplink ? "Uplink: meldet für alle dahinter" : host?.UplinkName ? `hinter ${host.UplinkName}` : "kein Uplink zugeordnet"} />
+          <StatCard label="Verfügbarkeit 24 h" value={host ? share(host.Avail.Pct) : "–"} tone={host && host.Avail.Pct >= 0 && host.Avail.Pct < 90 ? "bad" : undefined} line1={host ? `${host.Avail.Failed} von ${host.Avail.Rounds} Prüfungen fehlgeschlagen` : "Erst mit Beobachtung"} line2={host?.IsUplink ? "Uplink: meldet für alle dahinter" : host?.UplinkName ? `hinter ${host.UplinkName}` : "kein Uplink zugeordnet"} />
           <StatCard label="Im Netz seit" value={<span className="text-xl">{fmtDateTime(dev.FirstSeen)}</span>} line1={dev.GoneAt ? <span className="text-destructive">weg seit <Ago t={dev.GoneAt} /></span> : <>zuletzt gesehen <Ago t={dev.LastSeen} /></>} line2={dev.Ignored ? "im Inventar ignoriert" : "aus der Discovery der Box"} />
           <StatCard label="Ereignisse" value={d.events?.length ?? 0} line1={d.events?.[0]?.Title ?? "Kein Ereignis"} line2={d.events?.[0] ? `zuletzt ${fmtTime(d.events[0].occurred_at)}` : "letzte 24 Stunden"} />
         </StatGrid>
@@ -134,7 +134,7 @@ export default function DevicePage() {
             <Card>
               <CardHeader><CardTitle>Verfügbarkeit je Stunde</CardTitle><CardDescription>letzte 24 Stunden · {host.Avail.Rounds} Prüfungen · {host.Avail.Failed} fehlgeschlagen</CardDescription></CardHeader>
               <CardContent>
-                <div className="flex h-10 gap-1">{host.Avail.Hours.map((h, i) => <div key={i} title={`${h.Label}: ${h.Pct < 0 ? "keine Daten" : pct(h.Pct) + " %"}`} className={"flex-1 rounded-sm " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</div>
+                <div className="flex h-10 gap-1">{host.Avail.Hours.map((h, i) => <div key={i} title={`${h.Label}: ${share(h.Pct)}`} className={"flex-1 rounded-sm " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</div>
                 <div className="mt-2 flex justify-between font-mono text-xs text-muted-foreground">{host.Avail.Hours.filter((_, i) => i % 6 === 0 || i === 23).map((h) => <span key={h.Label}>{h.Label}</span>)}</div>
                 <div className="mt-4 grid gap-3 text-sm @2xl/main:grid-cols-2">
                   <Row k="Beobachtet">{host.State.Observed}</Row><Row k="Gemeldet">{host.State.Reported}{host.Suppressed ? ` (unterdrückt: ${host.Suppressed})` : ""}</Row>

@@ -1,12 +1,17 @@
 package console_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/wire"
 )
 
 // getJSON asks like the single-page app does: Accept JSON, session cookie from the jar.
@@ -177,5 +182,51 @@ func TestAppShell(t *testing.T) {
 	// A link from before the merge still lands in the app.
 	if status, _ := f.get("/app/tenants"); status != http.StatusMovedPermanently {
 		t.Fatalf("old /app/ link: %d", status)
+	}
+}
+
+// Where nobody measured there is no percentage, least of all a hundred; and the
+// chart of a site shows that site, not the whole customer.
+func TestNoMeasurementIsNoAvailability(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	box := seedDownHost(t, f) // host_x at site_x, down
+	ctx := context.Background()
+	now := time.Now()
+	must(t, f.eng.CreateHost(ctx, store.Host{ID: "host_y", TenantID: "ten_x", SiteID: "site_x", BoxID: "box_x", Name: "Server", Address: "192.0.2.30", CreatedAt: now}, "test"))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_y", TenantID: "ten_x", Name: "Lager", CreatedAt: now}, "test"))
+	_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "0.21.0"},
+		Hosts: []wire.HostReport{{HostID: "host_x", Rounds: []wire.Round{{At: now, OK: true, Checks: []wire.CheckResult{{Type: "icmp", OK: true}}}}}}})
+	must(t, err)
+
+	type chart struct {
+		Hosts, Rounds int
+		Pct           float64
+	}
+	var host struct{ Availability float64 }
+	var werk, lager, all struct {
+		Chart chart
+		Hosts []struct {
+			ID    string
+			Avail struct{ Pct float64 }
+		}
+	}
+	for path, into := range map[string]any{"/api/hosts/host_y": &host, "/api/sites/site_x": &werk, "/api/sites/site_y": &lager, "/api/overview": &all} {
+		_, _, body := f.getJSON(path)
+		must(t, json.Unmarshal([]byte(body), into))
+	}
+	if host.Availability != -1 {
+		t.Errorf("a host nobody measured: %v", host.Availability)
+	}
+	for _, h := range werk.Hosts {
+		if measured := h.ID == "host_x"; measured != (h.Avail.Pct >= 0) {
+			t.Errorf("%s on the site page: %v", h.ID, h.Avail.Pct)
+		}
+	}
+	if werk.Chart.Hosts != 1 || werk.Chart.Pct < 0 || werk.Chart != all.Chart {
+		t.Errorf("the only site that measures: %+v, over all customers %+v", werk.Chart, all.Chart)
+	}
+	if lager.Chart != (chart{Pct: -1}) {
+		t.Errorf("a site without a box and without a host shows %+v", lager.Chart)
 	}
 }

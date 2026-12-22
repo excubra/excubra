@@ -56,7 +56,7 @@ func TestWithLastRoundFillsAnEmptyDay(t *testing.T) {
 			t.Fatalf("hour %d should be unmeasured, got %d", i, v)
 		}
 	}
-	if p.Pct != 100 || p.AvgMS != noData {
+	if p.Pct != noData || p.AvgMS != noData {
 		t.Fatalf("an empty day: %+v", p)
 	}
 }

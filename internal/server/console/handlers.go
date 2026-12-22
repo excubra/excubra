@@ -145,7 +145,7 @@ type hourBucket struct {
 type availability struct {
 	Rounds int
 	Failed int
-	Pct    float64
+	Pct    float64 // -1 when nobody measured
 	Hours  []hourBucket
 }
 
@@ -164,7 +164,7 @@ func (s *Server) availability(ctx context.Context, tenantID, hostID string, now 
 		cur.Failed += ru.Failed
 		byHour[ru.Hour] = cur
 	}
-	a.Pct = 100
+	a.Pct = noData
 	if a.Rounds > 0 {
 		a.Pct = 100 * float64(a.Rounds-a.Failed) / float64(a.Rounds)
 	}
@@ -280,7 +280,7 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 	if err != nil {
 		return d, err
 	}
-	if d.Chart, err = s.buildChart(ctx, tenantIDs(tenants), "", rng, s.Now()); err != nil {
+	if d.Chart, err = s.buildChart(ctx, tenantIDs(tenants), nil, rng, s.Now()); err != nil {
 		return d, err
 	}
 	sites, err := s.Store.Sites(ctx, "")

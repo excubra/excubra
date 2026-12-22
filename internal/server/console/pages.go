@@ -448,7 +448,7 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		d.Events = append(d.Events, re)
 	}
 
-	if d.Chart, err = s.buildChart(ctx, []string{site.TenantID}, "", rng, now); err != nil {
+	if d.Chart, err = s.buildChart(ctx, []string{site.TenantID}, watched, rng, now); err != nil {
 		return siteData{}, err
 	}
 	d.Tab = tab

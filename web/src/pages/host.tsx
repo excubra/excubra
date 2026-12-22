@@ -18,7 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { get, post, type HostData } from "@/lib/api"
-import { fmtDateTime, pct } from "@/lib/format"
+import { fmtDateTime, share } from "@/lib/format"
 
 export default function HostPage() {
   const { id = "" } = useParams()
@@ -42,7 +42,7 @@ export default function HostPage() {
         sub={<span className="font-mono">{v.Address}{v.MAC ? ` · ${v.MAC}` : ""}</span>}
         actions={v.DeviceID && <Button variant="outline" size="sm" asChild><Link to={`/devices/${v.DeviceID}`}>Gerät im Inventar</Link></Button>} />
       <StatGrid>
-        <StatCard label="Verfügbarkeit 24 h" value={`${pct(d.Availability)} %`} tone={d.Availability >= 99.5 ? "ok" : d.Availability < 90 ? "bad" : undefined} line1={`${d.Failed} von ${d.Rounds} Prüfungen fehlgeschlagen`} line2="Prüfrunden der Box, je Minute" />
+        <StatCard label="Verfügbarkeit 24 h" value={share(d.Availability)} tone={d.Availability >= 99.5 ? "ok" : d.Availability >= 0 && d.Availability < 90 ? "bad" : undefined} line1={`${d.Failed} von ${d.Rounds} Prüfungen fehlgeschlagen`} line2="Prüfrunden der Box, je Minute" />
         <StatCard label="Zustand seit" value={<Ago t={v.State.Since} />} line1={fmtDateTime(v.State.Since)} line2={`gemeldet als ${v.State.Reported}${v.Suppressed ? `, unterdrückt: ${v.Suppressed}` : ""}`} />
         <StatCard label="Letzte Prüfung" value={<Ago t={v.State.LastBoxTime} />} line1={`${v.State.Failures} Fehlschläge / ${v.State.Successes} Erfolge in Folge`} line2={d.Row.Checks} />
         <StatCard label="Box" value={<span className="text-xl">{d.Box.Name || d.Box.ID}</span>} line1={v.ParentID ? `hinter ${d.Siblings?.find((s) => s.ID === v.ParentID)?.Name ?? v.ParentID}` : v.IsUplink ? "Uplink: meldet für alle dahinter" : "kein Uplink"} line2={`beobachtet seit ${fmtDateTime(v.CreatedAt)}`} to={`/boxes/${d.Box.ID}`} />
@@ -53,7 +53,7 @@ export default function HostPage() {
           <Card>
             <CardHeader><CardTitle>Verfügbarkeit je Stunde</CardTitle><CardDescription>letzte 24 Stunden · {d.Rounds} Runden</CardDescription></CardHeader>
             <CardContent>
-              <div className="flex h-10 gap-1">{(d.Hours ?? []).map((h, i) => <div key={i} title={`${h.Label}: ${h.Pct < 0 ? "keine Daten" : pct(h.Pct) + " %"}`} className={"flex-1 rounded-sm " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</div>
+              <div className="flex h-10 gap-1">{(d.Hours ?? []).map((h, i) => <div key={i} title={`${h.Label}: ${share(h.Pct)}`} className={"flex-1 rounded-sm " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</div>
               <div className="mt-2 flex justify-between font-mono text-xs text-muted-foreground">{(d.Hours ?? []).filter((_, i) => i % 6 === 0 || i === 23).map((h) => <span key={h.Label}>{h.Label}</span>)}</div>
             </CardContent>
           </Card>

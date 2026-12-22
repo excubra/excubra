@@ -26,7 +26,7 @@ const noData = -1
 
 // ping is a device's last day of reachability.
 type ping struct {
-	Pct    float64 `json:"pct"`    // share of rounds that succeeded, 0..100
+	Pct    float64 `json:"pct"`    // share of rounds that succeeded, 0..100, -1 when nobody looked
 	Rounds int     `json:"rounds"` // how many rounds went into that
 	Failed int     `json:"failed"`
 	AvgMS  int     `json:"avgMs"`  // average round trip over the window, -1 when unmeasured
@@ -78,7 +78,7 @@ func (s *Server) pingsForSite(ctx context.Context, tenantID string, hostIDs map[
 	}
 
 	for id, a := range byHost {
-		p := ping{Rounds: a.rounds, Failed: a.failed, AvgMS: noData, LastMS: noData, Pct: 100}
+		p := ping{Rounds: a.rounds, Failed: a.failed, AvgMS: noData, LastMS: noData, Pct: noData}
 		if a.rounds > 0 {
 			p.Pct = 100 * float64(a.rounds-a.failed) / float64(a.rounds)
 		}
@@ -129,7 +129,7 @@ func withLastRound(p ping, h hostRow) ping {
 		for i := range p.Hours {
 			p.Hours[i] = noData
 		}
-		p.AvgMS, p.Pct = noData, 100
+		p.AvgMS, p.Pct = noData, noData
 	}
 	return p
 }

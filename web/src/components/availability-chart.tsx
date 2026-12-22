@@ -2,7 +2,7 @@ import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { pct } from "@/lib/format"
+import { share } from "@/lib/format"
 import type { ChartData } from "@/lib/api"
 
 const config = {
@@ -17,7 +17,7 @@ export function AvailabilityChart({ chart, range, onRange, title = "Erreichbarke
       <CardHeader className="flex items-center gap-2 space-y-0 border-b py-5 sm:flex-row">
         <div className="grid flex-1 gap-1">
           <CardTitle>{title}</CardTitle>
-          <CardDescription>{range === "7d" ? "Prüfungen je Tag, letzte 7 Tage" : "Prüfungen je Stunde, letzte 24 Stunden"} · {chart.Hosts} Hosts · {pct(chart.Pct)} % erreichbar</CardDescription>
+          <CardDescription>{range === "7d" ? "Prüfungen je Tag, letzte 7 Tage" : "Prüfungen je Stunde, letzte 24 Stunden"} · {chart.Hosts} Hosts · {chart.Pct < 0 ? "keine Daten" : `${share(chart.Pct)} erreichbar`}</CardDescription>
         </div>
         <CardAction>
           <ToggleGroup type="single" value={range} onValueChange={(v) => v && onRange(v)} variant="outline" size="sm">

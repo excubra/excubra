@@ -48,6 +48,11 @@ export function pct(v: number): string {
   return v.toFixed(1).replace(".", ",")
 }
 
+/** A share of check rounds. The server sends -1 when nobody measured. */
+export function share(v: number): string {
+  return v < 0 ? "keine Daten" : `${pct(v)} %`
+}
+
 export function n(v: number): string {
   return new Intl.NumberFormat("de-DE").format(v)
 }

@@ -34,7 +34,7 @@ import { PingCell } from "@/components/ping-bar"
 import { SuggestWatchButton } from "@/components/suggest-watch"
 import { PinButton } from "@/components/pin-button"
 import { get, post, type DeviceCard, type HostCard, type Me, type SiteData } from "@/lib/api"
-import { fmtShort, fmtTime, pct } from "@/lib/format"
+import { fmtShort, fmtTime, share } from "@/lib/format"
 
 export default function SitePage() {
   const { id = "" } = useParams()
@@ -83,7 +83,7 @@ export default function SitePage() {
     { id: "ip", header: "Adresse", accessorFn: (r) => r.Address, cell: ({ getValue }) => <span className="font-mono text-sm">{String(getValue())}</span> },
     { id: "state", header: "Zustand", accessorFn: (r) => r.StateClass, cell: ({ row }) => <StateBadge cls={row.original.StateClass} label={row.original.StateLabel} /> },
     { id: "since", header: "Seit", accessorFn: (r) => r.State.Since, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.Since} /></span> },
-    { id: "avail", header: "Verfügbarkeit 24 h", accessorFn: (r) => r.Avail.Pct, cell: ({ row }) => <span className="flex items-center gap-2"><span className={"font-mono " + (row.original.Avail.Pct < 90 ? "text-destructive" : "")}>{pct(row.original.Avail.Pct)} %</span><span className="inline-flex h-3.5 w-28 gap-px">{row.original.Avail.Hours.map((h, i) => <i key={i} title={`${h.Label}: ${h.Pct < 0 ? "keine Daten" : pct(h.Pct) + " %"}`} className={"flex-1 rounded-[1px] " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</span></span> },
+    { id: "avail", header: "Verfügbarkeit 24 h", accessorFn: (r) => r.Avail.Pct, cell: ({ row }) => <span className="flex items-center gap-2"><span className={row.original.Avail.Pct < 0 ? "text-muted-foreground" : "font-mono " + (row.original.Avail.Pct < 90 ? "text-destructive" : "")}>{share(row.original.Avail.Pct)}</span><span className="inline-flex h-3.5 w-28 gap-px">{row.original.Avail.Hours.map((h, i) => <i key={i} title={`${h.Label}: ${share(h.Pct)}`} className={"flex-1 rounded-[1px] " + (h.Class === "ok" ? "bg-primary" : h.Class === "down" ? "bg-destructive" : h.Class === "warn" ? "bg-muted-foreground" : "bg-muted")} />)}</span></span> },
     { id: "check", header: "Prüfung", accessorFn: (r) => r.Checks, cell: ({ getValue }) => <span className="text-muted-foreground">{String(getValue())}</span> },
     { id: "uplink", header: "Uplink", accessorFn: (r) => (r.IsUplink ? "1" : r.UplinkName), cell: ({ row }) => row.original.IsUplink ? <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge> : row.original.UplinkName ? <span className="text-muted-foreground">hinter {row.original.UplinkName}</span> : <span className="text-muted-foreground">–</span> },
     { id: "act", header: "", enableSorting: false, cell: ({ row }) => <Button variant="ghost" size="xs" onClick={() => act.mutate({ path: `/api/hosts/${row.original.ID}/uplink` })}>{row.original.IsUplink ? "Uplink aufheben" : "Als Uplink"}</Button> },
@@ -91,6 +91,7 @@ export default function SitePage() {
 
   if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</StatGrid><Skeleton className="h-96" /></div>
   const online = !!d.Box && d.Online
+  const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.Tenant.Name, to: `/tenants/${d.Tenant.ID}` }, { label: d.Site.Name }]}
@@ -103,8 +104,8 @@ export default function SitePage() {
           line1={d.Box ? <>Heartbeat <Ago t={d.Box.State.LastHeartbeat} /></> : "Erst eine Box zuordnen"} line2={d.Box ? `Agent ${d.Box.AgentVersion || "–"} · ${d.Box.NetbirdStatus === "connected" ? "NetBird verbunden" : "kein Overlay"}` : "Ohne Box kein Inventar"} />
         <StatCard label="Geräte im Netz" value={d.Devices?.length ?? 0} badge={d.Box ? <Badge variant="outline">{d.Box.DiscoveryMode === "sweep" ? "Sweep 15 min" : "passiv"}</Badge> : undefined}
           line1={(d.Kinds ?? []).slice(0, 3).map((k) => `${k.N} ${k.Label}`).join(" · ") || "noch nichts gesehen"} line2={`${d.Monitored} beobachtet${d.Ignored ? ` · ${d.Ignored} ignoriert` : ""}`} />
-        <StatCard label="Ausgefallen" value={d.Down} tone={d.Down ? "bad" : undefined} badge={d.Down ? <StateBadge cls="down" label="rot" /> : d.Monitored ? <StateBadge cls="ok" label="alles ok" /> : undefined}
-          line1={`${d.Up} von ${d.Monitored} erreichbar`} line2={d.Unknown ? `${d.Unknown} noch ohne Ergebnis` : d.Maint ? `${d.Maint} in Wartung` : "Prüfung jede Minute per Ping"} />
+        <StatCard label="Ausgefallen" value={d.Down} tone={d.Down ? "bad" : undefined} badge={d.Down ? <StateBadge cls="down" label="rot" /> : blind ? <StateBadge cls="unknown" /> : d.Monitored && d.Up === d.Monitored ? <StateBadge cls="ok" label="alles ok" /> : undefined}
+          line1={`${d.Up} von ${d.Monitored} erreichbar`} line2={blind ? (d.Box ? "Box schweigt, niemand prüft" : "Keine Box, niemand prüft") : d.Unknown ? `${d.Unknown} noch ohne Ergebnis` : d.Maint ? `${d.Maint} in Wartung` : "Prüfung jede Minute per Ping"} />
         <StatCard label="Ereignisse 24 h" value={d.Events?.length ?? 0} badge={d.Red ? <StateBadge cls="down" label={`${d.Red} rot`} /> : <Badge variant="outline">ruhig</Badge>}
           line1={d.Events?.[0]?.Title ?? "Kein Ereignis"} line2={d.Events?.[0] ? `zuletzt ${fmtTime(d.Events[0].occurred_at)}` : "Nur Zustandswechsel"} />
       </StatGrid>

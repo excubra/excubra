@@ -25,13 +25,13 @@ type chartData struct {
 	Buckets    []chartBucket
 	Rounds     int
 	Failed     int
-	Pct        float64 // availability over the range
+	Pct        float64 // availability over the range, -1 when nobody measured
 	Hosts      int     // hosts with at least one round
 }
 
-// buildChart sums the check rollups of the given tenants (hostID "" = every host, or one
-// host) into hourly buckets for 24h or daily buckets for 7d.
-func (s *Server) buildChart(ctx context.Context, tenantIDs []string, hostID, rng string, now time.Time) (chartData, error) {
+// buildChart sums the check rollups of the given tenants (only = these hosts, nil =
+// every host) into hourly buckets for 24h or daily buckets for 7d.
+func (s *Server) buildChart(ctx context.Context, tenantIDs []string, only map[string]bool, rng string, now time.Time) (chartData, error) {
 	d := chartData{Range: "24h"}
 	n, step := 24, time.Hour
 	if rng == "7d" {
@@ -55,11 +55,14 @@ func (s *Server) buildChart(ctx context.Context, tenantIDs []string, hostID, rng
 	}
 	hosts := map[string]bool{}
 	for _, tid := range tenantIDs {
-		rollups, err := s.Store.Rollups(ctx, tid, hostID, start, now.Add(time.Hour))
+		rollups, err := s.Store.Rollups(ctx, tid, "", start, now.Add(time.Hour))
 		if err != nil {
 			return d, err
 		}
 		for _, ru := range rollups {
+			if only != nil && !only[ru.HostID] {
+				continue
+			}
 			var idx int
 			if step == time.Hour {
 				idx = int(ru.Hour.Sub(start) / time.Hour)
@@ -87,7 +90,7 @@ func (s *Server) buildChart(ctx context.Context, tenantIDs []string, hostID, rng
 	if last := d.Buckets[n-1].Label; d.AxisLabels[len(d.AxisLabels)-1] != last {
 		d.AxisLabels = append(d.AxisLabels, last)
 	}
-	d.Pct = 100
+	d.Pct = noData
 	if d.Rounds > 0 {
 		d.Pct = 100 * float64(d.Rounds-d.Failed) / float64(d.Rounds)
 	}
