@@ -23,6 +23,7 @@ type findingView struct {
 	SiteName    string          `json:"site"`
 	DeviceID    string          `json:"deviceId"`
 	DeviceName  string          `json:"device"`
+	DeviceAddr  string          `json:"-"`      // tells devices of one name apart on paper
 	OwnBox      bool            `json:"ownBox"` // the device is the site's EX0 box itself: the operator's to look after, not the customer's
 	ConnectorID string          `json:"connectorId"`
 	Source      string          `json:"source"` // where it comes from: Scan innen, Außenansicht, Versionsabgleich, or the connector's kind
@@ -105,7 +106,7 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 	isBox := map[string]bool{}
 	away := map[string]*time.Time{}
 	now := s.Now()
-	names := map[string]string{}
+	names, addrs := map[string]string{}, map[string]string{}
 	kinds := map[string]string{}
 	for _, f := range fs {
 		v := findingView{ID: f.ID, TenantID: f.TenantID, SiteID: f.SiteID, DeviceID: f.DeviceID, ConnectorID: f.ConnectorID, Rule: f.Rule, Key: f.Key, Severity: f.Severity,
@@ -126,12 +127,13 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 			if dev.External {
 				v.DeviceName = deviceName(dev)
 			}
-			names[f.DeviceID] = v.DeviceName
+			names[f.DeviceID], addrs[f.DeviceID] = v.DeviceName, firstNonEmpty(dev.IP, dev.MAC)
 			isBox[f.DeviceID] = !dev.External && own[boxAddr{dev.SiteID, dev.IP}]
 			if !dev.External && now.Sub(dev.LastSeen) > deviceAway {
 				away[f.DeviceID] = &dev.LastSeen
 			}
 		}
+		v.DeviceAddr = addrs[f.DeviceID]
 		v.OwnBox = isBox[f.DeviceID]
 		v.Source = s.findingSource(ctx, f.ConnectorID, kinds)
 		if f.ResolvedAt == nil {

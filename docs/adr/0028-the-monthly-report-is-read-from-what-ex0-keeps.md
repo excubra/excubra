@@ -54,6 +54,8 @@ maintenance windows as events.
    vulnerabilities say in one German sentence what to do instead of quoting the
    database. Findings on our own box stand apart, next to why its decoy ports look
    open. The server decides what is on the sheet; page and file show the same.
+   Devices of one name are told apart by their address: three cameras called "ipcam"
+   were one entry, and two of them nobody would have gone to.
 6. **The file comes from the server** (`GET /api/tenants/{id}/prevention.pdf`,
    audited as `prevention.download`). The first version left it to the browser's
    print and lost its margins as soon as the dialog said "no margins": what a

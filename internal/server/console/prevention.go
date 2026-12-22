@@ -143,10 +143,32 @@ func (s *Server) tenantDecoys(ctx context.Context, sites []store.Site) []string 
 func preventionPoints(fs []findingView, withSite bool) []preventionPoint {
 	out := []preventionPoint{}
 	at := map[string]int{}
+	type spot struct{ name, site string }
+	called := map[spot]string{} // the device of that name, "" when there are several
+	for _, f := range fs {
+		s := spot{f.DeviceName, f.SiteID}
+		if id, ok := called[s]; ok && id != f.DeviceID {
+			called[s] = ""
+		} else if !ok {
+			called[s] = f.DeviceID
+		}
+	}
+	type entry struct {
+		point  int
+		device string
+	}
+	listed := map[entry]bool{}
 	for _, f := range fs {
 		where := firstNonEmpty(f.DeviceName, f.DeviceID)
+		var more []string
+		if called[spot{f.DeviceName, f.SiteID}] == "" && f.DeviceAddr != "" && f.DeviceAddr != where {
+			more = append(more, f.DeviceAddr)
+		}
 		if withSite && f.SiteName != "" {
-			where += " (" + f.SiteName + ")"
+			more = append(more, f.SiteName)
+		}
+		if len(more) > 0 {
+			where += " (" + strings.Join(more, ", ") + ")"
 		}
 		key := strings.Join([]string{f.Severity, f.Rule, f.Title, f.Detail}, "\n")
 		i, ok := at[key]
@@ -156,7 +178,8 @@ func preventionPoints(fs []findingView, withSite bool) []preventionPoint {
 			detail, refs := forCustomer(f)
 			out = append(out, preventionPoint{Title: f.Title, Detail: detail, Refs: refs, Since: f.FirstSeen})
 		}
-		if !slices.Contains(out[i].Devices, where) {
+		if !listed[entry{i, f.DeviceID}] {
+			listed[entry{i, f.DeviceID}] = true
 			out[i].Devices = append(out[i].Devices, where)
 		}
 		if f.FirstSeen.Before(out[i].Since) {

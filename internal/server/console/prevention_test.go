@@ -3,6 +3,7 @@ package console_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -94,5 +95,43 @@ func TestPreventionSheet(t *testing.T) {
 	}
 	if status, _, _ := f.getJSON("/api/tenants/ten_nobody/prevention.pdf"); status != 404 {
 		t.Fatalf("an unknown customer: %d", status)
+	}
+}
+
+// Three cameras of one make carry one name. All three have Telnet open, and each is
+// a device to go to: the list counts three and says which is which.
+func TestDevicesOfOneNameAreToldApart(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	box := seedDownHost(t, f)
+	now := time.Now()
+	hb := wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Scan: &wire.ScanReport{Round: "scan_1", StartedAt: now, Final: true, Scanned: 4}}
+	for i, name := range []string{"ipcam", "ipcam", "ipcam", "nas"} {
+		mac, ip := fmt.Sprintf("00:11:22:33:44:5%d", i), fmt.Sprintf("10.0.0.5%d", i)
+		hb.Discovery.Seen = append(hb.Discovery.Seen, wire.Sighting{MAC: mac, IP: ip, Hostname: name, LastSeen: now})
+		hb.Scan.Hosts = append(hb.Scan.Hosts, wire.ScanHost{IP: ip, MAC: mac, Services: []wire.ScanService{{Port: 23, Proto: "tcp"}}})
+	}
+	_, err := f.eng.Heartbeat(context.Background(), box, hb)
+	must(t, err)
+	var sheet struct {
+		Levels []struct {
+			Points []struct {
+				Title   string
+				Devices []string
+			}
+		}
+	}
+	_, _, body := f.getJSON("/api/tenants/ten_x/prevention")
+	must(t, json.Unmarshal([]byte(body), &sheet))
+	var got []string
+	for _, l := range sheet.Levels {
+		for _, p := range l.Points {
+			if strings.HasPrefix(p.Title, "Telnet") {
+				got = append(got, p.Devices...)
+			}
+		}
+	}
+	if want := "ipcam (10.0.0.50), ipcam (10.0.0.51), ipcam (10.0.0.52), nas"; strings.Join(got, ", ") != want {
+		t.Errorf("telnet on %q, want %q", got, want)
 	}
 }
