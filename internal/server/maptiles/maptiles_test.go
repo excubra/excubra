@@ -140,3 +140,26 @@ func TestRateLimit(t *testing.T) {
 		t.Fatalf("a waiting fetch should honour the context: %v", err)
 	}
 }
+
+// A browser asks for a whole screen of tiles at once. Past the burst they leave one
+// after the other, not all together after the same short wait.
+func TestTheTrickleHoldsWhenManyAskAtOnce(t *testing.T) {
+	s := New(t.TempDir())
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	s.Now = func() time.Time { return now }
+	const extra = 5
+	var last time.Duration
+	for i := 0; i < Burst+extra; i++ {
+		gap := s.reserve()
+		if i < Burst && gap != 0 {
+			t.Fatalf("tile %d waits %s inside the burst", i, gap)
+		}
+		if i >= Burst && gap <= last {
+			t.Fatalf("tile %d waits %s, the one before it %s: they leave together", i, gap, last)
+		}
+		last = gap
+	}
+	if want := time.Duration(float64(extra) / RatePerSec * float64(time.Second)); last.Round(time.Millisecond) != want.Round(time.Millisecond) {
+		t.Errorf("the last tile waits %s, want %s", last, want)
+	}
+}

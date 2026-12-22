@@ -198,31 +198,43 @@ func (s *Service) store(path, ct string, body []byte) {
 	_ = os.WriteFile(path+".type", []byte(ct), 0o600)
 }
 
-// wait spends one token, refilling at RatePerSec: however fast an operator drags
-// the map, the provider sees a steady trickle.
+// wait holds a request back until its turn: however fast an operator drags the map,
+// the provider sees a steady trickle.
 func (s *Service) wait(ctx context.Context) error {
+	gap := s.reserve()
+	if gap <= 0 {
+		return nil
+	}
+	t := time.NewTimer(gap)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		// The turn is not used; whoever comes next need not wait for it.
+		s.mu.Lock()
+		s.tokens++
+		s.mu.Unlock()
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// reserve spends one token, refilling at RatePerSec, and says how long to wait for
+// it. The count goes below zero: every request that has to wait takes the next turn,
+// so many at once leave one after the other.
+func (s *Service) reserve() time.Duration {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	now := s.Now()
 	if !s.last.IsZero() {
 		s.tokens = min(float64(Burst), s.tokens+now.Sub(s.last).Seconds()*RatePerSec)
 	}
 	s.last = now
-	if s.tokens >= 1 {
-		s.tokens--
-		s.mu.Unlock()
-		return nil
+	s.tokens--
+	if s.tokens >= 0 {
+		return 0
 	}
-	gap := time.Duration((1 - s.tokens) / RatePerSec * float64(time.Second))
-	s.tokens = 0
-	s.mu.Unlock()
-	t := time.NewTimer(gap)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
+	return time.Duration(-s.tokens / RatePerSec * float64(time.Second))
 }
 
 // Prune deletes cached tiles older than CacheFor. The server's daily retention
