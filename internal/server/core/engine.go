@@ -801,7 +801,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.Store.PruneBoxTasks(ctx, now.Add(-taskHistory)); err != nil {
 		return err
 	}
-	if err := e.Store.PruneFindings(ctx, now.Add(-taskHistory)); err != nil {
+	if err := e.Store.PruneFindings(ctx, now.Add(-findingHistory)); err != nil {
 		return err
 	}
 	// a live signal that stopped is over: its finding resolves after a quiet day
@@ -974,6 +974,11 @@ const TaskTTL = time.Hour
 
 // taskHistory is how long finished tasks stay visible on the box page.
 const taskHistory = 30 * 24 * time.Hour
+
+// findingHistory is how long a resolved finding is kept. The monthly report counts
+// what opened and what was resolved from the findings themselves (ADR-0028 §1), so
+// they stay for a year and the month in which somebody compares it with the last.
+const findingHistory = 400 * 24 * time.Hour
 
 // Bounds on what a box may write into the console through notes and results.
 const (

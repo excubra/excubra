@@ -22,6 +22,13 @@ maintenance windows as events.
    (`EXCUBRA_TIMEZONE`), built on request by `internal/server/report` from the stored
    data. Nothing new is recorded for it and nothing is stored about it: asked
    again, it says the same, because its sources do not change after the fact.
+   *Amended 2026-12-22:* one source did. Resolved findings went after 30 days, like
+   finished tasks, so November made on 4 December had already lost what was resolved
+   on the 2nd of November, and in January all of it. They stay 400 days now: a year
+   to look back on, and the month in which somebody compares. Keeping them for good
+   was rejected; a finding names a customer's weaknesses, and nobody asks after that.
+   One limit stays: a finding that comes back is the same row, with a new beginning.
+   The month in which it was resolved before then no longer shows it.
 2. **What it holds.** Per site: the boxes with their version, each watched host
    with availability, number of outages and downtime, the outages with start and
    end, the stretches in which a box could not report, the maintenance windows
