@@ -223,7 +223,9 @@ func platformICMPSweep(ctx context.Context, prefixes []netip.Prefix, maxPPS int,
 			if err != nil || msg.Type != ipv4.ICMPTypeEchoReply {
 				continue
 			}
-			if echo, ok := msg.Body.(*icmp.Echo); ok && echo.ID == id {
+			// Without a raw socket the kernel puts an id of its own into the request and
+			// hands over only the answers to it: the id is never ours, and needs no check.
+			if echo, ok := msg.Body.(*icmp.Echo); ok && (!raw || echo.ID == id) {
 				switch pa := peer.(type) {
 				case *net.UDPAddr:
 					see("", pa.IP.String(), "")
