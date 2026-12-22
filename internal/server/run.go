@@ -367,7 +367,7 @@ func run(envFile string) error {
 		cat := catalog.New(cfg.ReleaseCatalog, st, log)
 		// A channel that follows the newest release should act when one arrives,
 		// not at the next daily check.
-		cat.OnAdded = func([]string) { su.TriggerNow() }
+		cat.OnAdded = func([]string) { su.Look() }
 		con.Catalog = cat
 		go cat.Run(ctx, time.Hour)
 	}

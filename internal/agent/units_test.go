@@ -74,3 +74,39 @@ func TestTheLoginScreenShowsNoOtherFile(t *testing.T) {
 		t.Fatalf("the screen:\n%s", s)
 	}
 }
+
+// The installer aborts over a file that is not beside it. Whoever brings it to a box
+// brings everything it installs.
+func TestEveryDeployerBringsWhatTheInstallerInstalls(t *testing.T) {
+	image := filepath.Join("..", "..", "image")
+	prov, err := os.ReadFile(filepath.Join(image, "provision-box.sh"))
+	must(t, err)
+	files := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"\$HERE/([a-z.-]+)"`).FindAllStringSubmatch(string(prov), -1) {
+		files[m[1]] = true
+	}
+	if len(files) < 8 {
+		t.Fatalf("what the installer installs: %v", files)
+	}
+	// each way to a box, hop by hop: the lines of one hop bring everything together
+	for _, hop := range []struct{ script, lines string }{
+		{"deploy-box.sh", `(?m)^scp -q image/.*$`},
+		{"deploy-box-pct.sh", `(?m)^scp -q image/.*$`},
+		{"deploy-box-pct.sh", `(?m)^ssh .* for f in excubra .*$`},
+		{"ex0-box.sh", `(?m)^ *(for f in provision-box\.sh|curl .* -o excubra-agent\.service) .*$`},
+	} {
+		b, err := os.ReadFile(filepath.Join(image, hop.script))
+		must(t, err)
+		have := map[string]bool{}
+		for _, line := range regexp.MustCompile(hop.lines).FindAllString(string(b), -1) {
+			for _, w := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(" ;\"", r) }) {
+				have[filepath.Base(w)] = true
+			}
+		}
+		for f := range files {
+			if !have[f] {
+				t.Errorf("%s does not bring %s (%s)", hop.script, f, hop.lines)
+			}
+		}
+	}
+}
