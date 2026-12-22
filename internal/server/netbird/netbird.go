@@ -15,6 +15,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/excubra/excubra/internal/observed"
 )
 
 // Client talks to one management API.
@@ -257,10 +259,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return ErrAuth
 	case resp.StatusCode >= 300:
-		msg := strings.TrimSpace(string(raw))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
+		msg := observed.Text(string(raw), 300)
 		return fmt.Errorf("netbird: %s %s: HTTP %d: %s", method, path, resp.StatusCode, msg)
 	}
 	if out != nil && len(raw) > 0 {

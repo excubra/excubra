@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/catalog"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/selfupdate"
@@ -392,10 +393,7 @@ func (s *Server) ackSet(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Störung nicht erkannt; Seite neu laden.", "/")
 		return
 	}
-	note := strings.TrimSpace(r.PostForm.Get("note"))
-	if len(note) > 200 {
-		note = note[:200]
-	}
+	note := observed.Text(r.PostForm.Get("note"), 200)
 	a := store.Ack{Kind: kind, TargetID: target, Since: since, Actor: displayName(r), At: s.Now(), Note: note}
 	if err := s.Store.SetAck(r.Context(), a); err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)

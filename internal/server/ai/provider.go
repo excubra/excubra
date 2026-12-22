@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/excubra/excubra/internal/observed"
 )
 
 // Request is one completion: a fixed system prompt and the situation as the user
@@ -168,10 +170,7 @@ func post(ctx context.Context, hc *http.Client, url string, headers map[string]s
 		return err
 	}
 	if res.StatusCode/100 != 2 {
-		msg := strings.TrimSpace(string(data))
-		if len(msg) > 300 {
-			msg = msg[:300]
-		}
+		msg := observed.Text(string(data), 300)
 		return fmt.Errorf("HTTP %d: %s", res.StatusCode, msg)
 	}
 	return json.Unmarshal(data, out)

@@ -329,7 +329,7 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := deviceDetail{Tenant: sd.Tenant, Site: sd.Site, Services: s.deviceServices(ctx, dev.ID),
-		LogsNote: "Logs schicken Quellen, die sich selbst melden — eine Anwendung wie VIIDOC (ADR-0023). Syslog über die Box kommt mit V5."}
+		LogsNote: "Logs schicken Quellen, die sich selbst melden — eine Anwendung wie das CRM (ADR-0023). Syslog über die Box kommt mit V5."}
 	for _, c := range sd.Devices {
 		if c.ID == dev.ID {
 			out.Device = c

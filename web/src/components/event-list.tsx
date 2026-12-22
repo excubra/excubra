@@ -15,7 +15,7 @@ export const eventKinds: Record<string, { label: string; icon: typeof Bell; tone
   "box.silent": { label: "Box schweigt", icon: WifiOff, tone: "bad", meaning: "Die Box hat sich dreieinhalb Minuten nicht gemeldet: Strom, Internet oder die Box selbst." },
   "box.back": { label: "Box zurück", icon: Wifi, tone: "good", meaning: "Die Box meldet sich wieder." },
   "device.new": { label: "Neues Gerät", icon: CirclePlus, tone: "plain", meaning: "Ein Gerät ist zum ersten Mal im Kundennetz aufgetaucht." },
-  "device.gone": { label: "Gerät weg", icon: CircleMinus, tone: "plain", meaning: "Ein bekanntes Gerät war 14 Tage nicht mehr zu sehen." },
+  "device.gone": { label: "Gerät weg", icon: CircleMinus, tone: "plain", meaning: "Ein bekanntes Gerät war 24 Stunden nicht mehr zu sehen, obwohl die Box hingesehen hat." },
   "security.alert": { label: "Sicherheit", icon: ShieldAlert, tone: "bad", meaning: "Die Live-Erkennung hat etwas gesehen: Köder-Port, Portscan, ARP oder DNS." },
   "maintenance.started": { label: "Wartung an", icon: Wrench, tone: "plain", meaning: "Ein Wartungsfenster läuft; Ausfälle darin lösen nichts aus." },
   "maintenance.ended": { label: "Wartung aus", icon: Wrench, tone: "plain", meaning: "Das Wartungsfenster ist vorbei." },

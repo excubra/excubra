@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/store"
@@ -336,9 +337,7 @@ func (s *Server) siteScan(ctx context.Context, siteID string, on bool, consent s
 	if on && len(consent) < 12 {
 		return "", errors.New("consent: der Scan braucht die Einwilligung des Kunden (E20). Wer hat wann zugestimmt, und wo steht es — ein Satz, er kommt ins Audit-Log. Ohne das bleibt der Scan aus")
 	}
-	if len(consent) > 300 {
-		consent = consent[:300]
-	}
+	consent = observed.Text(consent, 300)
 	if on {
 		_ = s.Store.Audit(ctx, s.Now(), s.Actor, "site.scan.consent", siteID, consent)
 	}

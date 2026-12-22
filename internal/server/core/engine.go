@@ -1028,18 +1028,12 @@ func (e *Engine) absorbNotesAndResults(ctx context.Context, boxID string, hb wir
 		notes = notes[:maxNotesPerHeartbeat]
 	}
 	for _, n := range notes {
-		if len(n) > maxNoteLen {
-			n = n[:maxNoteLen]
-		}
-		if err := e.Store.AddBoxNote(ctx, boxID, now, n); err != nil {
+		if err := e.Store.AddBoxNote(ctx, boxID, now, observed.Text(n, maxNoteLen)); err != nil {
 			e.Log.Error("box note", "box", boxID, "err", err)
 		}
 	}
 	for _, r := range hb.TaskResults {
-		detail := r.Detail
-		if len(detail) > maxNoteLen {
-			detail = detail[:maxNoteLen]
-		}
+		detail := observed.Text(r.Detail, maxNoteLen)
 		err := e.Store.CompleteBoxTask(ctx, boxID, r.ID, r.OK, detail, now)
 		switch {
 		case errors.Is(err, store.ErrNotFound):

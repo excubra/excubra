@@ -98,7 +98,7 @@ export function DataTable<T>({
         </Table>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>{selection && table.getFilteredSelectedRowModel().rows.length > 0 ? `${table.getFilteredSelectedRowModel().rows.length} von ${total} ausgewählt` : unanswered ? "" : `${total} Zeile${total === 1 ? "" : "n"}`}</span>
+        <span>{selection && table.getSelectedRowModel().rows.length > 0 ? `${table.getSelectedRowModel().rows.length} von ${total} ausgewählt` : unanswered ? "" : `${total} Zeile${total === 1 ? "" : "n"}`}</span>
         {footer}
         <div className="ml-auto flex items-center gap-2">
           {total > pageSize && (

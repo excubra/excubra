@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -367,6 +368,31 @@ func TestATokenIsForTheCustomersNamed(t *testing.T) {
 		}
 		if refused := want[0] != '['; refused && (status != http.StatusBadRequest || stored != "" || !strings.Contains(body, want)) || !refused && (status != http.StatusOK || stored != want) {
 			t.Errorf("%q: %d %s, stored %q, want %s", list, status, body, stored, want)
+		}
+	}
+}
+
+// A long note is cut between letters, not in the middle of an umlaut.
+func TestALongNoteStaysReadable(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	var o struct {
+		Attention []struct{ Since string }
+	}
+	_, _, body := f.getJSON("/api/overview")
+	must(t, json.Unmarshal([]byte(body), &o))
+	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"host_down"}, "id": {"host_x"}, "since": {o.Attention[0].Since}, "note": {"x" + strings.Repeat("ü", 300)}}, f.csrf); status != 200 {
+		t.Fatalf("ack: %d %s", status, body)
+	}
+	acks, err := f.st.Acks(context.Background())
+	must(t, err)
+	if len(acks) != 1 {
+		t.Fatalf("acks: %+v", acks)
+	}
+	for _, a := range acks {
+		if n := utf8.RuneCountInString(a.Note); !utf8.ValidString(a.Note) || n != 200 || !strings.HasSuffix(a.Note, "ü…") {
+			t.Fatalf("the note is %d letters: %q", n, a.Note)
 		}
 	}
 }
