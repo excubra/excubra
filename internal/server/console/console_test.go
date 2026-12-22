@@ -2,6 +2,7 @@ package console_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -128,6 +129,32 @@ func (f *fixture) login(t *testing.T) {
 		t.Fatalf("no csrf token from /api/me:\n%s", body[:min(len(body), 400)])
 	}
 	f.csrf = m[1]
+}
+
+// A password is changed because somebody else may know it: whoever is logged in as
+// this user is out with the next request, everybody else stays.
+func TestANewPasswordEndsTheSessions(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := context.Background()
+	now := time.Now()
+	u, err := f.st.UserByName(ctx, userName)
+	must(t, err)
+	must(t, f.st.CreateUser(ctx, store.User{ID: "usr_other", Name: "other", PasswordHash: "x", TOTPSecret: "x", CreatedAt: now}))
+	must(t, f.st.CreateSession(ctx, store.Session{TokenHash: "other", UserID: "usr_other", CSRF: "c", CreatedAt: now, LastSeen: now}))
+	if status, _, _ := f.getJSON("/api/me"); status != http.StatusOK {
+		t.Fatalf("logged in: %d", status)
+	}
+	must(t, f.st.SetUserPassword(ctx, u.ID, "changed"))
+	if status, _, _ := f.getJSON("/api/me"); status != http.StatusUnauthorized {
+		t.Errorf("with the session from before: %d, want 401", status)
+	}
+	if _, err := f.st.Session(ctx, "other"); err != nil {
+		t.Errorf("somebody else's session: %v", err)
+	}
+	if err := f.st.SetUserPassword(ctx, "usr_nobody", "x"); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a user who does not exist: %v", err)
+	}
 }
 
 func TestLoginLogoutAndLockout(t *testing.T) {

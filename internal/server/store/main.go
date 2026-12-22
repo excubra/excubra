@@ -1171,9 +1171,25 @@ func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled boo
 	return s.exec1(ctx, "disable user", `UPDATE users SET disabled = ? WHERE id = ?`, boolInt(disabled), userID)
 }
 
-// SetUserPassword replaces the password hash.
+// SetUserPassword replaces the password hash and ends the user's sessions: whoever
+// was logged in with the old password is out (ADR-0011).
 func (s *Store) SetUserPassword(ctx context.Context, userID, hash string) error {
-	return s.exec1(ctx, "set password", `UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	tx, err := s.main.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap("set password", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
+	res, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, hash, userID)
+	if err != nil {
+		return wrap("set password", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return wrap("set password", ErrNotFound)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		return wrap("set password", err)
+	}
+	return wrap("set password", tx.Commit())
 }
 
 // CreateSession stores a login session (hash only).

@@ -142,7 +142,7 @@ func userCmd(args []string) error {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user.passwd", u.ID, u.Name)
-		fmt.Printf("new password for %s (shown once): %s\n", u.Name, pw)
+		fmt.Printf("new password for %s (shown once): %s\nEvery open session of this user has ended.\n", u.Name, pw)
 		return nil
 	case "disable", "enable":
 		if len(rest) != 2 {

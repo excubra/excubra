@@ -62,3 +62,13 @@ nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`. htmx is serve
 - OIDC in Phase 1: needs the Zitadel that is being built in parallel; not on the
   critical path.
 - bcrypt/argon2: a dependency for a marginal gain at this user count.
+
+## Amendment, 22.12.2026: a new password ends the sessions
+
+`excubra server user passwd` changed the hash and left every session of the user
+alive, up to seven days. A password is changed because somebody else may know it,
+and that somebody stayed logged in. Changing it now deletes the user's sessions in
+the same transaction. Other users keep theirs.
+
+Rejected: keeping the session the change came from. The change happens on the
+server's command line, there is none.
