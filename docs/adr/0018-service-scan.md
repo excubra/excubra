@@ -33,6 +33,13 @@ wants. The tool is now the product: open, announced, with the customer's consent
    first and last sighting; a service a later round no longer sees is marked gone,
    not deleted. The round is bookkept in `scan_rounds`. Reports travel in the
    heartbeat in chunks of at most 50 hosts, acknowledged like sightings.
+   *Amended 2026-12-22:* an address belongs to the device last seen on it. The box
+   remembers devices that left, with their last address, and asked in the name of any
+   of them: a camera that got the address of a phone was reported under the phone, and
+   had no finding itself. The box now asks for the one seen last. For boxes that do
+   not know that yet, the server hands a result to the device seen on the address
+   later when the one it was reported for was not there during the round. Dropping
+   such a result was rejected: the camera would stay without a finding.
 4. **Rules speak first** (`rules.EvaluateScan`): telnet, FTP, VNC, an unauthenticated
    Docker API, databases open to the network, RDP, WinRM and LDAP without TLS,
    Webmin, expired or expiring certificates, self-signed certificates, TLS below

@@ -305,15 +305,20 @@ type Address struct {
 	MAC string
 }
 
-// Addresses lists every known device with an IPv4 address.
+// Addresses lists every IPv4 address with the device that was last seen on it: a
+// device that left keeps its last address in the table, and DHCP hands it on.
 func (t *Table) Addresses() []Address {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	out := make([]Address, 0, len(t.entries))
+	holder := make(map[string]*entry, len(t.entries))
 	for _, e := range t.entries {
-		if e.IP != "" {
-			out = append(out, Address{IP: e.IP, MAC: e.MAC})
+		if cur, ok := holder[e.IP]; e.IP != "" && (!ok || e.LastSeen.After(cur.LastSeen)) {
+			holder[e.IP] = e
 		}
+	}
+	out := make([]Address, 0, len(holder))
+	for _, e := range holder {
+		out = append(out, Address{IP: e.IP, MAC: e.MAC})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].IP < out[j].IP })
 	return out

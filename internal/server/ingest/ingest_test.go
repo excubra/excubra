@@ -775,6 +775,62 @@ func TestADeviceThatIsAwayKeepsItsFindings(t *testing.T) {
 	}
 }
 
+// An agent of 0.21 names the device that had an address weeks ago, when DHCP gave it
+// to another one since. The result belongs to the one that is there: the camera with
+// telnet, not the phone that left.
+func TestAScanResultBelongsToWhoHasTheAddress(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	phone, camera := wire.Sighting{MAC: "02:00:00:00:00:0a", IP: "192.168.1.50"}, wire.Sighting{MAC: "02:00:00:00:00:0b", IP: "192.168.1.50"}
+	telnet := []wire.ScanService{{Port: 23, Proto: "tcp", Name: "telnet"}}
+	n := 0
+	// round lets a scan of ten minutes report what it saw under a MAC, and the discovery whom it met
+	round := func(mac string, svcs []wire.ScanService, seen ...wire.Sighting) {
+		t.Helper()
+		n++
+		began := f.now
+		f.now = f.now.Add(10 * time.Minute)
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"},
+			Discovery: wire.DiscoveryReport{Seen: seen}, Scan: &wire.ScanReport{Round: fmt.Sprintf("scan_%d", n), StartedAt: began, Final: true, Scanned: 1,
+				Hosts: []wire.ScanHost{{IP: "192.168.1.50", MAC: mac, Services: svcs}}}}, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	blamed := func() string {
+		t.Helper()
+		open, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		var out []string
+		for _, fd := range open {
+			d, _ := f.st.Device(ctx, fd.DeviceID)
+			out = append(out, d.MAC+" "+fd.Rule)
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	round(phone.MAC, nil, phone)
+	f.now = f.now.Add(21 * 24 * time.Hour)
+	round(phone.MAC, telnet, camera)
+	if got := blamed(); got != "02:00:00:00:00:0b scan.telnet" {
+		t.Fatalf("the camera's telnet: %q", got)
+	}
+	// closed there, and reported under the old name again
+	f.now = f.now.Add(24 * time.Hour)
+	round(phone.MAC, nil, camera)
+	if got := blamed(); got != "" {
+		t.Fatalf("closed: %q", got)
+	}
+	// both were there while the round ran: the box knows best whom it asked
+	f.now = f.now.Add(24 * time.Hour)
+	round(phone.MAC, telnet, phone, camera)
+	if got := blamed(); got != "02:00:00:00:00:0a scan.telnet" {
+		t.Fatalf("the device that was asked: %q", got)
+	}
+}
+
 // Nobody answers on the public address of a site whose line is down. The outside
 // view must not take that for a closed remote desktop.
 func TestASiteThatIsOfflineHasNotClosedItsPorts(t *testing.T) {

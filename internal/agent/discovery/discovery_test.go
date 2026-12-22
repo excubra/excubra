@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -245,5 +246,23 @@ func TestLinkLocalAddressesAreNotDevices(t *testing.T) {
 	tb.See("aa:bb:cc:dd:ee:01", "192.168.1.5", "")
 	if tb.Len() != 1 {
 		t.Fatalf("link-local address became a device: %d entries", tb.Len())
+	}
+}
+
+// DHCP gives the address of a device that left to another one. The table remembers
+// both, the scan must ask in the name of the one that is there.
+func TestAnAddressBelongsToWhoWasSeenOnItLast(t *testing.T) {
+	for range 20 { // the table is a map: whoever comes first must not matter
+		tb := NewTable()
+		now := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
+		tb.now = func() time.Time { return now }
+		tb.See("02:00:00:00:00:0a", "192.168.1.50", "") // a phone that leaves for good
+		tb.See("02:00:00:00:00:0c", "192.168.1.51", "")
+		now = now.Add(21 * 24 * time.Hour)
+		tb.See("02:00:00:00:00:0b", "192.168.1.50", "") // a camera gets its address
+		want := []Address{{IP: "192.168.1.50", MAC: "02:00:00:00:00:0b"}, {IP: "192.168.1.51", MAC: "02:00:00:00:00:0c"}}
+		if got := tb.Addresses(); !slices.Equal(got, want) {
+			t.Fatalf("addresses: %+v", got)
+		}
 	}
 }

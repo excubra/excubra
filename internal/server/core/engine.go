@@ -1262,7 +1262,7 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 			e.absorbExternal(ctx, box, rep, h, now)
 			continue
 		}
-		dev, err := e.Store.DeviceByAddress(ctx, site.ID, h.MAC, h.IP)
+		dev, err := e.scannedDevice(ctx, site.ID, h, began)
 		if err != nil {
 			continue // the scan knows a device the inventory does not have yet; the next round will
 		}
@@ -1326,6 +1326,22 @@ func absentSince(d store.Device, began time.Time) bool {
 		slack = seenElsewhere
 	}
 	return d.LastSeen.Before(began.Add(-slack))
+}
+
+// scannedDevice is the device a scan result belongs to. Agents up to 0.21 name any
+// device that ever had the address, also one that left weeks ago while DHCP gave its
+// address to another. So a device that was not there when the round asked hands the
+// result to the one that was seen on the address after it.
+func (e *Engine) scannedDevice(ctx context.Context, siteID string, h wire.ScanHost, began time.Time) (store.Device, error) {
+	dev, err := e.Store.DeviceByAddress(ctx, siteID, h.MAC, h.IP)
+	if err != nil || !absentSince(dev, began) {
+		return dev, err
+	}
+	holder, err := e.Store.DeviceByAddress(ctx, siteID, "", h.IP)
+	if err == nil && !holder.External && absentSince(dev, holder.LastSeen) {
+		return holder, nil
+	}
+	return dev, nil
 }
 
 // decoyPorts are the ports on which the boxes of a site only pretend to have a
