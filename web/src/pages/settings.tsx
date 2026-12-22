@@ -6,12 +6,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
 import { StateBadge } from "@/components/status"
 import { Ago } from "@/components/clock"
 import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Waiting } from "@/components/waiting"
 
 // Server-side settings an operator edits rarely: today the technicians' NetBird stack.
 export default function SettingsPage() {
@@ -25,14 +25,14 @@ export default function SettingsPage() {
   const a = qa.data
   const v = qv.data
   const dn = qd.data
-  if (!d || !a || !v || !dn) return <Skeleton className="h-64" />
+  if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
   return (
     <>
       <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" sub="Was der Server über unsere eigene Infrastruktur wissen muss. Zugangsdaten von Kundengeräten stehen nicht hier, die liegen versiegelt bei den Boxen." />
       <div className="flex flex-col gap-4">
         {a.available && a.settings ? <AIForm s={a.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-ai"] })} /> : null}
         {v.available ? <VulnForm hasKey={!!v.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-vuln"] })} /> : null}
-        {qp.data ? <PatchesForm d={qp.data} onSaved={() => qc.invalidateQueries({ queryKey: ["patches"] })} /> : null}
+        {qp.data ? <PatchesForm d={qp.data} onSaved={() => qc.invalidateQueries({ queryKey: ["patches"] })} /> : <Waiting q={qp} className="h-32" />}
         {dn.available && dn.status ? <DNSForm status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-dns"] })} /> : null}
         {d.available && d.settings ? <NetbirdForm s={d.settings} onSaved={() => qc.invalidateQueries({ queryKey: ["settings-netbird"] })} /> : <p className="text-sm text-muted-foreground">Fernzugriff ist auf diesem Server nicht aktiv.</p>}
       </div>

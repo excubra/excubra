@@ -19,6 +19,7 @@ import { fmtTime, n } from "@/lib/format"
 import { AttentionCard } from "@/components/attention-list"
 import { SiteMap, type MapPoint } from "@/components/site-map"
 import { Card } from "@/components/ui/card"
+import { Waiting } from "@/components/waiting"
 
 // The same four states the badges use, so a marker and a badge never disagree.
 const mapTone = (c: SiteCard): MapPoint["tone"] => (!c.HasBox ? "none" : !c.Online ? "silent" : c.Down > 0 ? "bad" : "ok")
@@ -56,7 +57,7 @@ export default function OverviewPage() {
       <PageHeader crumbs={[{ label: "Übersicht" }]} title="Übersicht" sub="Was jetzt einen Menschen braucht, dann alles andere. Aktualisiert sich alle 30 Sekunden."
         actions={<Button asChild variant="outline" size="sm"><Link to="/tenants"><Plus />Kunde anlegen</Link></Button>} />
 
-      {!d ? <StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</StatGrid> : (
+      {!d ? (q.error ? <Waiting q={q} /> : <StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</StatGrid>) : (
         <StatGrid>
           <StatCard label="Braucht Aufmerksamkeit" value={open.length} tone={open.length ? "bad" : "ok"} badge={open.length ? <Badge variant="outline" className="border-destructive/40 text-destructive"><AlertTriangle />offen</Badge> : <Badge variant="outline" className="border-primary/40 text-primary"><CheckCircle2 />ruhig</Badge>}
             line1={open.length ? `${open.filter((a) => a.kind === "host_down").length} Hosts ausgefallen, ${open.filter((a) => a.kind === "box_silent").length} Boxen still` : attention.length ? `Keine offen, ${attention.length} quittiert` : "Keine Störung offen"} line2={`${d.SitesOnline} von ${d.SitesWithBox} Standorten mit Box online`} />
@@ -98,7 +99,7 @@ export default function OverviewPage() {
         </Card>
       )}
 
-      {d ? <AvailabilityChart chart={d.Chart} range={range} onRange={setRange} /> : <Skeleton className="h-[340px]" />}
+      {d ? <AvailabilityChart chart={d.Chart} range={range} onRange={setRange} /> : !q.error && <Skeleton className="h-[340px]" />}
 
       {d && (
         <Tabs defaultValue="sites">

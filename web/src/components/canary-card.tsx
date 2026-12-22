@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, post, type SiteScan } from "@/lib/api"
 
 const decoyNames: Record<number, string> = { 21: "FTP", 23: "Telnet", 445: "SMB", 1433: "MSSQL", 3306: "MySQL", 3389: "RDP", 5900: "VNC", 5985: "WinRM", 8080: "HTTP" }
@@ -21,7 +21,7 @@ export function CanaryCard({ siteId }: { siteId: string }) {
     onError: (e) => toast.error(e.message),
   })
   const d = q.data
-  if (!d) return <Skeleton className="h-36" />
+  if (!d) return <Waiting q={q} className="h-36" />
   const armed = d.armed ?? []
   return (
     <Card className={d.signals > 0 ? "border-destructive/40" : ""}>

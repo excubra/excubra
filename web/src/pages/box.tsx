@@ -7,7 +7,7 @@ import { NoteList, TaskList } from "@/components/task-list"
 import { StateBadge, boxClass } from "@/components/status"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type BoxData } from "@/lib/api"
 
 export default function BoxPage() {
@@ -16,7 +16,7 @@ export default function BoxPage() {
   // Task results arrive with the box's heartbeats, so the page keeps looking.
   const q = useQuery({ queryKey: ["box", id], queryFn: () => get<BoxData>(`/api/boxes/${id}`), refetchInterval: 15_000 })
   const d = q.data
-  if (!d) return <Skeleton className="h-64" />
+  if (!d) return <Waiting q={q} className="h-64" />
   const b = d.Row
   const c = boxClass(b.State.Status, b.State.LastHeartbeat)
   const refresh = () => { qc.invalidateQueries({ queryKey: ["box", id] }); qc.invalidateQueries({ queryKey: ["boxes"] }); qc.invalidateQueries({ queryKey: ["me"] }) }

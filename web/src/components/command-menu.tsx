@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Box, Building2, MapPin, Monitor, Radar } from "lucide-react"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { get, type SearchHit } from "@/lib/api"
+import { failText, get, type SearchHit } from "@/lib/api"
 
 const icons: Record<string, typeof Box> = { tenant: Building2, site: MapPin, device: Monitor, host: Radar, box: Box }
 const labels: Record<string, string> = { tenant: "Kunden", site: "Standorte", device: "Geräte", host: "Hosts", box: "Boxen" }
@@ -21,7 +21,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
     <CommandDialog open={open} onOpenChange={onOpenChange} title="Suche" description="Kunden, Standorte, Geräte, Boxen">
       <CommandInput placeholder="Kunde, Standort, Gerät, IP, MAC …" value={q} onValueChange={setQ} />
       <CommandList>
-        <CommandEmpty>{debounced.length < 2 ? "Mindestens zwei Zeichen." : hits.isLoading ? "Suche …" : "Nichts gefunden."}</CommandEmpty>
+        <CommandEmpty>{debounced.length < 2 ? "Mindestens zwei Zeichen." : hits.error ? failText(hits.error) : !hits.data ? "Suche …" : "Nichts gefunden."}</CommandEmpty>
         {["tenant", "site", "device", "box", "host"].map((k) => {
           const list = groups.get(k)
           if (!list?.length) return null

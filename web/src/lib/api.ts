@@ -10,6 +10,13 @@ export class ApiError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status }
 }
 
+// Why a request failed, in words for the person at the console.
+export function failText(error: unknown): string {
+  if (!(error instanceof ApiError)) return "Der Server antwortet nicht. Die Konsole versucht es von selbst wieder."
+  if (error.status === 404) return "Das gibt es nicht oder nicht mehr."
+  return `Der Server meldet: ${error.message}`
+}
+
 async function handle<T>(res: Response): Promise<T> {
   if (res.status === 401) { window.location.href = "/login"; throw new ApiError(401, "Anmeldung abgelaufen") }
   const text = await res.text()

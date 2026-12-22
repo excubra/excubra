@@ -6,9 +6,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, type DeviceLogs, type LogRow } from "@/lib/api"
 import { fmtDateTime, fmtShort } from "@/lib/format"
 
@@ -49,9 +49,8 @@ export function SourceLogs({ deviceId, note }: { deviceId: string; note: string 
     refetchInterval: 30_000,
   })
 
-  if (q.isLoading) return <Skeleton className="h-64" />
   const d = q.data
-  if (!d) return null
+  if (!d) return <Waiting q={q} className="h-64" />
   const entries = d.entries ?? []
 
   if (!d.source && entries.length === 0) {

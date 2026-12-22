@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type DevicePatch, type MachineApp, type MachineCVE, type PatchMachine } from "@/lib/api"
 
 function sev(c: MachineCVE): "destructive" | "secondary" | "outline" {
@@ -37,9 +37,8 @@ export function PatchPanel({ deviceId }: { deviceId: string }) {
   const [pick, setPick] = useState("")
   const [filter, setFilter] = useState("")
 
-  if (q.isLoading) return <Skeleton className="h-64" />
   const d = q.data
-  if (!d) return null
+  if (!d) return <Waiting q={q} className="h-64" />
 
   if (!d.linked) {
     const free = d.free ?? []

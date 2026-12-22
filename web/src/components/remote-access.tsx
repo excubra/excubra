@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type SiteRemote } from "@/lib/api"
 
 // The switch that puts a site's LAN into the technicians' own overlay: the box
@@ -30,7 +30,7 @@ export function RemoteAccessCard({ siteId }: { siteId: string }) {
     onSuccess: (r) => { toast.success(r.message); refresh() },
     onError: (e) => toast.error(e.message),
   })
-  if (!d) return <Skeleton className="h-40" />
+  if (!d) return <Waiting q={q} className="h-40" />
   const a = d.access
   const state = a ? d.labels[a.State] ?? a.State : "nicht eingerichtet"
   const cls = !a ? "text-muted-foreground" : a.State === "active" ? "border-primary/40 text-primary" : a.State === "error" ? "border-destructive/40 text-destructive" : a.State === "off" ? "text-muted-foreground" : "border-foreground/40"

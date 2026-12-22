@@ -4,7 +4,7 @@ import { Sparkles } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { get, post, type WatchSuggestion } from "@/lib/api"
+import { failText, get, post, type WatchSuggestion } from "@/lib/api"
 
 // One button instead of fifty switches. The rule lives on the server; this only
 // asks what it would do, shows the answer, and lets an operator say yes — because
@@ -46,6 +46,7 @@ export function SuggestWatchButton({ siteId, onDone }: { siteId: string; onDone:
                   meldet die Box jeden Feierabend einen Ausfall.
                 </p>
                 {q.isLoading && <p className="text-muted-foreground">Sieht nach …</p>}
+                {!d && q.error && <p className="text-destructive">{failText(q.error)}</p>}
                 {d && !d.hasBox && <p className="text-destructive">Diesem Standort ist keine Box zugeordnet; ohne Box kann nichts geprüft werden.</p>}
                 {d && d.count === 0 && d.hasBox && <p>Nichts hinzuzufügen.</p>}
                 {d && d.count > 0 && (

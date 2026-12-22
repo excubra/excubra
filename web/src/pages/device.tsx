@@ -18,11 +18,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PatchPanel } from "@/components/patch-panel"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { get, post, type DeviceDetail, type ServiceRow } from "@/lib/api"
 import { ConnectorPanel } from "@/components/connector-panel"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
+import { Waiting } from "@/components/waiting"
 import { fmtDateTime, fmtTime, share } from "@/lib/format"
 
 function Row({ k, children, mono }: { k: string; children: React.ReactNode; mono?: boolean }) {
@@ -53,7 +53,7 @@ export default function DevicePage() {
     { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${-days} Tagen` : `läuft in ${days} Tagen ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
     { id: "seen", header: "Gesehen", accessorFn: (r) => r.LastSeen, cell: ({ row }) => <span className="text-muted-foreground">seit {fmtDateTime(row.original.FirstSeen)}{row.original.GoneAt ? `, weg seit ${fmtDateTime(row.original.GoneAt)}` : ""}</span> },
   ]
-  if (!d) return <Skeleton className="h-64" />
+  if (!d) return <Waiting q={q} className="h-64" />
   const dev = d.device
   const host = d.host
   const src = d.source

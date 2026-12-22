@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, post, type HostData } from "@/lib/api"
 import { fmtDateTime, share } from "@/lib/format"
 
@@ -31,7 +31,7 @@ export default function HostPage() {
     onSuccess: (r, v) => { toast.success(r.message); if (v.path.endsWith("/delete")) navigate(`/sites/${d?.Site.ID}?tab=ueberwachung`); else qc.invalidateQueries({ queryKey: ["host", id] }) },
     onError: (e) => toast.error(e.message),
   })
-  if (!d) return <Skeleton className="h-64" />
+  if (!d) return <Waiting q={q} className="h-64" />
   const v = d.View
   // The settings form owns its draft; it is re-created when the saved values change.
   const formKey = [v.Name, v.Address, d.Form.ICMP, d.Form.TCPPort, d.Form.HTTPURL, v.ParentID, v.IsUplink].join("|")

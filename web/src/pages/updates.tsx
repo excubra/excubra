@@ -9,11 +9,11 @@ import { StatCard, StatGrid } from "@/components/stat-card"
 import { DataTable } from "@/components/data-table"
 import { Ago } from "@/components/clock"
 import { LiveDot } from "@/components/status"
+import { Waiting } from "@/components/waiting"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { get, post, type Release, type UpdateRow, type UpdatesData } from "@/lib/api"
 import { fmtDateTime, fmtShort, isZero } from "@/lib/format"
 
@@ -58,7 +58,7 @@ export default function UpdatesPage() {
           <StatCard label="Ohne Ziel" value={d.NoTarget} line1={d.NoTarget ? "Kanal ohne Release" : "Jeder Kanal zeigt auf ein Release"} line2="Unten je Kanal eine Version wählen" />
           <StatCard label="Releases" value={(d.Releases ?? []).length} line1={`${(d.Versions ?? []).length} Versionen hinterlegt`} line2="Nur signierte Releases, der Server hält keine Binaries" />
         </StatGrid>
-      ) : <Skeleton className="h-32" />}
+      ) : <Waiting q={q} className="h-32" />}
       {d?.Server && (
         <Card className={d.Server.rolledBack ? "border-destructive/40" : ""}>
           <CardHeader>

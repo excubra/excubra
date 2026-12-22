@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Bot } from "lucide-react"
 import { FindingsList } from "@/components/findings-list"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type FindingsData } from "@/lib/api"
 
 // The prevention tab of a device: open findings, recently resolved ones, and the
@@ -12,7 +12,7 @@ export function DeviceFindings({ deviceId }: { deviceId: string }) {
   const q = useQuery({ queryKey: ["device-findings", deviceId], queryFn: () => get<FindingsData>(`/api/devices/${deviceId}/findings`), refetchInterval: 60_000 })
   const d = q.data
   const refresh = () => { qc.invalidateQueries({ queryKey: ["device-findings", deviceId] }); qc.invalidateQueries({ queryKey: ["findings"] }); qc.invalidateQueries({ queryKey: ["me"] }) }
-  if (!d) return <Skeleton className="h-48" />
+  if (!d) return <Waiting q={q} className="h-48" />
   return (
     <div className="flex flex-col gap-4">
       <Card>

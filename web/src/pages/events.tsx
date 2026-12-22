@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type EventRow, type TenantRow } from "@/lib/api"
 
 export default function EventsPage() {
@@ -32,7 +32,7 @@ export default function EventsPage() {
       <PageHeader
         crumbs={[{ label: "Ereignisse" }]}
         title="Ereignisse"
-        sub={<>Wann sich etwas geändert hat: ausgefallen, wieder da, neu im Netz, Sicherheitswarnung. Keine Logs, nur Wechsel. {total} im Zeitraum{total > all.length ? `, die neuesten ${all.length} stehen hier` : ""}{red ? <>, davon <span className="text-destructive">{red} rot</span></> : ""}.</>}
+        sub={<>Wann sich etwas geändert hat: ausgefallen, wieder da, neu im Netz, Sicherheitswarnung. Keine Logs, nur Wechsel. {q.data && <>{total} im Zeitraum{total > all.length ? `, die neuesten ${all.length} stehen hier` : ""}{red ? <>, davon <span className="text-destructive">{red} rot</span></> : ""}.</>}</>}
         actions={<Button variant="outline" size="sm" onClick={() => setHelp((h) => !h)}><HelpCircle />Was bedeuten die?</Button>}
       />
       {help && <EventLegend />}
@@ -55,7 +55,7 @@ export default function EventsPage() {
         <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Gerät, Kunde, Standort" className="h-8 w-full sm:w-56" />
       </div>
 
-      {q.isLoading ? <Skeleton className="h-96" /> : <EventList events={rows} emptyText={all.length ? "Kein Ereignis passt zum Filter." : "Kein Ereignis im gewählten Zeitraum. Das ist der Normalfall: Ereignisse entstehen nur, wenn sich ein Zustand ändert."} />}
+      {!q.data ? <Waiting q={q} className="h-96" /> : <EventList events={rows} emptyText={all.length ? "Kein Ereignis passt zum Filter." : "Kein Ereignis im gewählten Zeitraum. Das ist der Normalfall: Ereignisse entstehen nur, wenn sich ein Zustand ändert."} />}
     </>
   )
 }

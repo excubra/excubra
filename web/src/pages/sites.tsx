@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type Me, type SiteRow } from "@/lib/api"
 
 // How bad is it: the sort key that puts what needs a person on top.
@@ -96,7 +96,7 @@ export default function SitesPage() {
       </div>
 
       {view === "karte" ? (
-        q.isLoading ? <Skeleton className="h-96" /> : points.length === 0 ? (
+        !q.data ? <Waiting q={q} className="h-96" /> : points.length === 0 ? (
           <Empty className="border"><EmptyHeader><EmptyTitle>Noch nichts auf der Karte</EmptyTitle>
             <EmptyDescription>
               Ein Standort erscheint hier, sobald er eine Adresse hat. Die trägt man auf der Standort-Seite ein, unter <span className="font-medium">Adresse</span>; die Koordinaten sucht die Konsole einmal und merkt sie sich.
@@ -153,7 +153,7 @@ export default function SitesPage() {
             </div>
           </div>
         )
-      ) : q.isLoading ? <Skeleton className="h-96" /> : groups.length === 0 ? (
+      ) : !q.data ? <Waiting q={q} className="h-96" /> : groups.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>{rows.length ? "Nichts gefunden" : "Noch kein Standort"}</EmptyTitle>
           <EmptyDescription>{rows.length ? "Kein Standort passt zur Suche." : <span>Unter <Link className="underline" to="/tenants">Kunden</Link> den ersten Kunden und Standort anlegen.</span>}</EmptyDescription></EmptyHeader></Empty>
       ) : (

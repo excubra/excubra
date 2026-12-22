@@ -6,9 +6,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type PatchMachine, type PatchMachinesData } from "@/lib/api"
 
 const NONE = "__none"
@@ -29,9 +29,9 @@ export function PatchMachines({ tenantId }: { tenantId: string }) {
     onError: (e) => toast.error(e.message),
   })
 
-  if (q.isLoading) return <Skeleton className="h-40" />
-  const machines = q.data?.machines ?? []
-  const devices = q.data?.devices ?? []
+  if (!q.data) return <Waiting q={q} className="h-40" />
+  const machines = q.data.machines ?? []
+  const devices = q.data.devices ?? []
   if (machines.length === 0) return null
   const orphans = machines.filter((x) => !x.deviceId).length
 

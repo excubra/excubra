@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Waiting } from "@/components/waiting"
 import { cn } from "@/lib/utils"
 
 // What a column may say about itself: alignment, and the classes that let it step
@@ -21,10 +22,13 @@ const meta = (def: { meta?: unknown }): ColMeta | undefined => def.meta as ColMe
 // in memory; the server keeps the queries, the browser keeps the interaction fast.
 export function DataTable<T>({
   columns, data, search, searchPlaceholder = "Filtern …", toolbar, pageSize = 25, emptyTitle = "Nichts da", emptyText,
-  onRowClick, rowClass, selection, footer, initialSort,
+  query, onRowClick, rowClass, selection, footer, initialSort,
 }: {
   columns: ColumnDef<T, unknown>[]; data: T[]; search?: (row: T) => string; searchPlaceholder?: string; toolbar?: ReactNode; pageSize?: number
-  emptyTitle?: string; emptyText?: ReactNode; onRowClick?: (row: T) => void; rowClass?: (row: T) => string
+  emptyTitle?: string; emptyText?: ReactNode
+  /** The request behind the rows. Without its answer the table is not empty, it is unknown. */
+  query?: { data: unknown; error: unknown }
+  onRowClick?: (row: T) => void; rowClass?: (row: T) => string
   /** Rows can be ticked. The page keeps the ids, never row numbers: the list behind them changes with every poll and every filter. */
   selection?: { id: (row: T) => string; ids: string[]; onChange: (ids: string[]) => void }; footer?: ReactNode; initialSort?: SortingState
 }) {
@@ -45,6 +49,7 @@ export function DataTable<T>({
   })
   const rows = table.getRowModel().rows
   const total = table.getFilteredRowModel().rows.length
+  const unanswered = !!query && query.data === undefined
   return (
     <div className="flex flex-col gap-3">
       {(search || toolbar) && (
@@ -86,14 +91,14 @@ export function DataTable<T>({
               </TableRow>
             )) : (
               <TableRow><TableCell colSpan={columns.length} className="h-40">
-                <Empty className="py-6"><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle>{emptyText && <EmptyDescription>{emptyText}</EmptyDescription>}</EmptyHeader></Empty>
+                {unanswered ? <Waiting q={query} className="h-full" /> : <Empty className="py-6"><EmptyHeader><EmptyTitle>{emptyTitle}</EmptyTitle>{emptyText && <EmptyDescription>{emptyText}</EmptyDescription>}</EmptyHeader></Empty>}
               </TableCell></TableRow>
             )}
           </TableBody>
         </Table>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-        <span>{selection && table.getFilteredSelectedRowModel().rows.length > 0 ? `${table.getFilteredSelectedRowModel().rows.length} von ${total} ausgewählt` : `${total} Zeile${total === 1 ? "" : "n"}`}</span>
+        <span>{selection && table.getFilteredSelectedRowModel().rows.length > 0 ? `${table.getFilteredSelectedRowModel().rows.length} von ${total} ausgewählt` : unanswered ? "" : `${total} Zeile${total === 1 ? "" : "n"}`}</span>
         {footer}
         <div className="ml-auto flex items-center gap-2">
           {total > pageSize && (

@@ -30,7 +30,7 @@ export default function BoxesPage() {
     <>
       <PageHeader crumbs={[{ label: "Boxen" }]} title="Boxen" sub="Jede Box gehört zu genau einem Standort. Neue Boxen erscheinen hier nach dem Enrollment mit einem Key."
         actions={<Button asChild variant="outline" size="sm"><Link to="/keys"><KeyRound />Enrollment-Keys</Link></Button>} />
-      <DataTable columns={cols} data={all} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP}`} onRowClick={(r) => navigate(`/boxes/${r.ID}`)} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || r.State.Status === "silent" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyText="Neue Boxen erscheinen nach dem Enrollment mit einem Key." />
+      <DataTable columns={cols} data={all} query={q} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP}`} onRowClick={(r) => navigate(`/boxes/${r.ID}`)} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || r.State.Status === "silent" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyText="Neue Boxen erscheinen nach dem Enrollment mit einem Key." />
     </>
   )
 }

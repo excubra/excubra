@@ -33,6 +33,7 @@ import { ConnectIP } from "@/components/connect"
 import { PingCell } from "@/components/ping-bar"
 import { SuggestWatchButton } from "@/components/suggest-watch"
 import { PinButton } from "@/components/pin-button"
+import { Waiting } from "@/components/waiting"
 import { get, post, type DeviceCard, type HostCard, type Me, type SiteData } from "@/lib/api"
 import { fmtShort, fmtTime, share } from "@/lib/format"
 
@@ -89,6 +90,7 @@ export default function SitePage() {
     { id: "act", header: "", enableSorting: false, cell: ({ row }) => <Button variant="ghost" size="xs" onClick={() => act.mutate({ path: `/api/hosts/${row.original.ID}/uplink` })}>{row.original.IsUplink ? "Uplink aufheben" : "Als Uplink"}</Button> },
   ]
 
+  if (!d && q.error) return <Waiting q={q} />
   if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-36" />)}</StatGrid><Skeleton className="h-96" /></div>
   const online = !!d.Box && d.Online
   const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was

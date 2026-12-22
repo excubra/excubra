@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type SiteDNS } from "@/lib/api"
 
 // The DNS sensor (ADR-0020): the box as the LAN's resolver, watching for known
@@ -26,7 +26,7 @@ export function DNSCard({ siteId }: { siteId: string }) {
     onError: (e) => toast.error(e.message),
   })
   const d = q.data
-  if (!d) return <Skeleton className="h-48" />
+  if (!d) return <Waiting q={q} className="h-48" />
   const r = d.report
   const upstreams = ups ?? d.upstreams.join(", ")
   const save = (enabled: boolean, block: boolean) => m.mutate({ enabled: enabled ? "1" : "0", block: block ? "1" : "0", upstreams })

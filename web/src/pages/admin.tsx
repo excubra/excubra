@@ -102,7 +102,7 @@ export function KeysPage() {
           onSubmit={(v) => act.mutate({ path: "/api/keys", form: v }, { onSuccess: (r) => { setFresh(r.secrets ?? []); setCmds(r.commands ?? []) } })} />} />
       {fresh.map((s) => <Secret key={s} label="Enrollment-Key, einmalig sichtbar" value={s} />)}
       {cmds.map((c) => <Secret key={c.cmd} label={c.title} value={c.cmd} />)}
-      <DataTable columns={cols} data={q.data?.keys ?? []} search={(r) => `${r.id} ${r.note} ${r.usedBy} ${r.siteName}`} initialSort={[{ id: "created", desc: true }]} emptyTitle="Noch kein Key" emptyText="„Neue Box“ erzeugt den Key und die Befehle." />
+      <DataTable columns={cols} data={q.data?.keys ?? []} query={q} search={(r) => `${r.id} ${r.note} ${r.usedBy} ${r.siteName}`} initialSort={[{ id: "created", desc: true }]} emptyTitle="Noch kein Key" emptyText="„Neue Box“ erzeugt den Key und die Befehle." />
     </>
   )
 }
@@ -132,7 +132,7 @@ export function TokensPage() {
             onSubmit={(v) => act.mutate({ path: "/api/tokens", form: v }, { onSuccess: (r) => setFresh(r.token ?? "") })} />
         </div>} />
       {fresh && <Secret label="Neues Token, einmalig sichtbar" value={fresh} />}
-      <DataTable columns={cols} data={q.data?.tokens ?? []} search={(r) => `${r.name} ${r.id}`} emptyTitle="Kein Token" emptyText="Für das CRM-Dashboard später ein Token nur für den passenden Mandanten anlegen." />
+      <DataTable columns={cols} data={q.data?.tokens ?? []} query={q} search={(r) => `${r.name} ${r.id}`} emptyTitle="Kein Token" emptyText="Für das CRM-Dashboard später ein Token nur für den passenden Mandanten anlegen." />
     </>
   )
 }
@@ -155,7 +155,7 @@ export function WebhooksPage() {
         actions={<CreateDialog title="Neues Ziel" description="Signatur: sha256=HMAC(secret, ts.body), Wiederholung mit Backoff bis 24 h. Das Secret wird einmalig angezeigt." fields={[{ key: "name", label: "Name", placeholder: "CRM" }, { key: "url", label: "URL", placeholder: "https://crm.example/hook" }]} pending={act.isPending} trigger={<Button size="sm"><Plus />Ziel anlegen</Button>}
           onSubmit={(v) => act.mutate({ path: "/api/webhooks", form: v }, { onSuccess: (r) => setFresh(r.secret ?? "") })} />} />
       {fresh && <Secret label="Webhook-Secret, einmalig sichtbar" value={fresh} />}
-      <DataTable columns={cols} data={q.data?.targets ?? []} emptyTitle="Kein Ziel eingerichtet" emptyText="Sobald das CRM eine Adresse hat, hier eintragen. Die Ereignisse warten so lange." />
+      <DataTable columns={cols} data={q.data?.targets ?? []} query={q} emptyTitle="Kein Ziel eingerichtet" emptyText="Sobald das CRM eine Adresse hat, hier eintragen. Die Ereignisse warten so lange." />
     </>
   )
 }
@@ -174,7 +174,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Benutzer" }]} title="Benutzer" sub="Konsolen-Zugänge mit Passwort und zweitem Faktor. Anlegen und Passwort setzen geht nur per SSH auf dem Server, damit Geheimnisse nie durch die Konsole laufen." />
-      <DataTable columns={cols} data={q.data ?? []} emptyTitle="Noch kein Benutzer" />
+      <DataTable columns={cols} data={q.data ?? []} query={q} emptyTitle="Noch kein Benutzer" />
       <Alert><AlertTitle>Auf dem Server</AlertTitle><AlertDescription><pre className="mt-2 rounded bg-muted p-3 text-xs">excubra server user add &lt;name&gt;{"\n"}excubra server user passwd &lt;name&gt;{"\n"}excubra server user disable &lt;name&gt;</pre></AlertDescription></Alert>
     </>
   )
@@ -192,7 +192,7 @@ export function AuditPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Audit-Log" }]} title="Audit-Log" sub="Wer hat was geändert. Unveränderlich." />
-      <DataTable columns={cols} data={q.data ?? []} search={(r) => `${r.Actor} ${r.Action} ${r.Target} ${r.Summary}`} pageSize={50} emptyTitle="Noch nichts passiert" />
+      <DataTable columns={cols} data={q.data ?? []} query={q} search={(r) => `${r.Actor} ${r.Action} ${r.Target} ${r.Summary}`} pageSize={50} emptyTitle="Noch nichts passiert" />
     </>
   )
 }
@@ -223,7 +223,7 @@ export function MaintenancePage() {
         <div className="grid gap-2"><Label>Grund</Label><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="z. B. Proxmox-Update" /></div>
         <Button onClick={() => act.mutate({ path: "/api/maintenance", form: { scope, target_id: target, until, reason } })} disabled={!target || !until || act.isPending}>Fenster planen</Button>
       </div>
-      <DataTable columns={cols} data={q.data?.Windows ?? []} emptyTitle="Kein Wartungsfenster geplant" emptyText="Beim nächsten Update beim Kunden zuerst hier ein Fenster anlegen, dann bleibt das CRM ruhig." />
+      <DataTable columns={cols} data={q.data?.Windows ?? []} query={q} emptyTitle="Kein Wartungsfenster geplant" emptyText="Beim nächsten Update beim Kunden zuerst hier ein Fenster anlegen, dann bleibt das CRM ruhig." />
     </>
   )
 }

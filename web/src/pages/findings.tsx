@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type FindingView, type FindingsData } from "@/lib/api"
 
 // Prevention across every customer. One block per customer so the list stays
@@ -68,7 +69,7 @@ export default function FindingsPage() {
           <StatCard label="Niedrig" value={d.counts.low ?? 0} line1="Hygiene" line2="Zertifikat nicht festgenagelt, lange Timeouts" />
           <StatCard label="Betroffene Kunden" value={new Set(open.map((f) => f.tenantId)).size} line1={`${unacked.length} offen und unquittiert`} line2="Quittiert = gesehen, bleibt sichtbar bis behoben" />
         </StatGrid>
-      ) : <Skeleton className="h-32" />}
+      ) : !q.error && <Skeleton className="h-32" />}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
@@ -87,7 +88,7 @@ export default function FindingsPage() {
         {d && <span className="text-sm text-muted-foreground">{items.length} von {open.length}</span>}
       </div>
 
-      {!d ? <Skeleton className="h-48" /> : groups.length === 0 ? (
+      {!d ? <Waiting q={q} className="h-48" /> : groups.length === 0 ? (
         <Empty className="border"><EmptyHeader><EmptyTitle>{open.length ? "Nichts gefunden" : "Nichts offen"}</EmptyTitle>
           <EmptyDescription>{open.length ? "Kein Finding passt zum Filter." : "Die Regeln haben auf keinem Gerät etwas zu beanstanden. Scan, Live-Erkennung und Konnektoren liefern laufend Neues."}</EmptyDescription></EmptyHeader></Empty>
       ) : (

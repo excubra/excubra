@@ -4,7 +4,7 @@ import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts"
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, type SamplePoint } from "@/lib/api"
 import { fmtShort, fmtTime } from "@/lib/format"
 
@@ -45,14 +45,14 @@ export function MetricChart({ connectorId, metrics }: { connectorId: string; met
     <div className="rounded-md border">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <Select value={key} onValueChange={setKey}><SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger><SelectContent>{keys.map((k) => <SelectItem key={k} value={k}>{labelOf(k)}</SelectItem>)}</SelectContent></Select>
-        <span className="text-xs text-muted-foreground">{data.length ? `${data.length} Messungen` : q.isLoading ? "lädt …" : "noch keine Messungen im Zeitraum"}</span>
+        <span className="text-xs text-muted-foreground">{data.length ? `${data.length} Messungen` : q.error ? "nicht geladen" : !q.data ? "lädt …" : "noch keine Messungen im Zeitraum"}</span>
         <ToggleGroup type="single" value={range} onValueChange={(v) => v && setRange(v)} variant="outline" size="sm" className="ml-auto">
           <ToggleGroupItem value="24h">24 h</ToggleGroupItem>
           <ToggleGroupItem value="7d">7 Tage</ToggleGroupItem>
         </ToggleGroup>
       </div>
       <div className="px-2 pt-3 pb-1">
-        {q.isLoading ? <Skeleton className="h-[160px] w-full" /> : (
+        {!q.data ? <Waiting q={q} className="h-[160px] w-full" /> : (
           <ChartContainer config={config} className="aspect-auto h-[160px] w-full">
             <LineChart data={data} margin={{ left: 0, right: 12, top: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} />

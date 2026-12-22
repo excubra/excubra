@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, post, type PatchesData } from "@/lib/api"
 
 const NONE = "__none"
@@ -27,8 +27,8 @@ export function PatchOrgCard({ tenantId, tenantName }: { tenantId: string; tenan
     onError: (e) => toast.error(e.message),
   })
 
-  if (q.isLoading) return <Skeleton className="h-32" />
-  if (!d?.configured) return null
+  if (!d) return <Waiting q={q} className="h-32" />
+  if (!d.configured) return null
 
   const taken = new Set((d.links ?? []).filter((l) => l.tenantId !== tenantId).map((l) => l.orgId))
   return (

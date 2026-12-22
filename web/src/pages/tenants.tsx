@@ -51,7 +51,7 @@ export default function TenantsPage() {
             </DialogContent>
           </Dialog>
         } />
-      <DataTable columns={cols} data={q.data ?? []} search={(r) => `${r.Name} ${r.ID}`} searchPlaceholder="Kunde suchen" onRowClick={(r) => navigate(`/tenants/${r.ID}`)} initialSort={[{ id: "state", desc: true }]} pageSize={50} emptyTitle="Noch kein Kunde" emptyText="Oben rechts den ersten anlegen." />
+      <DataTable columns={cols} data={q.data ?? []} query={q} search={(r) => `${r.Name} ${r.ID}`} searchPlaceholder="Kunde suchen" onRowClick={(r) => navigate(`/tenants/${r.ID}`)} initialSort={[{ id: "state", desc: true }]} pageSize={50} emptyTitle="Noch kein Kunde" emptyText="Oben rechts den ersten anlegen." />
     </>
   )
 }

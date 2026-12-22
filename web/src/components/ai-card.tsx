@@ -5,8 +5,8 @@ import { toast } from "sonner"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type SiteAI } from "@/lib/api"
 
 // The AI's assessment of a site (ADR-0019): it reads the situation and says what
@@ -20,7 +20,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
     onError: (e) => toast.error(e.message),
   })
   const d = q.data
-  if (!d) return <Skeleton className="h-48" />
+  if (!d) return <Waiting q={q} className="h-48" />
   const b = d.latest
   const riskCls = (r: string) => r === "hoch" ? "border-destructive/40 text-destructive" : r === "niedrig" ? "border-primary/40 text-primary" : "border-foreground/40"
   const sevCls = (s: string) => s === "high" ? "text-destructive" : s === "low" ? "text-muted-foreground" : ""

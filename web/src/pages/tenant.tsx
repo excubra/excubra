@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Waiting } from "@/components/waiting"
 import { get, post, type Me, type SiteCard, type TenantDetail } from "@/lib/api"
 import { fmtTime } from "@/lib/format"
 
@@ -50,7 +50,7 @@ export default function TenantPage() {
     { id: "devices", header: "Geräte", accessorFn: (r) => r.Devices, meta: { align: "right" } },
     { id: "last", header: "Zuletzt", accessorFn: (r) => r.Last?.occurred_at ?? "", cell: ({ row }) => row.original.Last ? <span className="text-muted-foreground"><span className="font-mono text-xs">{fmtTime(row.original.Last.occurred_at)}</span> {row.original.Last.Title}</span> : "–" },
   ]
-  if (!d) return <Skeleton className="h-64" />
+  if (!d) return <Waiting q={q} className="h-64" />
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.tenant.Name }]} title={d.tenant.Name} sub={<span className="font-mono">{d.tenant.ID}</span>}

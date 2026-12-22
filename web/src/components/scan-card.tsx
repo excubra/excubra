@@ -5,8 +5,8 @@ import { toast } from "sonner"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
+import { Waiting } from "@/components/waiting"
 import { get, post, type SiteScan } from "@/lib/api"
 
 // The site's service scan (ADR-0018): the switch, when the box last looked, and
@@ -25,7 +25,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
     onError: (e) => toast.error(e.message),
   })
   const d = q.data
-  if (!d) return <Skeleton className="h-36" />
+  if (!d) return <Waiting q={q} className="h-36" />
   const last = d.last
   return (
     <Card>

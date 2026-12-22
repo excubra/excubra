@@ -11,11 +11,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Ago } from "@/components/clock"
 import { SealFingerprint } from "@/components/seal-fingerprint"
 import { MetricChart } from "@/components/metric-chart"
 import { ProxmoxFacts } from "@/components/proxmox-facts"
+import { Waiting } from "@/components/waiting"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
 import { sealFor } from "@/lib/seal"
 import { fmtDateTime } from "@/lib/format"
@@ -32,7 +32,7 @@ export function ConnectorPanel({ deviceId }: { deviceId: string }) {
     onSuccess: (r) => { toast.success(r.message); refresh() },
     onError: (e) => toast.error(e.message),
   })
-  if (!d) return <Skeleton className="h-48" />
+  if (!d) return <Waiting q={q} className="h-48" />
   return (
     <div className="flex flex-col gap-4">
       <Card>
