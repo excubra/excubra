@@ -7,7 +7,7 @@ import (
 
 // Unread says whether a finding that is open could not be judged by this reading,
 // because the part of the device it is about did not come. Such a finding is neither
-// there nor gone: it stays as it is, with what a person said about it (ADR-0015 §7).
+// there nor gone: it stays as it is, with what a person said about it (ADR-0015 §8).
 //
 // The agent names those parts under "_unread" in the facts, "licenses" or
 // "disks@pve1". An older agent does not; of its readings this knows what

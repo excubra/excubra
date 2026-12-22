@@ -47,7 +47,7 @@ type Target struct {
 
 // unreadKey is where the facts name the parts a reader asked for and did not get, in
 // a fixed form: "licenses", or "disks@pve1" where it asks a node. The rules on the
-// server conclude nothing from such a part (ADR-0015 §7); "problems" says the same
+// server conclude nothing from such a part (ADR-0015 §8); "problems" says the same
 // to a person, with the reason.
 const unreadKey = "_unread"
 

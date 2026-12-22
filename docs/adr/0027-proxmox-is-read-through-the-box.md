@@ -102,7 +102,7 @@ more.
 *Amended 2026-12-22:* the other half of that sentence. What was found before
 in a part that is not read now is not repaired either: the findings of a node's
 disks, pools and updates, of coverage, runs and administrators stay open until
-the part is read again (ADR-0015 §7). A node that does not answer, or does not
+the part is read again (ADR-0015 §8). A node that does not answer, or does not
 hand out its list of runs, may have the newest backup of a guest: a guest on
 that node, or one without any known run, is then not called stale. Where the
 jobs could not be read and no guest is covered, that is one finding for the
