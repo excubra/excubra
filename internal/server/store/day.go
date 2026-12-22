@@ -147,7 +147,8 @@ func scanDelivery(sc interface{ Scan(...any) error }, tenantID, day string) (Del
 }
 
 // DueDeliveries returns pending deliveries whose next attempt is due, across all
-// tenants, looking at today's and yesterday's files (the retry window is 24 h).
+// tenants, looking at today's and yesterday's files (the retry window is 24 h). The
+// limit counts per target: what waits for one that is down must not hide the rest.
 func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]Delivery, error) {
 	tenants, err := os.ReadDir(filepath.Join(s.dir, "tenants"))
 	if err != nil {
@@ -158,14 +159,12 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 	}
 	days := []string{DayOf(now.Add(-24 * time.Hour)), DayOf(now)}
 	var out []Delivery
+	taken := map[string]int{}
 	for _, t := range tenants {
 		if !t.IsDir() || !validID(t.Name()) {
 			continue
 		}
 		for _, d := range days {
-			if len(out) >= limit {
-				return out, nil
-			}
 			db, err := s.dayIfExists(t.Name(), d)
 			if err != nil {
 				return nil, err
@@ -173,8 +172,9 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 			if db == nil {
 				continue
 			}
-			rows, err := db.QueryContext(ctx, `SELECT `+deliveryCols+` FROM deliveries WHERE state = ? AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?`,
-				DeliveryPending, ts(now), limit-len(out))
+			rows, err := db.QueryContext(ctx, `SELECT `+deliveryCols+` FROM (SELECT *, row_number() OVER (PARTITION BY target_id ORDER BY next_attempt_at, event_id) AS nth
+				FROM deliveries WHERE state = ? AND next_attempt_at <= ?) WHERE nth <= ? ORDER BY next_attempt_at, event_id`,
+				DeliveryPending, ts(now), limit)
 			if err != nil {
 				return nil, wrap("due deliveries", err)
 			}
@@ -184,7 +184,10 @@ func (s *Store) DueDeliveries(ctx context.Context, now time.Time, limit int) ([]
 					_ = rows.Close()
 					return nil, wrap("due deliveries", err)
 				}
-				out = append(out, dl)
+				if taken[dl.TargetID] < limit {
+					taken[dl.TargetID]++
+					out = append(out, dl)
+				}
 			}
 			_ = rows.Close()
 			if err := rows.Err(); err != nil {
@@ -341,6 +344,43 @@ func (s *Store) Rollups(ctx context.Context, tenantID, hostID string, from, to t
 		_ = rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, wrap("rollups", err)
+		}
+	}
+	return out, nil
+}
+
+// MeasuredHosts are the tenant's hosts a box checked at least once between from
+// and to, by hour.
+func (s *Store) MeasuredHosts(ctx context.Context, tenantID string, from, to time.Time) (map[string]bool, error) {
+	days, err := s.Days(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	dFrom, dTo := DayOf(from), DayOf(to)
+	for _, d := range days {
+		if d < dFrom || d > dTo {
+			continue
+		}
+		db, err := s.day(tenantID, d)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := db.QueryContext(ctx, `SELECT DISTINCT host_id FROM check_rollups WHERE rounds > 0 AND hour >= ? AND hour < ?`, ts(from.UTC().Truncate(time.Hour)), ts(to))
+		if err != nil {
+			return nil, wrap("measured hosts", err)
+		}
+		for rows.Next() {
+			var h string
+			if err := rows.Scan(&h); err != nil {
+				_ = rows.Close()
+				return nil, wrap("measured hosts", err)
+			}
+			out[h] = true
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, wrap("measured hosts", err)
 		}
 	}
 	return out, nil

@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
@@ -166,36 +167,45 @@ func (d *Deliverer) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// RunOnce attempts every due delivery once, at most one in flight per target and
-// eight overall. It returns how many attempts were made.
+// perTarget bounds what one run sends to one target.
+const perTarget = 64
+
+// RunOnce works off what is due, each target on its own and one delivery after the
+// other, eight targets at a time. A target that does not take one gets no more in
+// this run: the next would wait for the same timeout, and the targets that work
+// would wait with it. It returns how many attempts were made.
 func (d *Deliverer) RunOnce(ctx context.Context) (int, error) {
-	now := d.Now()
-	due, err := d.Store.DueDeliveries(ctx, now, 64)
+	due, err := d.Store.DueDeliveries(ctx, d.Now(), perTarget)
 	if err != nil || len(due) == 0 {
 		return 0, err
 	}
+	byTarget := map[string][]store.Delivery{}
+	for _, dl := range due {
+		byTarget[dl.TargetID] = append(byTarget[dl.TargetID], dl)
+	}
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
-	attempts := 0
-	var amu sync.Mutex
-	for _, dl := range due {
-		if !d.claim(dl.TargetID) {
-			continue // another attempt to this target is in flight; next tick
+	var attempts atomic.Int64
+	for target, dls := range byTarget {
+		if !d.claim(target) {
+			continue // another run is still at it; next tick
 		}
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(dl store.Delivery) {
+		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			defer d.release(dl.TargetID)
-			d.attempt(ctx, dl, d.Now())
-			amu.Lock()
-			attempts++
-			amu.Unlock()
-		}(dl)
+			defer d.release(target)
+			for _, dl := range dls {
+				attempts.Add(1)
+				if !d.attempt(ctx, dl, d.Now()) || ctx.Err() != nil {
+					return
+				}
+			}
+		}()
 	}
 	wg.Wait()
-	return attempts, nil
+	return int(attempts.Load()), nil
 }
 
 func (d *Deliverer) claim(target string) bool {
@@ -214,15 +224,16 @@ func (d *Deliverer) release(target string) {
 	d.mu.Unlock()
 }
 
-// attempt performs one delivery attempt and records the outcome.
-func (d *Deliverer) attempt(ctx context.Context, dl store.Delivery, now time.Time) {
+// attempt performs one delivery attempt and records the outcome. It is false when the
+// target did not take it.
+func (d *Deliverer) attempt(ctx context.Context, dl store.Delivery, now time.Time) bool {
 	target, err := d.Store.WebhookTarget(ctx, dl.TargetID)
 	if err != nil || !target.Enabled {
 		dl.State = store.DeliveryFailed
 		dl.LastError = "target missing or disabled"
 		dl.NextAttemptAt = now
 		d.save(ctx, dl)
-		return
+		return true
 	}
 	status, attemptErr := d.send(ctx, target, dl, now)
 	dl.Attempts++
@@ -232,7 +243,7 @@ func (d *Deliverer) attempt(ctx context.Context, dl store.Delivery, now time.Tim
 		dl.LastError = ""
 		dl.DeliveredAt = now
 		d.save(ctx, dl)
-		return
+		return true
 	}
 	dl.LastError = truncate(attemptErr.Error(), 500)
 	occurred := dl.CreatedAt
@@ -248,6 +259,7 @@ func (d *Deliverer) attempt(ctx context.Context, dl store.Delivery, now time.Tim
 		dl.NextAttemptAt = next
 	}
 	d.save(ctx, dl)
+	return false
 }
 
 func (d *Deliverer) send(ctx context.Context, target store.WebhookTarget, dl store.Delivery, now time.Time) (int, error) {

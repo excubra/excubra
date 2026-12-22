@@ -454,6 +454,9 @@ func TestEventsDeliveriesAcrossDays(t *testing.T) {
 	if len(due) != 3 {
 		t.Fatalf("due: %d", len(due))
 	}
+	if one, _ := s.DueDeliveries(ctx, day2, 1); len(one) != 2 || one[0].TargetID == one[1].TargetID {
+		t.Fatalf("one per target: %+v", one)
+	}
 	d := due[0]
 	d.State, d.Attempts, d.LastStatus, d.DeliveredAt = DeliveryDelivered, 1, 200, day2
 	must(t, s.UpdateDelivery(ctx, d))

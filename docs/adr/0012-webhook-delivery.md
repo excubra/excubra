@@ -39,6 +39,13 @@ last status and error. A worker polls due deliveries every 5 s from today's and
 yesterday's day files, 8 in flight, one in flight per target (ordering within a target
 is still not guaranteed and the contract says so).
 
+*Amended 2026-12-22:* each target has its own share of a run, at most 64 deliveries, one
+after the other until one fails. The run took the 64 oldest over all targets, so a
+target that was down for the night kept a healthy one from getting anything, and a
+healthy one got little more than one event per run. Stopping at the first failure keeps
+a dead target's timeouts from adding up; the delivery that failed has its backoff and
+the next run begins with another one.
+
 **Idempotency.** The receiver deduplicates on `X-EX0-Event-Id` / `event_id`. EX0 never
 reuses an id, and a retry carries the same id and body.
 

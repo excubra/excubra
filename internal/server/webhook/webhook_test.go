@@ -222,3 +222,53 @@ func TestPublishRejectsIncompleteEvents(t *testing.T) {
 		t.Fatal("empty event published")
 	}
 }
+
+// One target is down for the night; the other one works and must keep getting events.
+func TestADeadTargetDoesNotHoldUpAHealthyOne(t *testing.T) {
+	f := newFixture(t)
+	f.fail.Store(1 << 30) // the CRM answers 503
+	for i := 0; i < 80; i++ {
+		f.publish(t, event.DeviceNew)
+	}
+	var got atomic.Int32
+	chat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got.Add(1) }))
+	t.Cleanup(chat.Close)
+	must(t, f.st.CreateWebhookTarget(context.Background(), store.WebhookTarget{ID: "tgt_zchat", Name: "chat", URL: chat.URL, Secret: "s", TenantScope: "*", Enabled: true, CreatedAt: t0}))
+	f.now = f.now.Add(time.Minute)
+	down := f.publish(t, event.HostDown)
+	start := f.now
+	for f.now.Sub(start) < time.Hour {
+		_, err := f.d.RunOnce(context.Background())
+		must(t, err)
+		if got.Load() > 0 {
+			break
+		}
+		f.now = f.now.Add(5 * time.Second)
+	}
+	if wait := f.now.Sub(start); wait > time.Minute {
+		dls, _ := f.st.Deliveries(context.Background(), "ten_a", down.ID)
+		t.Fatalf("80 events wait for a dead target; host.down for the healthy one after %v: delivered %d, %+v", wait, got.Load(), dls)
+	}
+}
+
+// A run hands a healthy target everything that waits, up to its share; one that
+// does not take a delivery gets no second one in the same run.
+func TestARunWorksOffWhatWaitsForATarget(t *testing.T) {
+	f := newFixture(t)
+	for i := 0; i < perTarget+6; i++ {
+		f.publish(t, event.DeviceNew)
+	}
+	for _, want := range []int{perTarget, 6, 0} {
+		if n, err := f.d.RunOnce(context.Background()); err != nil || n != want {
+			t.Fatalf("a run made %d attempts, want %d (%v)", n, want, err)
+		}
+	}
+	f.fail.Store(1 << 30)
+	f.publish(t, event.HostDown)
+	f.publish(t, event.HostUp)
+	for range 2 {
+		if n, _ := f.d.RunOnce(context.Background()); n != 1 {
+			t.Fatalf("a dead target got %d attempts in one run", n)
+		}
+	}
+}
