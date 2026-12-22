@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -88,16 +89,20 @@ func isWeb(svc Service) bool {
 	return svc.Name == "http" || svc.Name == "https" || svc.Title != "" || svc.TLS != nil && svc.Port != 465 && svc.Port != 993 && svc.Port != 995 && svc.Port != 636
 }
 
+// shortNames are found inside other words ("Gymnasium", "Pilot"), so they count only
+// on their own. A digit may follow: "NAS540", "iLO5".
+var shortNames = regexp.MustCompile(`(^|\PL)(nas|ilo)(\PL|$)`)
+
 // adminUI recognises the login pages of the devices small networks run.
 func adminUI(svc Service) bool {
 	hay := strings.ToLower(svc.Title + " " + svc.Banner + " " + svc.Product)
 	for _, w := range []string{"fritz", "fortigate", "fortinet", "proxmox", "pve", "starface", "synology", "qnap", "unifi", "ubiquiti", "router", "gateway", "firewall",
-		"speedport", "lancom", "sophos", "watchguard", "mikrotik", "router os", "pfsense", "opnsense", "ilo", "idrac", "webmin", "cockpit", "truenas", "freenas", "nas", "admin", "login", "anmeld"} {
+		"speedport", "lancom", "sophos", "watchguard", "mikrotik", "router os", "pfsense", "opnsense", "idrac", "webmin", "cockpit", "truenas", "freenas", "admin", "login", "anmeld"} {
 		if strings.Contains(hay, w) {
 			return true
 		}
 	}
-	return svc.Port == 8006 || svc.Port == 10000
+	return shortNames.MatchString(hay) || svc.Port == 8006 || svc.Port == 10000
 }
 
 func worse(sev string) string {

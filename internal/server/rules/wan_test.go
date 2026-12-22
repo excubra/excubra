@@ -45,3 +45,20 @@ func TestExternalRulesTreatEveryOpenDoorAsAFinding(t *testing.T) {
 		t.Fatalf("%d findings (want %d), first %+v", len(got), len(want), got[0])
 	}
 }
+
+// "nas" and "ilo" are in many German words. An ordinary website is no login of a
+// device, and an urgent finding on a customer's list has to be one.
+func TestAPlainWebsiteIsNoAdminLogin(t *testing.T) {
+	for title, admin := range map[string]bool{
+		"Gymnasium Musterstadt": false, "Pilotprojekt Muster GmbH": false, "Willkommen": false,
+		"NAS": true, "Muster-NAS": true, "NAS540": true, "HP iLO 5": true, "iLO5": true, "Synology NAS - Anmelden": true,
+	} {
+		got := false
+		for _, f := range EvaluateExternal(ScanInput{Now: time.Now(), Services: []Service{{Port: 443, Proto: "tcp", Name: "https", Title: title, Banner: "Apache"}}}) {
+			got = got || f.Rule == "wan.admin_ui"
+		}
+		if got != admin {
+			t.Errorf("%q: admin login=%v, want %v", title, got, admin)
+		}
+	}
+}
