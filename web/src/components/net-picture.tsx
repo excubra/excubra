@@ -40,10 +40,11 @@ export function NetPicture({ d, kind, onKind }: { d: SiteData; kind: string; onK
     <div className="flex flex-col gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10 sm:p-4 @4xl/main:flex-row @4xl/main:items-stretch @4xl/main:gap-0">
       <div className="flex items-stretch justify-center">
         <Station to={wan ? `/devices/${wan.ID}` : undefined} sign={<Sign icon={Globe} tone={online ? "ok" : "plain"} className="size-11 [&>svg]:size-5" />} name="Internet" line={wan?.IP} />
-        <Wire tone={online ? "ok" : "bad"} />
+        {/* a silent box says only that nothing comes from it, so the break is drawn there */}
+        <Wire tone={online ? "ok" : gate ? "plain" : "bad"} />
         {gate && <>
           <Station to={`/devices/${gate.ID}`} sign={<Sign tone={gateTone} className="size-11 [&>svg]:size-5"><DeviceMark kind={gate.Kind} vendor={gate.Vendor} className="size-5" /></Sign>} name={gate.Name} line={gate.IP} />
-          <Wire tone={!online ? "plain" : gateTone === "bad" ? "bad" : "ok"} />
+          <Wire tone={online ? "ok" : "bad"} />
         </>}
         <Station to={`/boxes/${d.Box.ID}`} sign={<Sign tone={online ? "ok" : "bad"} className="size-11"><Mark className="size-6" /></Sign>} name="EX0-Box" line={online ? d.Box.LANIP || "online" : <span className="text-destructive">schweigt</span>} />
       </div>
