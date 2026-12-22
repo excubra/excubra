@@ -200,6 +200,8 @@ html[data-theme="light"] .ex0-map .leaflet-tile-pane, .light .ex0-map .leaflet-t
   .ex0-sheet > tbody > tr, .ex0-sheet > tbody > tr > td { break-inside: auto; }
   .ex0-sheet > tbody > tr > td { padding: 0 15mm; }
   [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sonner-toaster] { display: none !important; }
+  /* paper is white also when the browser prints backgrounds: the app's frame is dark */
+  :root, .dark { color-scheme: light !important; --background: #fff !important; --sidebar: #fff !important; --card: #fff !important; }
   html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
   .ex0-report, .ex0-report * { color: #000 !important; border-color: #bbb !important; }
   .ex0-report { max-width: none; }
