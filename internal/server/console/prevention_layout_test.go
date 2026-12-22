@@ -128,6 +128,8 @@ func TestWhatAFindingSaysToTheCustomer(t *testing.T) {
 		"fixed by an update":     {"vuln.known", "…", `{"package":"Debian:13 openssh 1",` + cve(`,"fixed":"1:9"`) + `}`, "Ein Update des Betriebssystems behebt das.", 3},
 		"no update yet":          {"vuln.known", "…", `{"package":"Debian:13 openssh 1",` + cve("") + `}`, "Ein Update gibt es dafür noch nicht.", 3},
 		"nobody has judged it":   {"vuln.known", "…", `{"package":"Debian:13 openssh 1","untriaged":4,` + cve("") + `}`, "Der Hersteller hat die Meldungen noch nicht bewertet", 3},
+		"more than are listed":   {"vuln.known", "…", `{"package":"Debian:13 openssh 1","count":60,"untriaged":4,` + cve("") + `}`, "Ein Update gibt es dafür noch nicht.", 3},
+		"fixed, but not listed":  {"vuln.known", "…", `{"package":"Debian:13 openssh 1","count":60,"fixed":"1:9",` + cve("") + `}`, "Ein Update des Betriebssystems behebt das.", 3},
 		"evidence is unusable":   {"vuln.known", "Für dropbear 1.", `{}`, "Für dropbear 1.", 0},
 		"advice for the console": {"pve.no_backup", "Kein Auftrag sichert ihn. In einen Auftrag aufnehmen; ist der Gast entbehrlich, den Befund quittieren.", `{}`, "Kein Auftrag sichert ihn. In einen Auftrag aufnehmen.", 0},
 	} {

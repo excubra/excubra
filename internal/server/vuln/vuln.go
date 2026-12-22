@@ -35,7 +35,7 @@ const (
 	SettingNVDKey = "vuln.nvd_key"
 	Fresh         = 24 * time.Hour
 	retryAfter    = 15 * time.Minute
-	maxCVEs       = 40 // kept per product version
+	maxCVEs       = 40 // listed in a finding, the worst first; all of them count
 	maxBody       = 8 << 20
 	kevKey        = "kev"
 )
@@ -375,9 +375,6 @@ func (s *Service) fetch(ctx context.Context, q Query) (*Result, error) {
 		}
 		return cves[i].ID > cves[j].ID
 	})
-	if len(cves) > maxCVEs {
-		cves = cves[:maxCVEs]
-	}
 	if cves == nil {
 		cves = []CVE{}
 	}
@@ -843,7 +840,7 @@ func finding(sv rules.Service, q Query, r *Result) rules.Finding {
 	fmt.Fprintf(&b, "Die wichtigsten: %s. ", strings.Join(parts, " — "))
 	fixed := ""
 	for _, c := range r.CVEs {
-		if c.Fixed != "" && (fixed == "" || c.Fixed > fixed) {
+		if c.Fixed != "" && (fixed == "" || newer(c.Fixed, fixed)) {
 			fixed = c.Fixed
 		}
 	}
@@ -855,7 +852,10 @@ func finding(sv rules.Service, q Query, r *Result) rules.Finding {
 	default:
 		b.WriteString("Auf eine aktuelle Version bringen. Läuft der Dienst aus einer Distribution, kann der Fix schon zurückportiert sein; dann ist die Paketversion maßgeblich, nicht die Versionsnummer im Banner.")
 	}
-	ev := map[string]any{"product": q.Product, "version": q.Version, "count": len(r.CVEs), "max_score": maxScore, "untriaged": untriaged, "fetched": r.FetchedAt.UTC().Format(time.RFC3339), "cves": r.CVEs}
+	ev := map[string]any{"product": q.Product, "version": q.Version, "count": len(r.CVEs), "max_score": maxScore, "untriaged": untriaged, "fetched": r.FetchedAt.UTC().Format(time.RFC3339), "cves": r.CVEs[:min(maxCVEs, len(r.CVEs))]}
+	if fixed != "" {
+		ev["fixed"] = fixed
+	}
 	if len(exploited) > 0 {
 		ev["exploited"] = exploited
 	}

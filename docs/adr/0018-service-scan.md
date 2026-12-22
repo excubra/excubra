@@ -179,6 +179,11 @@ wants. The tool is now the product: open, announced, with the customer's consent
    with one (`vuln.nvd_key`, console → Einstellungen). CISA's CDN refuses some
    data-centre addresses; then the KEV list comes from NVD's copy (`hasKev`).
    `EXCUBRA_VULNS=off` switches it off.
+   *Amended 2026-12-22:* all known vulnerabilities of a version count, the finding
+   lists the forty worst; until then "40 bekannte Schwachstellen" was where the list
+   had been cut. "Behoben ab" names the latest of the fixing package versions in the
+   order the package manager uses (`deb12u10` after `deb12u9`), not in that of the
+   alphabet.
 
 ## Rejected
 

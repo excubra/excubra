@@ -201,20 +201,22 @@ func forCustomer(f findingView) (detail string, refs []string) {
 func vulnForCustomer(evidence json.RawMessage) (string, []string, bool) {
 	var ev struct {
 		Package   string     `json:"package"`
+		Count     int        `json:"count"` // all of them; the list has the worst
 		Untriaged int        `json:"untriaged"`
+		Fixed     string     `json:"fixed"`
 		Exploited []string   `json:"exploited"`
 		CVEs      []vuln.CVE `json:"cves"`
 	}
 	if err := json.Unmarshal(evidence, &ev); err != nil || len(ev.CVEs) == 0 {
 		return "", nil, false
 	}
-	fixable := slices.ContainsFunc(ev.CVEs, func(c vuln.CVE) bool { return c.Fixed != "" })
+	fixable := ev.Fixed != "" || slices.ContainsFunc(ev.CVEs, func(c vuln.CVE) bool { return c.Fixed != "" })
 	var say []string
 	if len(ev.Exploited) > 0 {
 		say = append(say, "Angreifer nutzen das bereits aus.")
 	}
 	switch {
-	case ev.Untriaged == len(ev.CVEs):
+	case ev.Untriaged == max(ev.Count, len(ev.CVEs)):
 		say = append(say, "Der Hersteller hat die Meldungen noch nicht bewertet, ein Update gibt es noch nicht. Bis dahin den Dienst nicht aus dem Internet erreichbar machen.")
 	case fixable:
 		say = append(say, "Ein Update des Betriebssystems behebt das.")

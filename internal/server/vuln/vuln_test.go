@@ -3,6 +3,7 @@ package vuln
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -305,5 +306,57 @@ func TestIdentifyAsksForTheUpstreamVersion(t *testing.T) {
 		if q, ok := Identify(rules.Service{Product: c.product, Version: c.version}); !ok || q.Version != c.version || q.CPEs[0] != c.cpe {
 			t.Errorf("%s %s: %v %+v", c.product, c.version, ok, q)
 		}
+	}
+}
+
+// Three holes, fixed in ubuntu13.8, 13.11 and 13.9: only the last of them closes all.
+func TestTheUpdateThatClosesEverythingIsNamed(t *testing.T) {
+	sv := rules.Service{Port: 22, Proto: "tcp", Product: "OpenSSH", Version: "9.6p1", Banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5"}
+	q, _ := Identify(sv)
+	f := finding(sv, q, &Result{FetchedAt: time.Now(), CVEs: []CVE{{ID: "CVE-2026-0001", Score: 7.5, Fixed: "1:9.6p1-3ubuntu13.8"}, {ID: "CVE-2026-0002", Score: 6.8, Fixed: "1:9.6p1-3ubuntu13.11"}, {ID: "CVE-2026-0003", Score: 6.1, Fixed: "1:9.6p1-3ubuntu13.9"}}})
+	if !strings.Contains(f.Detail, "Behoben ab Paketversion 1:9.6p1-3ubuntu13.11:") || f.Evidence["fixed"] != "1:9.6p1-3ubuntu13.11" {
+		t.Errorf("%s", f.Detail)
+	}
+}
+
+func TestDebianVersionOrder(t *testing.T) {
+	inOrder := []string{"1.0~rc1-1", "1.0-1~bpo12+1", "1.0-1", "1.0-1+deb12u2", "1.0-1+deb12u10", "1.0-1.1", "1.0a-1", "1.0+dfsg-1", "1.2-1", "1.10-1", "1:0.9-1", "1:9.2p1-2+deb12u9", "1:9.2p1-2+deb12u10", "1:9.10p1-1"}
+	for i, a := range inOrder {
+		for j, b := range inOrder {
+			if got := newer(a, b); got != (i > j) {
+				t.Errorf("newer(%s, %s) = %v", a, b, got)
+			}
+		}
+	}
+}
+
+// An old web server has more holes than a finding lists. The title counts them all.
+func TestEveryVulnerabilityCounts(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/nvd" {
+			_, _ = w.Write([]byte(`{"vulnerabilities":[{"cveID":"CVE-2000-0001"}]}`))
+			return
+		}
+		var list []string
+		for i := range 97 {
+			list = append(list, fmt.Sprintf(`{"cve":{"id":"CVE-2017-%04d","metrics":{"cvssMetricV31":[{"type":"Primary","cvssData":{"baseScore":%d.5}}]}}}`, i, i%10))
+		}
+		_, _ = w.Write([]byte(`{"vulnerabilities":[` + strings.Join(list, ",") + `]}`))
+	}))
+	defer srv.Close()
+	s := New(nil, nil)
+	s.NVD, s.KEV = srv.URL+"/nvd", srv.URL+"/kev"
+	s.Now = func() time.Time { return now }
+	s.gapNVD = func(bool) time.Duration { return 0 }
+	services := []rules.Service{{Port: 80, Proto: "tcp", Product: "Apache", Version: "2.2.15"}}
+	_ = s.Findings(services, now)
+	s.Refresh(context.Background())
+	got := s.Findings(services, now)
+	if len(got) != 1 || got[0].Title != "Apache 2.2.15: 97 bekannte Schwachstellen, höchste CVSS 9.5" || got[0].Evidence["count"] != 97 {
+		t.Fatalf("%+v", got)
+	}
+	if list := got[0].Evidence["cves"].([]CVE); len(list) != maxCVEs || list[0].Score != 9.5 {
+		t.Errorf("listed: %d, first %+v", len(list), list[0])
 	}
 }
