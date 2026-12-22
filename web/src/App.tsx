@@ -9,7 +9,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { AppSidebar } from "@/components/app-sidebar"
 import { CommandMenu } from "@/components/command-menu"
 import { Clock } from "@/components/clock"
-import { get, setCSRF, type Me } from "@/lib/api"
+import { StaleNotice } from "@/components/stale-notice"
+import { ApiError, failText, get, setCSRF, type Me } from "@/lib/api"
 import OverviewPage from "@/pages/overview"
 import TenantsPage from "@/pages/tenants"
 import SitesPage from "@/pages/sites"
@@ -47,11 +48,13 @@ export default function App() {
   }, [])
   useEffect(() => { document.getElementById("main")?.scrollTo(0, 0) }, [location.pathname])
 
-  if (me.isLoading) {
-    return <div className="flex h-svh items-center justify-center text-muted-foreground"><Spinner /> <span className="ml-2">Konsole lädt …</span></div>
-  }
-  if (me.isError || !me.data) {
+  // Only the server's word ends the session on screen. A poll that failed, because the
+  // server restarts or the network is away, leaves the console as it is.
+  if (me.error instanceof ApiError && me.error.status === 401) {
     return <div className="flex h-svh items-center justify-center text-muted-foreground">Nicht angemeldet. <a className="ml-1 underline" href="/login">Zur Anmeldung</a></div>
+  }
+  if (!me.data) {
+    return <div className="flex h-svh items-center justify-center text-muted-foreground">{me.error ? failText(me.error) : <><Spinner /> <span className="ml-2">Konsole lädt …</span></>}</div>
   }
 
   return (
@@ -63,6 +66,7 @@ export default function App() {
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4 sm:mr-2" />
           <div id="crumbs" className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" />
+          <StaleNotice />
           <div className="hidden sm:block"><Clock /></div>
         </header>
         <main id="main" className="flex-1 overflow-y-auto print:overflow-visible">
