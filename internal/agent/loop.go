@@ -48,7 +48,7 @@ const (
 // Agent is the running box-side process.
 type Agent struct {
 	st     *State
-	client *Client
+	client atomic.Pointer[Client] // replaced when the certificate is renewed; read it for every request
 	log    *slog.Logger
 	now    func() time.Time
 
@@ -165,7 +165,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 		return nil, err
 	}
 	a := &Agent{
-		st: st, client: client, log: log, now: time.Now,
+		st: st, log: log, now: time.Now,
 		checker:    checks.NewRunner(checks.NewPinger()),
 		disc:       discovery.New(log),
 		netbird:    NewNetbird(st.Dir),
@@ -177,6 +177,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 		doneSet:    map[string]bool{},
 		baseCtx:    context.Background(),
 	}
+	a.client.Store(client)
 	key, err := st.SealKey()
 	if err != nil {
 		return nil, err
@@ -195,7 +196,9 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	a.disc.ARP = a.sent.ObserveARP
 	a.conn.OnSignals = a.sent.Record
 	a.dns = dnswatch.New(log, st.Dir)
-	a.dns.Fetch = client.Blocklist
+	a.dns.Fetch = func(ctx context.Context, have string) ([]byte, string, bool, error) {
+		return a.client.Load().Blocklist(ctx, have)
+	}
 	a.dns.Signals = a.sent.Record
 	a.dns.Note = a.note
 	a.hbInterval, a.checkEvery, a.configMaxAge = 60*time.Second, 30*time.Second, 15*time.Minute
@@ -414,7 +417,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	hb.Box.ClockOffsetMS = a.clockOffset
 
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	resp, err := a.client.Heartbeat(cctx, hb)
+	resp, err := a.client.Load().Heartbeat(cctx, hb)
 	cancel()
 	if err != nil {
 		a.putRounds(reports)
@@ -469,12 +472,18 @@ func (a *Agent) heartbeat(ctx context.Context) {
 
 	a.cfgMu.RLock()
 	stale := resp.ConfigVersion != a.cfg.Version || a.now().Sub(a.cfgPulledAt) > a.configMaxAge
-	opPending := a.cfg.NetbirdOperatorPending
+	pending, opPending := a.cfg.NetbirdPending, a.cfg.NetbirdOperatorPending
 	a.cfgMu.RUnlock()
 	if stale {
 		a.pullConfig(ctx)
-	} else if opPending {
-		// the key waits until the daemon exists; try again every heartbeat, not only on a new config
+		return
+	}
+	// a key waits until the daemon exists and until a claim got through; try again
+	// every heartbeat, a new config may never come
+	if pending {
+		a.claimNetbird(ctx, a.netbird)
+	}
+	if opPending {
 		a.claimNetbird(ctx, a.netbirdOp)
 	}
 }
@@ -487,7 +496,7 @@ func (a *Agent) pullConfig(ctx context.Context) {
 	a.cfgMu.RUnlock()
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	cfg, notModified, err := a.client.Config(cctx, etag)
+	cfg, notModified, err := a.client.Load().Config(cctx, etag)
 	if err != nil {
 		a.log.Warn("config pull failed", "err", err)
 		return
@@ -700,7 +709,7 @@ func (a *Agent) claimNetbird(ctx context.Context, nb *Netbird) {
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	claim, ok, err := a.client.ClaimNetbird(cctx, nb.Profile)
+	claim, ok, err := a.client.Load().ClaimNetbird(cctx, nb.Profile)
 	cancel()
 	if err != nil {
 		a.log.Warn("netbird claim failed", "profile", nb.Profile, "err", err)
@@ -716,6 +725,11 @@ func (a *Agent) claimNetbird(ctx context.Context, nb *Netbird) {
 	// the config has aged.
 	a.cfgMu.Lock()
 	a.cfg.Version = ""
+	if nb.Profile == wire.NetbirdProfileOperator {
+		a.cfg.NetbirdOperatorPending = false
+	} else {
+		a.cfg.NetbirdPending = false
+	}
 	a.cfgMu.Unlock()
 	// the server names the stack; the box decides by its own record whether it joins (ADR-0026)
 	if err := a.mayJoin(ctx, claim.ManagementURL); err != nil {
@@ -727,11 +741,6 @@ func (a *Agent) claimNetbird(ctx context.Context, nb *Netbird) {
 		return
 	}
 	a.log.Info("netbird connected", "profile", nb.Profile, "management", claim.ManagementURL)
-	if nb.Profile == wire.NetbirdProfileOperator {
-		a.cfgMu.Lock()
-		a.cfg.NetbirdOperatorPending = false // claimed; the server's next config says the same
-		a.cfgMu.Unlock()
-	}
 }
 
 // ---- renewal and update ------------------------------------------------------------------
@@ -753,7 +762,7 @@ func (a *Agent) renewIfDue(ctx context.Context) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	resp, err := a.client.Renew(cctx, string(csr))
+	resp, err := a.client.Load().Renew(cctx, string(csr))
 	if err != nil {
 		a.log.Warn("renewal failed, will retry tomorrow", "err", err)
 		return
@@ -767,7 +776,7 @@ func (a *Agent) renewIfDue(ctx context.Context) {
 		a.log.Error("renewal: client", "err", err)
 		return
 	}
-	a.client = client
+	a.client.Store(client)
 	a.log.Info("certificate renewed", "not_after", resp.NotAfter)
 }
 
@@ -776,7 +785,7 @@ func (a *Agent) renewIfDue(ctx context.Context) {
 func (a *Agent) checkUpdate(ctx context.Context) error {
 	asked := a.updateAsked.Swap(false)
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	info, ok, err := a.client.UpdateInfo(cctx, runtime.GOOS, runtime.GOARCH)
+	info, ok, err := a.client.Load().UpdateInfo(cctx, runtime.GOOS, runtime.GOARCH)
 	cancel()
 	if err != nil {
 		a.log.Warn("update check failed", "err", err)

@@ -5,8 +5,10 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -300,6 +302,171 @@ func TestEndToEnd(t *testing.T) {
 	}
 	if err := Selftest(a.st.Dir); err == nil {
 		t.Fatal("selftest passed for a revoked box")
+	}
+}
+
+func (w *world) assignedHost(a *Agent) {
+	w.t.Helper()
+	ctx := context.Background()
+	must(w.t, w.eng.AssignBox(ctx, a.st.BoxID, "site_a", "test"))
+	must(w.t, w.eng.CreateHost(ctx, store.Host{ID: "host_fw", TenantID: "ten_a", SiteID: "site_a", BoxID: a.st.BoxID, Name: "fw", Address: "192.168.1.1",
+		Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: time.Now()}, "test"))
+}
+
+// The server took a heartbeat in, the answer got lost on the way back (line dropped, answer
+// later than the agent's 30 s). The agent sends the same rounds again: they are the same
+// two failed rounds, not four. Down takes three (ADR-0004).
+func TestRoundsSentAgainAfterALostAnswerCountOnce(t *testing.T) {
+	w := newWorld(t)
+	a := w.agent()
+	ctx := context.Background()
+	w.assignedHost(a)
+	a.heartbeat(ctx)
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.heartbeat(ctx) // up
+	lose := true
+	w.between(func(_ http.ResponseWriter, r *http.Request, next http.Handler) bool {
+		if r.URL.Path != "/v1/heartbeat" || !lose {
+			return false
+		}
+		lose = false
+		next.ServeHTTP(httptest.NewRecorder(), r) // processed …
+		panic(http.ErrAbortHandler)               // … and the answer never arrives
+	})
+	w.pinger.down["192.168.1.1"] = true
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.heartbeat(ctx) // two failed rounds, answer lost
+	w.pinger.down["192.168.1.1"] = false
+	a.runRounds(ctx, a.cfg.Hosts) // the device answers again
+	a.heartbeat(ctx)
+	if got := w.pub.types(); got != "" {
+		hv, _ := w.eng.HostView(ctx, "host_fw")
+		t.Fatalf("the device missed two rounds and answers again; the server published %q (observed %s)", got, hv.State.Observed)
+	}
+}
+
+// The box's line drops while the server works on the heartbeat that carries the third
+// failed round: net/http cancels the request's context, the database refuses the write,
+// the box gets an error and sends everything again. The outage must be published then.
+func TestAnOutageIsPublishedAlthoughTheLineDropped(t *testing.T) {
+	w := newWorld(t)
+	a := w.agent()
+	ctx := context.Background()
+	w.assignedHost(a)
+	a.heartbeat(ctx)
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.runRounds(ctx, a.cfg.Hosts)
+	a.heartbeat(ctx) // up
+	drop := true
+	w.between(func(_ http.ResponseWriter, r *http.Request, next http.Handler) bool {
+		if r.URL.Path != "/v1/heartbeat" || !drop {
+			return false
+		}
+		drop = false
+		// the box was let in (its lookup is done), then the connection goes away
+		hctx, cancel := context.WithCancel(r.Context())
+		r = r.WithContext(hctx)
+		r.Body = &cancelAfterBody{ReadCloser: r.Body, cancel: cancel}
+		next.ServeHTTP(httptest.NewRecorder(), r)
+		panic(http.ErrAbortHandler)
+	})
+	w.pinger.down["192.168.1.1"] = true
+	for i := 0; i < 3; i++ {
+		a.runRounds(ctx, a.cfg.Hosts)
+	}
+	a.heartbeat(ctx)          // the one that breaks off
+	for i := 0; i < 10; i++ { // ten more minutes of outage, reported without trouble
+		a.runRounds(ctx, a.cfg.Hosts)
+		a.runRounds(ctx, a.cfg.Hosts)
+		a.heartbeat(ctx)
+	}
+	hv, _ := w.eng.HostView(ctx, "host_fw")
+	if got := w.pub.types(); got != "host.down" {
+		t.Fatalf("the firewall has been down for ten minutes (observed %s, down=%v); published events: %q, want host.down", hv.State.Observed, hv.State.Observed == state.Down, got)
+	}
+}
+
+// cancelAfterBody cancels the request once its body was read to the end.
+type cancelAfterBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelAfterBody) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	if err != nil {
+		c.cancel()
+	}
+	return n, err
+}
+
+// The customer's NetBird key waits at the server; the first claim fails once.
+func TestACustomerNetbirdKeyIsClaimedAgainAfterAFailure(t *testing.T) {
+	w := newWorld(t)
+	a := w.agent()
+	ctx := context.Background()
+	w.assignedHost(a)
+	a.heartbeat(ctx)
+	must(t, w.st.SetNetbirdKey(ctx, store.NetbirdKey{BoxID: a.st.BoxID, ManagementURL: "https://a.vpn.example.net", SetupKey: "sk-secret", CreatedAt: time.Now()}))
+	claims := 0
+	w.between(func(rw http.ResponseWriter, r *http.Request, _ http.Handler) bool {
+		if r.URL.Path != "/v1/netbird/claim" {
+			return false
+		}
+		claims++
+		if claims == 1 {
+			http.Error(rw, "restarting", http.StatusServiceUnavailable)
+			return true
+		}
+		return false
+	})
+	a.heartbeat(ctx)
+	if claims != 1 {
+		t.Fatalf("the key was not announced: %d claims", claims)
+	}
+	a.heartbeat(ctx)
+	if len(w.nbKeys) != 1 || w.nbKeys[0] != "sk-secret" {
+		t.Fatalf("a minute after one failed request: %d claims, joined with %v", claims, w.nbKeys)
+	}
+	for i := 0; i < 3; i++ {
+		a.heartbeat(ctx)
+	}
+	if claims != 2 {
+		t.Fatalf("the used key was asked for again: %d claims", claims)
+	}
+}
+
+// After a renewal everything must use the new certificate, the DNS blocklist too.
+func TestEverythingUsesTheRenewedCertificate(t *testing.T) {
+	w := newWorld(t)
+	first := w.agent()
+	// the certificate the box has had for 90 days: it runs out in a moment
+	key, err := first.st.Key()
+	must(t, err)
+	csr, err := pki.CSRPEM(key, "test")
+	must(t, err)
+	old, _, err := w.ca.IssueBox(csr, first.st.BoxID, 3*time.Second)
+	must(t, err)
+	must(t, first.st.SaveCertificate(string(old)))
+	st, err := OpenState(first.st.Dir)
+	must(t, err)
+	a, err := newAgent(st, first.log, first.upd)
+	must(t, err)
+	ctx := context.Background()
+	a.renewIfDue(ctx)
+	if na, _ := a.st.CertNotAfter(); time.Until(na) < 24*time.Hour {
+		t.Fatalf("not renewed: %s", na)
+	}
+	time.Sleep(4 * time.Second)
+	w.srv.CloseClientConnections() // idle connections end after 90 s anyway
+	time.Sleep(100 * time.Millisecond)
+	if _, _, err := a.client.Load().Config(ctx, ""); err != nil {
+		t.Fatalf("the agent itself: %v", err)
+	}
+	if _, _, _, err := a.dns.Fetch(ctx, ""); err != nil && !strings.Contains(err.Error(), "HTTP") {
+		t.Fatalf("the agent talks to the server with its new certificate, the blocklist does not: %v", err)
 	}
 }
 
