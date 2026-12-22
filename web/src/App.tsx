@@ -15,6 +15,7 @@ import TenantsPage from "@/pages/tenants"
 import SitesPage from "@/pages/sites"
 import TenantPage from "@/pages/tenant"
 import ReportPage from "@/pages/report"
+import PreventionSheetPage from "@/pages/prevention-sheet"
 import SitePage from "@/pages/site"
 import DevicePage from "@/pages/device"
 import HostPage from "@/pages/host"
@@ -65,12 +66,13 @@ export default function App() {
           <div className="hidden sm:block"><Clock /></div>
         </header>
         <main id="main" className="flex-1 overflow-y-auto print:overflow-visible">
-          <div className="flex flex-col gap-6 p-4 md:p-6">
+          <div className="flex flex-col gap-6 p-4 md:p-6 print:p-0">
             <Routes>
               <Route path="/" element={<OverviewPage />} />
               <Route path="/tenants" element={<TenantsPage />} />
               <Route path="/tenants/:id" element={<TenantPage />} />
               <Route path="/tenants/:id/report" element={<ReportPage />} />
+              <Route path="/tenants/:id/prevention" element={<PreventionSheetPage />} />
               <Route path="/sites" element={<SitesPage />} />
               <Route path="/sites/:id" element={<SitePage />} />
               <Route path="/devices/:id" element={<DevicePage />} />

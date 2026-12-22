@@ -106,6 +106,39 @@ func seedPreview(t *testing.T) *fixture {
 	// guests carry the addresses of devices the box has seen.
 	seedProxmox(t, f, box, "02:00:00:de:1e:2f", map[string]string{"bc:24:11:00:00:10": "02:00:00:61:d0:70", "bc:24:11:00:00:12": "02:00:00:cd:b7:34"}, now)
 
+	// The daily scan: what the list for the customer is made of. The box is one of
+	// the devices asked and meets its own decoys (ADR-0018 §7).
+	self := wire.Sighting{MAC: "02:00:00:0e:c0:05", IP: "192.168.20.5", Hostname: "ex0-muster", LastSeen: now.Add(-40 * time.Second)}
+	tcp := func(ports ...int) []wire.ScanService {
+		var out []wire.ScanService
+		for _, p := range ports {
+			out = append(out, wire.ScanService{Port: p, Proto: "tcp"})
+		}
+		return out
+	}
+	oldCert := &wire.TLSInfo{Subject: "CN=truenas.muster.test", Issuer: "CN=Muster CA", NotAfter: now.AddDate(0, 0, -9), Version: "1.2"}
+	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-15 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25050},
+		Box:       wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: self.IP, Canary: []int{23, 445, 1433, 3389, 5900}},
+		Discovery: wire.DiscoveryReport{Seen: append(seen, self)},
+		Scan: &wire.ScanReport{Round: "scan_preview", StartedAt: now.Add(-time.Hour), Final: true, Scanned: 7, Hosts: []wire.ScanHost{
+			{IP: self.IP, MAC: self.MAC, Services: tcp(22, 23, 445, 1433, 3389, 5900, 10000)},
+			{IP: "192.168.20.19", MAC: "02:00:00:61:d0:70", Services: tcp(1433, 3389, 5985)},
+			{IP: "192.168.20.15", MAC: "02:00:00:cd:b7:34", Services: append(tcp(21, 3389), wire.ScanService{Port: 443, Proto: "tcp", Name: "https", TLS: oldCert})},
+			{IP: "192.168.20.36", MAC: "02:00:00:e7:38:66", Services: tcp(23, 389)},
+			{IP: "192.168.20.8", MAC: "02:00:00:7e:5d:d1", Services: tcp(21, 23)},
+		}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// One point everybody knows about already.
+	found, err := f.st.OpenFindings(ctx, "ten_muster")
+	must(t, err)
+	for _, fd := range found {
+		if fd.Rule == "scan.rdp" {
+			post("/api/ack", url.Values{"kind": {"finding"}, "id": {fd.ID}, "since": {fd.FirstSeen.UTC().Format(time.RFC3339Nano)}, "note": {"intern: bleibt bis zum Umbau"}})
+		}
+	}
+
 	// The DNS blocklist as it stands on a server nobody has given the abuse.ch
 	// key yet (ADR-0020, amendment of 2026-11-11): nothing is asked, and the
 	// settings say what is missing.

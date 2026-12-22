@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { FileText, Plus } from "lucide-react"
+import { FileText, Plus, ShieldAlert } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { PinButton } from "@/components/pin-button"
@@ -57,6 +57,7 @@ export default function TenantPage() {
         actions={<>
           <PinButton kind="tenant" id={d.tenant.ID} me={me.data} />
           <Button size="sm" variant="outline" asChild><Link to={`/tenants/${d.tenant.ID}/report`}><FileText />Monatsbericht</Link></Button>
+          <Button size="sm" variant="outline" asChild><Link to={`/tenants/${d.tenant.ID}/prevention`}><ShieldAlert />Präventionsliste</Link></Button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild><Button size="sm"><Plus />Standort anlegen</Button></DialogTrigger>
             <DialogContent>

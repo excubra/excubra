@@ -41,6 +41,13 @@ maintenance windows as events.
    CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at
    the moment of the request and says so. The Markdown is German and has a
    golden file (`fixtures/report/monthly.md`).
+5. **The prevention list prints the same way** (added 2026-12-22). Console:
+   Prävention → PDF at the customer, or Kunde → Präventionsliste: the customer's
+   open findings as a sheet to go through together, worst first, the same finding
+   on several devices as one point, with a box to tick for what was decided. It
+   reads `/api/findings`, stores nothing, and leaves out what is the house's own:
+   who acknowledged a point and the note they left, and how EX0 itself is set up.
+   Findings on our own box stand apart, next to why its decoy ports look open.
 
 ## Rejected
 

@@ -183,11 +183,13 @@ html { color-scheme: dark; }
 /* A light console (someone switched the theme) wants the tiles as they are. */
 html[data-theme="light"] .ex0-map .leaflet-tile-pane, .light .ex0-map .leaflet-tile-pane { filter: none; }
 
-/* The monthly report prints on paper: no sidebar, no frame, black on white. */
+/* What a customer gets prints on paper: no sidebar, no frame, black on white; only
+   the zero of the mark and the severity keep their colour. */
 @media print {
-  @page { margin: 16mm 14mm; }
+  @page { size: A4; margin: 16mm 14mm; @bottom-right { content: "Seite " counter(page) " von " counter(pages); font: 8pt "Geist Variable", sans-serif; color: #777; } }
   [data-slot="sidebar"], [data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sonner-toaster] { display: none !important; }
   html, body { background: #fff !important; color: #000 !important; height: auto !important; overflow: visible !important; }
   .ex0-report, .ex0-report * { color: #000 !important; border-color: #bbb !important; }
   .ex0-report { max-width: none; }
+  .ex0-paper { max-width: none; padding: 0; border-radius: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

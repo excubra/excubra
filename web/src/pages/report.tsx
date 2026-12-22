@@ -2,6 +2,7 @@ import { Link, useParams, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Download, Printer } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
+import { Wordmark } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -71,6 +72,7 @@ export default function ReportPage() {
       {r && (
         <article className="ex0-report flex max-w-5xl flex-col gap-6">
           <header>
+            <Wordmark className="mb-6 hidden h-6 print:block" />
             <h1 className="text-xl font-semibold">Monatsbericht {new Date(r.from).toLocaleDateString("de-DE", { month: "long", year: "numeric" })} · {r.tenantName}</h1>
             <p className="text-sm text-muted-foreground">Zeitraum {day(r.from)} bis {r.partial ? <>{when(r.to)}, der Monat läuft noch</> : day(new Date(new Date(r.to).getTime() - 1000).toISOString())}. Erstellt {when(r.generated)} von EX0.</p>
           </header>
