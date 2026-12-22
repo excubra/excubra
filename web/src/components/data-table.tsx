@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react"
 import {
   flexRender, getCoreRowModel, getFilteredRowModel, getPaginationRowModel, getSortedRowModel,
-  useReactTable, type ColumnDef, type RowSelectionState, type SortingState, type Row,
+  useReactTable, type ColumnDef, type PaginationState, type RowSelectionState, type SortingState, type Row,
 } from "@tanstack/react-table"
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search } from "lucide-react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -34,10 +34,14 @@ export function DataTable<T>({
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSort ?? [])
   const [globalFilter, setGlobalFilter] = useState("")
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize })
+  const toFirst = () => setPagination((p) => ({ ...p, pageIndex: 0 }))
   const rowSelection: RowSelectionState = Object.fromEntries((selection?.ids ?? []).map((id) => [id, true]))
   const table = useReactTable({
-    data, columns, state: { sorting, globalFilter, rowSelection },
-    onSortingChange: setSorting, onGlobalFilterChange: setGlobalFilter,
+    data, columns, state: { sorting, globalFilter, rowSelection, pagination },
+    // a poll brings new rows every half minute: whoever is on page three stays there
+    autoResetPageIndex: false, onPaginationChange: setPagination,
+    onSortingChange: (u) => { setSorting(u); toFirst() }, onGlobalFilterChange: (u) => { setGlobalFilter(u); toFirst() },
     onRowSelectionChange: (u) => selection?.onChange(Object.keys(typeof u === "function" ? u(rowSelection) : u)),
     enableRowSelection: !!selection, getRowId: selection && ((r) => selection.id(r)),
     globalFilterFn: (row: Row<T>, _col, value: string) => {
@@ -45,8 +49,9 @@ export function DataTable<T>({
       return hay.toLowerCase().includes(String(value).toLowerCase())
     },
     getCoreRowModel: getCoreRowModel(), getSortedRowModel: getSortedRowModel(), getFilteredRowModel: getFilteredRowModel(), getPaginationRowModel: getPaginationRowModel(),
-    initialState: { pagination: { pageSize } },
   })
+  const last = Math.max(0, table.getPageCount() - 1)
+  if (pagination.pageIndex > last) setPagination({ ...pagination, pageIndex: last }) // fewer rows than before
   const rows = table.getRowModel().rows
   const total = table.getFilteredRowModel().rows.length
   const ticked = selection ? table.getSelectedRowModel().rows.length : 0 // also those the search hides: actions work on all of them
@@ -58,7 +63,7 @@ export function DataTable<T>({
           {search && (
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={globalFilter} onChange={(e) => setGlobalFilter(e.target.value)} placeholder={searchPlaceholder} className="h-8 w-full pl-8" />
+              <Input value={globalFilter} onChange={(e) => table.setGlobalFilter(e.target.value)} placeholder={searchPlaceholder} className="h-8 w-full pl-8" />
             </div>
           )}
           {toolbar}
