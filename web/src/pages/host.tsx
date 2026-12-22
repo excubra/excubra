@@ -106,6 +106,7 @@ function HostSettings({ d, pending, onSave }: { d: HostData; pending: boolean; o
           <div className="grid gap-2"><Label>TCP-Port</Label><Input type="number" min={1} max={65535} value={tcp} onChange={(e) => setTcp(e.target.value)} placeholder="443" /></div>
           <div className="grid gap-2"><Label>HTTP-URL</Label><Input value={http} onChange={(e) => setHttp(e.target.value)} placeholder="https://…" /></div>
         </div>
+        {d.Form.Kept.length > 0 && <p className="text-sm text-muted-foreground">Ohne Feld in diesem Formular, bleibt beim Speichern erhalten: <span className="font-mono break-all">{d.Form.Kept.join(" · ")}</span></p>}
         <div className="grid gap-2"><Label>Uplink dieses Hosts (Firewall, Router)</Label>
           <Select value={parent || "__none"} onValueChange={(c) => setParent(c === "__none" ? "" : c)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__none">keiner</SelectItem>{(d.Siblings ?? []).map((s) => <SelectItem key={s.ID} value={s.ID}>{s.Name} ({s.Address})</SelectItem>)}</SelectContent></Select></div>
         <label className="flex items-center gap-2 text-sm"><Checkbox checked={uplink} onCheckedChange={(c) => setUplink(!!c)} />Dieser Host ist ein Uplink: sein Ausfall unterdrückt die Hosts dahinter</label>

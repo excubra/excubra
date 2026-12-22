@@ -3,8 +3,10 @@ package console_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -277,5 +279,66 @@ func TestWatchingAWatchedDeviceIsNoFailure(t *testing.T) {
 	must(t, err)
 	if len(hosts) != 2 { // the seeded one and srv01
 		t.Errorf("%d hosts, want one for srv01: %+v", len(hosts), hosts)
+	}
+}
+
+// The host form shows one check of each kind. What a session set beyond that, a
+// second port or the status an answer may have, survives a new name and a new
+// port, and the page says that it is there.
+func TestTheHostFormKeepsWhatItCannotShow(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	h, err := f.st.Host(ctx, "host_x")
+	must(t, err)
+	h.Checks = []wire.CheckConfig{{Type: "tcp", Port: 443}, {Type: "tcp", Port: 25}, {Type: "http", URL: "https://192.0.2.1/", ExpectStatus: []int{200, 499}}}
+	must(t, f.eng.UpdateHost(ctx, h, "test"))
+
+	// save posts what the page shows, changed by what a person typed
+	save := func(change url.Values) (int, string) {
+		t.Helper()
+		_, _, body := f.getJSON("/api/hosts/host_x")
+		var d struct {
+			Form struct {
+				ICMP    bool
+				TCPPort int
+				HTTPURL string
+				Kept    []string
+			}
+		}
+		must(t, json.Unmarshal([]byte(body), &d))
+		form := url.Values{"name": {"Firewall"}, "address": {h.Address}, "http_url": {d.Form.HTTPURL}}
+		if d.Form.ICMP {
+			form.Set("icmp", "1")
+		}
+		if d.Form.TCPPort > 0 {
+			form.Set("tcp_port", strconv.Itoa(d.Form.TCPPort))
+		}
+		for k, v := range change {
+			form[k] = v
+		}
+		status, answer := f.postJSON("/api/hosts/host_x", form, f.csrf)
+		return status, answer + strings.Join(d.Form.Kept, " · ")
+	}
+	for _, step := range []struct {
+		change url.Values
+		kept   string // on the page before
+		want   string // in the store after
+	}{
+		{url.Values{"name": {"Firewall neu"}}, "tcp:443 · http https://192.0.2.1/ mit Status 200 bis 499", "[{tcp 443  []} {tcp 25  []} {http 0 https://192.0.2.1/ [200 499]}]"},
+		{url.Values{"tcp_port": {"587"}, "icmp": {"1"}}, "tcp:443", "[{tcp 443  []} {tcp 587  []} {http 0 https://192.0.2.1/ [200 499]} {icmp 0  []}]"},
+		{url.Values{"http_url": {"https://192.0.2.1/login"}}, "tcp:443", "[{tcp 443  []} {tcp 587  []} {http 0 https://192.0.2.1/login [200 499]} {icmp 0  []}]"},
+		{url.Values{"http_url": {""}, "icmp": {""}, "tcp_port": {""}}, "tcp:443", "[{tcp 443  []}]"},
+	} {
+		status, body := save(step.change)
+		got, err := f.st.Host(ctx, "host_x")
+		must(t, err)
+		if fmt.Sprint(got.Checks) != step.want || status != http.StatusOK || !strings.Contains(body, step.kept) {
+			t.Errorf("%v: %d %s\nstored %v\nwant   %s", step.change, status, body, got.Checks, step.want)
+		}
+	}
+	if status, body := save(url.Values{"tcp_port": {""}}); status != http.StatusBadRequest || !strings.Contains(body, "mindestens ein Check") {
+		t.Errorf("the last check taken away: %d %s", status, body)
 	}
 }

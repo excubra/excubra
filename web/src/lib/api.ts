@@ -179,7 +179,7 @@ export interface UpdatesData {
 }
 export interface HostData {
   View: HostRow; Row: HostRow; Box: BoxRow; Site: Site; Tenant: Tenant; Siblings: HostRow[] | null
-  Windows: MaintenanceWindow[] | null; Form: { ICMP: boolean; TCPPort: number; HTTPURL: string }; Rounds: number; Failed: number; Availability: number
+  Windows: MaintenanceWindow[] | null; Form: { ICMP: boolean; TCPPort: number; HTTPURL: string; Kept: string[] }; Rounds: number; Failed: number; Availability: number
   Events: EventRow[] | null; Hours: HourBucket[] | null; Tab: string
 }
 export interface MaintenanceWindow { ID: string; Scope: string; TargetID: string; Until: string; Reason: string; SetBy: string; StartedAt?: string }

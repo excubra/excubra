@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -432,11 +433,36 @@ type checkForm struct {
 	ICMP    bool
 	TCPPort int
 	HTTPURL string
+	Kept    []string // what the form has no field for and leaves alone
+}
+
+// shownChecks says which of a host's checks the form has a field for: of each
+// kind the last one.
+func shownChecks(cs []wire.CheckConfig) map[string]int {
+	shown := map[string]int{}
+	for i, c := range cs {
+		shown[c.Type] = i
+	}
+	return shown
 }
 
 func checksToForm(cs []wire.CheckConfig) checkForm {
-	var f checkForm
-	for _, c := range cs {
+	f := checkForm{Kept: []string{}}
+	shown := shownChecks(cs)
+	for i, c := range cs {
+		label := c.Label()
+		if c.Type == wire.CheckHTTP {
+			label += " " + c.URL
+			if len(c.ExpectStatus) == 2 {
+				label += fmt.Sprintf(" mit Status %d bis %d", c.ExpectStatus[0], c.ExpectStatus[1])
+			}
+		}
+		if shown[c.Type] != i || len(c.ExpectStatus) > 0 {
+			f.Kept = append(f.Kept, label)
+		}
+		if shown[c.Type] != i {
+			continue
+		}
 		switch c.Type {
 		case wire.CheckICMP:
 			f.ICMP = true
@@ -448,6 +474,44 @@ func checksToForm(cs []wire.CheckConfig) checkForm {
 	}
 	return f
 }
+
+// mergeChecks puts what came back in the form into a host's checks: it changes or
+// takes away the checks the form showed. What it has no field for stays: a second
+// port, a second address, the status an answer may have (a session sets those
+// with ex0_watch).
+func mergeChecks(stored, form []wire.CheckConfig) []wire.CheckConfig {
+	shown := shownChecks(stored)
+	posted := map[string]wire.CheckConfig{}
+	for _, c := range form {
+		posted[c.Type] = c
+	}
+	var out []wire.CheckConfig
+	add := func(c wire.CheckConfig) {
+		if !slices.ContainsFunc(out, func(o wire.CheckConfig) bool { return o.Type == c.Type && o.Port == c.Port && o.URL == c.URL }) {
+			out = append(out, c)
+		}
+	}
+	for i, c := range stored {
+		if shown[c.Type] == i {
+			p, ok := posted[c.Type]
+			if !ok {
+				continue
+			}
+			delete(posted, c.Type)
+			c.Port, c.URL = p.Port, p.URL
+		}
+		add(c)
+	}
+	for _, c := range form {
+		if _, isNew := posted[c.Type]; isNew {
+			add(c)
+		}
+	}
+	return out
+}
+
+// errNoCheck: a host without a check would never be up or down.
+var errNoCheck = errors.New("mindestens ein Check ist nötig")
 
 func checksFromForm(r *http.Request) ([]wire.CheckConfig, error) {
 	var cs []wire.CheckConfig
@@ -466,9 +530,6 @@ func checksFromForm(r *http.Request) ([]wire.CheckConfig, error) {
 			return nil, errors.New("HTTP-URL muss mit http:// oder https:// beginnen")
 		}
 		cs = append(cs, wire.CheckConfig{Type: wire.CheckHTTP, URL: u})
-	}
-	if len(cs) == 0 {
-		return nil, errors.New("mindestens ein Check ist nötig")
 	}
 	return cs, nil
 }
@@ -542,7 +603,11 @@ func (s *Server) hostUpdate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusNotFound)
 		return
 	}
-	checks, err := checksFromForm(r)
+	form, err := checksFromForm(r)
+	checks := mergeChecks(h.Checks, form)
+	if err == nil && len(checks) == 0 {
+		err = errNoCheck
+	}
 	if err != nil {
 		s.flashErr(w, r, "Nicht gespeichert: "+err.Error(), "/hosts/"+h.ID)
 		return
@@ -900,6 +965,9 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	back := "/sites/" + dev.SiteID + "?tab=netz"
 	checks, err := checksFromForm(r)
+	if err == nil && len(checks) == 0 {
+		err = errNoCheck
+	}
 	if err != nil {
 		s.flashErr(w, r, err.Error(), back)
 		return
