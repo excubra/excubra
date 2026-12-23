@@ -140,7 +140,7 @@ export default function SitesPage() {
               <span className="flex flex-wrap items-center gap-3">
                 <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-primary" />ruhig</span>
                 <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-destructive" />Störung oder Box schweigt</span>
-                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-muted-foreground" />ohne Box</span>
+                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-muted-foreground" />ohne Box, Ruhezeit oder Wartung</span>
               </span>
               {unplaced > 0 && <span>{unplaced} ohne Adresse, nicht auf der Karte</span>}
             </div>

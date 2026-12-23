@@ -53,7 +53,7 @@ export default function OverviewPage() {
           <StatCard icon={Siren} label="Offene Störungen" value={open.length} tone={open.length ? "bad" : "ok"}
             line={open.length ? [down && count(down, "Gerät ausgefallen", "Geräte ausgefallen"), silent && count(silent, "Box still", "Boxen still")].filter(Boolean).join(", ") : attention.length ? `${attention.length} quittiert` : "Alles ruhig"} />
           <StatCard icon={Eye} label="Beobachtet" value={n(d.Total)} to="/sites" bar={d.Total ? [...watched({ up: d.Up, down: d.Down, quiet: d.Quiet, total: d.Total - d.Maint }), { n: d.Maint, tone: "plain", label: "in Wartung" }] : undefined} line={d.Total ? `${d.Up} erreichbar${d.Quiet ? `, ${d.Quiet} in Ruhezeit` : ""}${d.Maint ? `, ${d.Maint} in Wartung` : ""}` : `von ${count(d.Devices, "Gerät", "Geräten")}`} />
-          <StatCard icon={MapPin} label="Standorte" value={d.SitesTotal} to="/sites" bar={d.SitesTotal ? [{ n: d.SitesWithBox - d.SitesOnline - d.SitesHeld, tone: "bad", label: "Box schweigt" }, { n: d.SitesOnline, tone: "ok", label: "online" }, { n: d.SitesHeld, tone: "rest", label: "in Ruhezeit" }, { n: d.SitesTotal - d.SitesWithBox, tone: "none", label: "ohne Box" }] : undefined} line={d.Unassigned?.length ? `${count(d.Unassigned.length, "Box", "Boxen")} ohne Standort` : `${d.SitesOnline} von ${count(d.SitesWithBox, "Box", "Boxen")} online`} />
+          <StatCard icon={MapPin} label="Standorte" value={d.SitesTotal} to="/sites" bar={d.SitesTotal ? [{ n: d.SitesWithBox - d.SitesOnline - d.SitesHeld, tone: "bad", label: "Box schweigt" }, { n: d.SitesOnline, tone: "ok", label: "online" }, { n: d.SitesHeld, tone: "rest", label: "Ruhezeit oder Wartung" }, { n: d.SitesTotal - d.SitesWithBox, tone: "none", label: "ohne Box" }] : undefined} line={d.Unassigned?.length ? `${count(d.Unassigned.length, "Box", "Boxen")} ohne Standort` : `${d.SitesOnline} von ${count(d.SitesWithBox, "Box", "Boxen")} online`} />
           <StatCard icon={Activity} label="Ereignisse 24 h" value={n(d.Events24h)} to="/events" line={d.Recent?.[0] ? <>{d.Recent[0].Title} <Ago t={d.Recent[0].occurred_at} /></> : "Keine"} />
         </StatGrid>
       )}
@@ -80,7 +80,7 @@ export default function OverviewPage() {
                   <span className="block truncate font-medium">{chosen.Site.Name}</span>
                   <span className="block truncate text-xs text-muted-foreground">{chosen.Tenant.Name}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {chosen.Down ? <span className="text-destructive">{chosen.Down} ausgefallen</span> : !chosen.Online ? (chosen.Box?.HeldBy ? "Ruhezeit" : <span className="text-destructive">Box schweigt</span>) : "ruhig"}
+                    {chosen.Down ? <span className="text-destructive">{chosen.Down} ausgefallen</span> : !chosen.Online ? (chosen.Box?.HeldBy ? (chosen.Box.HeldBy === "maintenance" ? "Wartung" : "Ruhezeit") : <span className="text-destructive">Box schweigt</span>) : "ruhig"}
                     {" · "}{chosen.Monitored} beobachtet
                   </span>
                 </button>
