@@ -89,7 +89,7 @@ func TestFindingsFromTheCacheAndTheFetchLoop(t *testing.T) {
 	if len(got) != 1 || got[0].Rule != "version.outdated" || got[0].Severity != rules.Low {
 		t.Fatalf("outdated: %+v", got)
 	}
-	if Slug("Apache") != "apache-http-server" || Slug("FortiGate") != "fortios" || Slug("lighttpd") != "" {
+	if Slug("Apache") != "apache-http-server" || Slug("FortiGate") != "fortios" || Slug("Proxmox Backup Server") != "proxmox-backup-server" || Slug("lighttpd") != "" {
 		t.Fatal("slugs")
 	}
 }

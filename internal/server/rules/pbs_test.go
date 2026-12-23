@@ -27,17 +27,18 @@ func TestPBSRulesOnWhatTheReaderReports(t *testing.T) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
 	}
-	no := false
+	yes, no := true, false
 	in := Input{Kind: "pbs", Facts: doc.Facts, Metrics: doc.Metrics, Pinned: true, Now: doc.CollectedAt, Hypervisors: []Hypervisor{{ID: "con_p", Complete: true, Guests: []Guest{
 		{Kind: "vm", ID: 100, Name: "dc01", Status: "running"}, {Kind: "vm", ID: 101, Name: "fileserver", Status: "running"}, {Kind: "ct", ID: 102, Name: "app01", Status: "running", Covered: &no},
 		{Kind: "ct", ID: 103, Name: "alt-test", Status: "stopped"}, {Kind: "vm", ID: 104, Name: "erp", Status: "running"},
+		{Kind: "vm", ID: 105, Name: "neu01", Status: "running", Covered: &yes},
 	}}}}
 	got := Evaluate(in)
 	want := strings.Join([]string{
-		"pbs.verify_failed[main/vm/101]", // the newest backup did not pass; the failed verify job is the same matter and is not said twice
-		"pbs.backup_late[main/vm/104]",   // nine days; the server stopped in June rests
-		"pbs.gc[extern]",                 // two weeks ago, and no schedule
-		"pbs.guest_missing[con_p/ct/102]",
+		"pbs.verify_failed[main/vm/101]",  // the newest backup did not pass; the failed verify job is the same matter and is not said twice
+		"pbs.backup_late[main/vm/104]",    // nine days; the server stopped in June rests
+		"pbs.gc[extern]",                  // two weeks ago, and no schedule
+		"pbs.guest_missing[con_p/vm/105]", // 102 is in no backup job at all, which is said where the jobs are
 		"pbs.job_failed[sync/extern/nach-extern]",
 		"pbs.store_full[main]",
 		"pbs.unverified[extern]", // last checked 38 days ago
@@ -59,7 +60,7 @@ func TestPBSRulesOnWhatTheReaderReports(t *testing.T) {
 		"pbs.verify_failed": {High, "Letzte Sicherung von fileserver (vm/101) ist beschädigt", "vor 32 Stunden"},
 		"pbs.backup_late":   {Medium, "Letzte Sicherung von erp (vm/104) ist 9 Tage alt", "Zuvor kam etwa jeden Tag eine."},
 		"pbs.gc":            {Medium, "Speicherbereinigung von extern lief zuletzt vor 13 Tagen", "keinen Zeitplan"},
-		"pbs.guest_missing": {Medium, "app01 (ct/102) hat hier keine Sicherung", "in keinem Sicherungsauftrag"},
+		"pbs.guest_missing": {Medium, "neu01 (vm/105) hat hier keine Sicherung", "Ist er neu"},
 		"pbs.job_failed":    {Medium, "Sync-Auftrag auf extern ist fehlgeschlagen", "vor 4 Tagen endete mit: sync failed with some errors. Die Kopie"},
 		"pbs.store_full":    {Medium, "Datenspeicher main zu 88 % voll", "am 20.12.2026 voll"},
 		"pbs.unverified":    {Low, "Sicherungen in extern sind ungeprüft", "dc01 (vm/100)"},
@@ -149,6 +150,7 @@ func TestPBSMachineRules(t *testing.T) {
 
 		// an evening on which nothing arrived is one matter
 		{"both of two", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}}, "pbs.backups_stopped"},
+		{"both of two, and the weekly one that is not due yet came before them", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 90, 168, ""}}, "pbs.backups_stopped"},
 		{"two of three are two", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 2, 24, ""}}, "pbs.backup_late[main/vm/1] pbs.backup_late[main/vm/2]"},
 		{"five of nine are one", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 42, 24, ""}, {"vm/4", 40, 24, ""}, {"vm/5", 43, 24, ""}, {"vm/6", 2, 24, ""}, {"vm/7", 2, 24, ""}, {"vm/8", 2, 24, ""}, {"vm/9", 2, 24, ""}}, "pbs.backups_stopped"},
 		{"five of ten are five", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 42, 24, ""}, {"vm/4", 40, 24, ""}, {"vm/5", 43, 24, ""}, {"vm/6", 2, 24, ""}, {"vm/7", 2, 24, ""}, {"vm/8", 2, 24, ""}, {"vm/9", 2, 24, ""}, {"vm/0", 2, 24, ""}},
@@ -243,10 +245,18 @@ func TestPBSMissingGuests(t *testing.T) {
 			}
 		})
 	}
-	// what is no finding is still a line for the console
-	in := Input{Facts: pbsFacts(t, `"sees_all":false`, one...), Now: now, Hypervisors: full(2)}
-	if g := PBSMissing(in, PBSMachines(in)); !g.Known || g.Sure || g.InUse != 2 || len(g.Guests) != 1 {
-		t.Fatalf("%+v", g)
+	// what is no finding is still a line for the console: a guest the token may not see,
+	// and one that is in no backup job, which is a finding of the hypervisor
+	no, unjobbed := false, full(2)
+	unjobbed[0].Guests[1].Covered = &no
+	for more, hv := range map[string][]Hypervisor{`"sees_all":false`: full(2), `"sees_all":true`: unjobbed} {
+		in := Input{Kind: "pbs", Pinned: true, Facts: pbsFacts(t, more, one...), Now: now, Hypervisors: hv}
+		if g := PBSMissing(in, PBSMachines(in)); !g.Known || g.Sure != strings.Contains(more, "true") || g.InUse != 2 || len(g.Guests) != 1 {
+			t.Errorf("%s: %+v", more, g)
+		}
+		if got := rulesOf(Evaluate(in)); got != "" {
+			t.Errorf("%s: %s", more, got)
+		}
 	}
 }
 
