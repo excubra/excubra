@@ -106,7 +106,7 @@ export default function App() {
         </main>
       </SidebarInset>
       <Crash key={"search" + open}><CommandMenu open={open} onOpenChange={setOpen} /></Crash>
-      <Toaster position="bottom-right" richColors />
+      <Toaster theme="dark" position="bottom-right" richColors />
     </SidebarProvider>
     </TooltipProvider>
   )
