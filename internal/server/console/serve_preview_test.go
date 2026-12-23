@@ -28,6 +28,7 @@ import (
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -270,9 +271,39 @@ func seedPreview(t *testing.T) *fixture {
 		add(time.Duration(12-i)*time.Minute, "auth.refused", "", "203.0.113.9", "", "Microsoft: Konto unbekannt")
 	}
 	add(time.Minute, "ticket.close", "tim@muster.example", "", "T-2026-0412", "Treiber neu installiert")
-	if _, err := f.eng.SourceReport(ctx, tok, core.SourcePost{Events: events, Status: &core.SourceStatus{Version: "v1.9.0", CertNotAfter: now.AddDate(0, 0, 11)}}); err != nil {
+	// It says what it runs on, and the server knows until when the makers support that.
+	fd := feed.New(nil, nil)
+	fd.Put(&feed.Product{Slug: "go", FetchedAt: now, Cycles: []feed.Cycle{{Cycle: "1.27", Latest: "1.27.5", EOL: false}}})
+	fd.Put(&feed.Product{Slug: "postgresql", FetchedAt: now, Cycles: []feed.Cycle{{Cycle: "17", Latest: "17.7", EOL: now.AddDate(3, 0, 0).Format("2006-01-02")}}})
+	fd.Put(&feed.Product{Slug: "debian", FetchedAt: now, Cycles: []feed.Cycle{{Cycle: "11", Latest: "11.11", EOL: now.AddDate(0, -4, 0).Format("2006-01-02")}}})
+	f.eng.Feed = fd
+	if _, err := f.eng.SourceReport(ctx, tok, core.SourcePost{Events: events, Status: &core.SourceStatus{Version: "v1.9.0", CertNotAfter: now.AddDate(0, 0, 11),
+		Software: []feed.Software{{Name: "Go", Version: "1.27.3"}, {Name: "PostgreSQL", Version: "17.7"}, {Name: "Debian", Version: "11.11"}},
+		Updates:  &core.SourceUpdates{Pending: 14, Security: 3, SecuritySince: now.AddDate(0, 0, -9), RestartRequired: true, RestartSince: now.AddDate(0, 0, -3), CheckedAt: now.Add(-time.Hour)}}}); err != nil {
 		t.Fatal(err)
 	}
+	// Beside it stands the outpost, which looks at the other places from outside.
+	obox := store.Box{ID: "box_o5s2r8t4m6vb", HWID: "e4b7093f1c58ad26", CertSerial: "a7d3e91c04f86b25c1e8d47a0f5b3962",
+		CertNotAfter: now.Add(89 * 24 * time.Hour), EnrolledAt: now.Add(-60 * 24 * time.Hour), Channel: "canary", DiscoveryMode: "sweep", OS: "linux", Arch: "amd64"}
+	must(t, f.st.CreateBox(ctx, obox))
+	f.eng.RegisterBox(store.Box{ID: obox.ID})
+	post("/api/boxes/"+obox.ID+"/assign", url.Values{"site_id": {"site_rechenzentrum"}})
+	must(t, f.st.SetBoxRole(ctx, obox.ID, store.RoleOutpost))
+	for site, ip := range map[string]string{"site_buero": "198.51.100.14", "site_geschaeftsstelle": "203.0.113.20"} {
+		post("/api/sites/"+site+"/outside", url.Values{"enabled": {"1"}})
+		boxes, err := f.st.Boxes(ctx, site)
+		must(t, err)
+		must(t, f.st.SetBoxPublicIP(ctx, boxes[0].ID, ip))
+	}
+	obox, err = f.st.Box(ctx, obox.ID)
+	must(t, err)
+	_, err = f.eng.Heartbeat(ctx, obox, wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "v0.21.6", UptimeS: 90_000},
+		Box: wire.BoxInfo{DiskTotalBytes: 40_000_000_000, DiskFreeBytes: 31_000_000_000},
+		Scan: &wire.ScanReport{Round: "aussen-1", StartedAt: now.Add(-9 * time.Minute), Final: true, Scanned: 2, Hosts: []wire.ScanHost{
+			{IP: "198.51.100.14", SiteID: "site_buero", Services: []wire.ScanService{{Port: 443, Proto: "tcp", Name: "https", Title: "Anmeldung"}, {Port: 3389, Proto: "tcp", Name: "rdp"}}},
+			{IP: "203.0.113.20", SiteID: "site_geschaeftsstelle", Services: []wire.ScanService{{Port: 443, Proto: "tcp", Name: "https"}}},
+		}}})
+	must(t, err)
 	return f
 }
 
