@@ -117,8 +117,10 @@ What the stick does, and why it can run unattended:
 - every wired port gets DHCP, not only the one that had the cable during the install
 - the login screen shows the box's state, refreshed every minute: every network
   port with its address (or "no cable", "no address"), the gateway, EX0 (enrolled
-  as which box) and the first start with its last error. A monitor is enough to
-  see why a box does not come up (`ex0-status`, `/etc/issue.d/ex0.issue`).
+  as which box, with which version) and the first start with its last error. Once
+  the agent runs it also shows the contact with the server, the two VPN
+  connections, waiting security updates and a due restart (ADR-0031). A monitor is
+  enough to see why a box does not come up (`ex0-status`, `/etc/issue.d/ex0.issue`).
 - with `--enroll-key-file` the first start installs EX0 (`--version`, or the latest
   release) and enrolls the box, logging to `/var/log/ex0-first-boot.log`. It keeps
   trying until the box is enrolled: after 2, 4 and 8 minutes, then every 15
@@ -237,7 +239,8 @@ written yet); until then a Pi is provisioned like a mini PC over SSH.
   scripts that units run as root are in `/usr/local/lib/excubra` and belong to root
 - the agent unit with CAP_NET_RAW and CAP_NET_BIND_SERVICE only (raw sockets for
   ARP, ICMP and the SYN watcher; the decoy ports below 1024), CPU 20 %, memory
-  256 MB, strict filesystem protection
+  256 MB, strict filesystem protection; `/run/excubra-agent` (0700) holds the few
+  words the login screen shows
 - the pinned NetBird client with both daemon sockets opened to the agent group, so
   `netbird up` works without root; `netbird-operator-netns.service` (namespace),
   `netbird-operator.service` (the daemon in it), `netbird-operator-ssh.service` (the
