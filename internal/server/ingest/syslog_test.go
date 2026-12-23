@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -402,5 +404,58 @@ func TestShorterRetentionWorksAtOnce(t *testing.T) {
 	}
 	if err := f.eng.SetTenantSyslog(ctx, "ten_a", 91, 200, "test"); err == nil {
 		t.Fatal("91 days")
+	}
+}
+
+// Deleting a loud site's logs may take a while. No heartbeat waits for it.
+func TestDeletingLogsHoldsUpNoHeartbeat(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	boxID, c, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	key := f.syslogOn(c, "site_a")
+	if status, we, _ := f.batch(c, simple(key, 1, t0, "x")); status != 200 {
+		t.Fatalf("%d %+v", status, we)
+	}
+	// a second site of the customer in the same file, so that the lines are taken out
+	// one by one; and somebody else is writing there just now
+	db, err := sql.Open("sqlite", filepath.Join(f.st.Dir(), "tenants", "ten_a", "syslog-"+store.DayOf(t0)+".db"))
+	must(t, err)
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	for _, q := range []string{`BEGIN IMMEDIATE`, `INSERT INTO sources (site_id, ref, device_id, ip, last_at) VALUES ('site_other', '192.168.2.2', '', '192.168.2.2', 0)`, `COMMIT`, `BEGIN IMMEDIATE`} {
+		_, err := db.ExecContext(ctx, q)
+		must(t, err)
+	}
+	deleted := make(chan error, 1)
+	go func() { deleted <- f.eng.SetSiteSyslog(ctx, "site_a", false, true, "test") }()
+	for { // the switch is off, the deletion waits
+		if site, err := f.st.Site(ctx, "site_a"); err != nil || !site.SyslogEnabled {
+			must(t, err)
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	beat := make(chan int, 1)
+	go func() {
+		status, _ := f.do(c, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.0.0"}}, nil)
+		beat <- status
+	}()
+	select {
+	case status := <-beat:
+		if status != 200 {
+			t.Errorf("heartbeat: %d", status)
+		}
+	case err := <-deleted:
+		t.Fatalf("the deletion did not wait, this test proves nothing: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Error("the heartbeat waits for the deletion")
+	}
+	_, err = db.ExecContext(ctx, `ROLLBACK`)
+	must(t, err)
+	must(t, <-deleted)
+	if got := f.lines("ten_a", "site_a", "192.168.1.1"); got != "" {
+		t.Errorf("left: %q", got)
 	}
 }

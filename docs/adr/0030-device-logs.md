@@ -79,7 +79,8 @@ with a memory card for a disk.
    offers it there.
 8. **Two limits per customer**: days kept (14; 1–90) and volume per UTC day (200 MB;
    10–5000), set on the same card. The first is enforced by the daily
-   `excubra server prune`, and at once when it is made shorter. When the second is
+   `excubra server prune`, and at once when it is made shorter; whole days go, so a
+   line lives up to a day and a half longer than the number says. When the second is
    reached no more is stored that day; the card says so in red.
 9. **Not in the backup.** `excubra server backup` skips these files. They are the
    largest thing the server holds and the least worth restoring, and a copy in an
