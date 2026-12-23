@@ -55,6 +55,8 @@ var slugs = map[string]string{
 	"mongodb": "mongodb", "elasticsearch": "elasticsearch", "routeros": "routeros", "mikrotik": "routeros", "opnsense": "opnsense", "truenas": "truenas", //nolint:misspell // RouterOS is the product's name
 	"nextcloud": "nextcloud", "gitlab": "gitlab", "zabbix": "zabbix", "grafana": "grafana", "php": "php", "openssl": "openssl", "docker": "docker-engine",
 	"windows server": "windows-server", "debian": "debian", "ubuntu": "ubuntu",
+	// what an application says it runs on (ADR-0023 §5)
+	"go": "go", "node.js": "nodejs", "nodejs": "nodejs", "python": "python", "sqlite": "sqlite", "traefik": "traefik", "alpine": "alpine", ".net": "dotnet", "java": "oracle-jdk",
 }
 
 // Slug names the feed product for a product string, or "" when the feed has none.
@@ -314,6 +316,35 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 			s.OnRefresh(ctx)
 		}
 	}
+}
+
+// Software is one thing an application says it runs on (ADR-0023 §5).
+type Software struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// Verdict judges one of them now; "unknown" when the feed does not list it.
+func (s *Service) Verdict(sw Software, now time.Time) Verdict {
+	return Assess(s.Lookup(Slug(sw.Name)), sw.Version, now)
+}
+
+// SoftwareFindings judges what an application runs on, by the same calendar as the
+// services of a device. The key is the product, so an acknowledgement stays with it.
+func (s *Service) SoftwareFindings(list []Software, now time.Time) []rules.Finding {
+	var out []rules.Finding
+	for _, sw := range list {
+		slug := Slug(sw.Name)
+		if slug == "" || sw.Version == "" {
+			continue
+		}
+		for _, f := range s.Findings([]rules.Service{{Product: sw.Name, Version: sw.Version}}, now) {
+			f.Key = "software/" + slug
+			delete(f.Evidence, "port")
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // Findings judges the versions of a device's services: a release line past its

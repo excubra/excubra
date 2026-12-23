@@ -10,6 +10,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 )
@@ -25,6 +26,7 @@ const (
 	SourceApp        = "app"
 	SourceAppCert    = "app.cert"
 	SourceAppSilence = "app.silence"
+	SourceAppUpdates = "app.updates" // what it runs on, and the updates that wait
 )
 
 // Limits of one post.
@@ -49,6 +51,45 @@ type SourceEvent struct {
 type SourceStatus struct {
 	Version      string    `json:"version,omitempty"`
 	CertNotAfter time.Time `json:"cert_not_after,omitzero"`
+	// What it runs on: itself, its language, its database, its distribution. Left out,
+	// nothing is said about it, and nothing concluded.
+	Software []feed.Software `json:"software,omitempty"`
+	Updates  *SourceUpdates  `json:"updates,omitempty"`
+}
+
+// SourceUpdates is what waits to be installed on the machine a source runs on.
+type SourceUpdates struct {
+	Pending         int       `json:"pending"`
+	Security        int       `json:"security"`
+	SecuritySince   time.Time `json:"security_since,omitzero"` // since when the oldest security update waits
+	RestartRequired bool      `json:"restart_required,omitempty"`
+	RestartSince    time.Time `json:"restart_since,omitzero"`
+	CheckedAt       time.Time `json:"checked_at,omitzero"`
+}
+
+const maxSoftware = 20
+
+// clean bounds what a source says about itself, like everything that comes from outside.
+func (st SourceStatus) clean(now time.Time) SourceStatus {
+	st.Version = observed.Text(st.Version, observed.MaxVersion)
+	var list []feed.Software
+	for _, sw := range st.Software {
+		if sw.Name = observed.Text(sw.Name, observed.MaxProduct); sw.Name != "" && len(list) < maxSoftware {
+			list = append(list, feed.Software{Name: sw.Name, Version: observed.Text(sw.Version, observed.MaxVersion)})
+		}
+	}
+	st.Software = list
+	if st.Updates != nil {
+		u := *st.Updates
+		u.Pending, u.Security = min(max(u.Pending, 0), 100000), min(max(u.Security, 0), 100000)
+		for _, t := range []*time.Time{&u.SecuritySince, &u.RestartSince, &u.CheckedAt} {
+			if t.After(now) {
+				*t = now // a clock that runs ahead must not make a hole young
+			}
+		}
+		st.Updates = &u
+	}
+	return st
 }
 
 // SourcePost is one post: events and, optionally, the status.
@@ -116,6 +157,13 @@ func (e *Engine) SourceReport(ctx context.Context, tok store.APIToken, post Sour
 		}
 	}
 	if post.Status != nil {
+		st := post.Status.clean(now)
+		if body, err := json.Marshal(st); err == nil {
+			if err := e.Store.SetSourceStatus(ctx, dev.ID, now, body); err != nil {
+				return len(fresh), err
+			}
+		}
+		alerts = append(alerts, e.sourceSoftware(ctx, dev, st, now)...)
 		var cert []store.Finding
 		for _, f := range rules.EvaluateAppState(dev.Hostname, now, post.Status.CertNotAfter, now) {
 			if _, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key); errors.Is(err, store.ErrNotFound) {
@@ -130,6 +178,38 @@ func (e *Engine) SourceReport(ctx context.Context, tok store.APIToken, post Sour
 		}
 	}
 	return len(fresh), e.settle(ctx, alerts)
+}
+
+// sourceSoftware judges what the source runs on and what waits to be installed there.
+// Only what is urgent alerts; the rest stands under Prävention.
+func (e *Engine) sourceSoftware(ctx context.Context, dev store.Device, st SourceStatus, now time.Time) []event.Event {
+	if st.Software == nil && st.Updates == nil {
+		return nil // it says nothing about that; what it said before runs out by itself
+	}
+	var found []rules.Finding
+	if e.Feed != nil {
+		found = e.Feed.SoftwareFindings(st.Software, now)
+	}
+	if u := st.Updates; u != nil {
+		found = append(found, rules.EvaluateAppUpdates(dev.Hostname, rules.AppUpdates{Pending: u.Pending, Security: u.Security, SecuritySince: u.SecuritySince, Restart: u.RestartRequired, RestartSince: u.RestartSince}, now)...)
+	}
+	var alerts []event.Event
+	current := make([]store.Finding, 0, len(found))
+	for _, f := range found {
+		if _, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key); errors.Is(err, store.ErrNotFound) && f.Severity == rules.High {
+			alerts = append(alerts, e.appAlert(dev, f, now))
+		}
+		current = append(current, e.storeFinding(dev, SourceAppUpdates, f))
+	}
+	resolved, err := e.Store.SyncDeviceFindings(ctx, dev.ID, SourceAppUpdates, current, now)
+	if err != nil {
+		e.Log.Error("source: software", "device", dev.ID, "err", err)
+		return nil
+	}
+	for _, fid := range resolved {
+		_ = e.Store.DeleteAck(ctx, "finding", fid)
+	}
+	return alerts
 }
 
 // sourceTick is the engine's minute for the sources: a source that went quiet
@@ -167,7 +247,7 @@ func (e *Engine) sourceTick(ctx context.Context, now time.Time) []event.Event {
 	// Incidents resolve after a quiet day. So do state findings nobody refreshes
 	// any more — those of a source whose token was revoked, which this loop no
 	// longer visits.
-	for _, source := range []string{SourceApp, SourceAppSilence, SourceAppCert} {
+	for _, source := range []string{SourceApp, SourceAppSilence, SourceAppCert, SourceAppUpdates} {
 		quiet, err := e.Store.ResolveQuietFindings(ctx, source, now.Add(-signalQuiet), now)
 		if err != nil {
 			e.Log.Error("sources: quiet findings", "source", source, "err", err)

@@ -303,6 +303,9 @@ func source(connectorID string) string {
 	case "vuln":
 		return "cve"
 	}
+	if connectorID == "app" || strings.HasPrefix(connectorID, "app.") {
+		return "application" // it reports itself (ADR-0023)
+	}
 	return "connector"
 }
 

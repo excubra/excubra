@@ -73,7 +73,9 @@ into findings on its device, source `app`:
 - single events that always deserve a look: emergency access used, admin rights
   granted, the bank account on the invoices changed, a key to another service
   changed, a sign-in from a new device, an HR file opened outside working hours,
-  link guessing braked, an account closed because Entra switched it off;
+  link guessing braked, an account closed because Entra switched it off; since 2026-12-23 a
+  program a person let act with their account (`auth.verbindung`, medium) and a refresh secret
+  of such a connection used twice (`auth.verbindung.wiederholt`, high);
 - counts in a window: refused sign-ins, denied requests, downloads by one person.
 
 An incident finding resolves after a quiet day, like a live signal (ADR-0018 §7).
@@ -84,6 +86,24 @@ When a finding opens, one `security.alert` event is emitted, as for signals.
 certificate expiry; `app.cert_expiring` opens at 14 days, `app.cert_expired`
 when it has passed. These state findings alert once when they open, too. After the
 server itself was away, every source has its ten minutes again (2026-12-22).
+
+*Amended 2026-12-23: what it runs on.* EX0 pings an application and hears its events,
+but did not know whether the thing is patched. The status may carry two more parts:
+
+| Field | Meaning |
+| --- | --- |
+| `software` | up to 20 pairs of `name` and `version`: the language, the database, the distribution |
+| `updates` | `pending`, `security`, `security_since` (since when the oldest security update waits), `restart_required`, `restart_since`, `checked_at` |
+
+- The versions are judged by the calendar the scan uses (ADR-0018 §6): `version.eol`,
+  `version.eol_soon`, `version.outdated`, key `software/<product>`. A name the feed does not
+  list is shown and judged by nobody.
+- `app.updates` opens when a security update has waited more than seven days (medium), more
+  than thirty (high). That some wait today is normal. `app.restart` (low) opens when updates
+  have waited fourteen days for a restart.
+- Only what is high alerts. A status that carries neither part concludes nothing; one that
+  carries one of them carries both, for the findings follow the last status.
+- The last status is kept per source (`source_status`) and shown on its page.
 
 **6. The console.** A source is registered on the API tokens page ("Quelle
 anlegen": site, name, address; the token is shown once), marked there as a

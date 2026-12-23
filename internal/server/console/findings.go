@@ -211,7 +211,7 @@ func (s *Server) findingSource(ctx context.Context, connectorID string, kinds ma
 		return "CVE-Abgleich"
 	case "patch":
 		return "Patch-Stand"
-	case core.SourceApp, core.SourceAppCert, core.SourceAppSilence:
+	case core.SourceApp, core.SourceAppCert, core.SourceAppSilence, core.SourceAppUpdates:
 		return "Meldung der Anwendung"
 	case "":
 		return ""

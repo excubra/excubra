@@ -210,5 +210,21 @@ func (s *Store) Logs(ctx context.Context, tenantID, deviceID string, from, to ti
 	return out, nil
 }
 
+// SetSourceStatus keeps the last status a source sent.
+func (s *Store) SetSourceStatus(ctx context.Context, deviceID string, at time.Time, body []byte) error {
+	_, err := s.main.ExecContext(ctx, `INSERT INTO source_status (device_id, at, body) VALUES (?, ?, ?)
+		ON CONFLICT(device_id) DO UPDATE SET at = excluded.at, body = excluded.body`, deviceID, ts(at), string(body))
+	return wrap("set source status", err)
+}
+
+// SourceStatus returns the last status a source sent, ErrNotFound when it never did.
+func (s *Store) SourceStatus(ctx context.Context, deviceID string) (at time.Time, body []byte, err error) {
+	var when, text string
+	if err := s.main.QueryRowContext(ctx, `SELECT at, body FROM source_status WHERE device_id = ?`, deviceID).Scan(&when, &text); err != nil {
+		return time.Time{}, nil, wrap("source status", err)
+	}
+	return parseTS(when), []byte(text), nil
+}
+
 // SourceTokenName is how a source's token is listed beside the operator tokens.
 func SourceTokenName(name string) string { return "Quelle " + name }

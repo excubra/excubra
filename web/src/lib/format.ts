@@ -12,6 +12,11 @@ export function fmtTime(t?: string | null): string {
   return d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
 }
 
+export function fmtDate(t?: string | null): string {
+  if (isZero(t)) return "–"
+  return new Date(t as string).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" })
+}
+
 export function fmtDateTime(t?: string | null): string {
   if (isZero(t)) return "–"
   const d = new Date(t as string)

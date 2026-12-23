@@ -51,6 +51,10 @@ const (
 	// SourceSilentAfter is how long a source may say nothing.
 	SourceSilentAfter = 10 * time.Minute
 	appCertWarn       = 14 * 24 * time.Hour
+	// Security updates may wait for the next maintenance, not for the one after.
+	updatesLate    = 7 * 24 * time.Hour
+	updatesUrgent  = 30 * 24 * time.Hour
+	restartOverdue = 14 * 24 * time.Hour
 )
 
 // EvaluateAppEvent judges one event on its own. loc is the house's time zone:
@@ -181,6 +185,42 @@ func EvaluateAppWindow(events []AppEvent, now time.Time) []Finding {
 				Detail:   fmt.Sprintf("%s hat in %d Minuten %d Dateien geholt. So sieht Abziehen aus.", who, int(DownloadWindow.Minutes()), n),
 				Evidence: map[string]any{"actor": who, "count": n}})
 		}
+	}
+	return out
+}
+
+// AppUpdates is what a source says about the updates of the machine it runs on.
+type AppUpdates struct {
+	Pending       int       // all of them
+	Security      int       // of these, the ones that close a hole
+	SecuritySince time.Time // since when the oldest of them waits; zero: not said
+	Restart       bool      // what is installed only counts after a restart
+	RestartSince  time.Time
+}
+
+// EvaluateAppUpdates judges the updates a source reports: security updates that wait
+// too long, and a restart nobody makes. That some are waiting right now is normal.
+func EvaluateAppUpdates(name string, u AppUpdates, now time.Time) []Finding {
+	var out []Finding
+	if u.Security > 0 && !u.SecuritySince.IsZero() {
+		if age := now.Sub(u.SecuritySince); age > updatesLate {
+			sev := Medium
+			if age > updatesUrgent {
+				sev = High
+			}
+			what := fmt.Sprintf("%d Sicherheitsupdates", u.Security)
+			if u.Security == 1 {
+				what = "Ein Sicherheitsupdate"
+			}
+			out = append(out, Finding{Rule: "app.updates", Severity: sev, Title: what + " auf " + name + " offen",
+				Detail:   fmt.Sprintf("Das älteste wartet seit %d Tagen. Einspielen; geschieht das sonst von selbst, nachsehen, warum nicht.", int(age.Hours()/24)),
+				Evidence: map[string]any{"security": u.Security, "pending": u.Pending, "since": u.SecuritySince.UTC().Format(time.RFC3339)}})
+		}
+	}
+	if u.Restart && !u.RestartSince.IsZero() && now.Sub(u.RestartSince) > restartOverdue {
+		out = append(out, Finding{Rule: "app.restart", Severity: Low, Title: name + " wartet auf einen Neustart",
+			Detail:   fmt.Sprintf("Seit %d Tagen sind Updates eingespielt, die erst nach einem Neustart gelten. Bis dahin läuft noch die alte Fassung.", int(now.Sub(u.RestartSince).Hours()/24)),
+			Evidence: map[string]any{"since": u.RestartSince.UTC().Format(time.RFC3339)}})
 	}
 	return out
 }

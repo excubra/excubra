@@ -179,7 +179,13 @@ export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]
 export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null }
 export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null }
 /** An application that reports itself (ADR-0023): no box watches it, so its state is whether it still talks. */
-export interface SourceCard { tokenId: string; lastContact: string; silent: boolean; silentAfterMin: number; openFindings: number }
+export interface SourceCard { tokenId: string; lastContact: string; silent: boolean; silentAfterMin: number; openFindings: number; status?: SourceStatus }
+/** What an application last said about itself: its version, what it runs on, what waits to be installed. */
+export interface SourceStatus {
+  at: string; version?: string; cert_not_after?: string
+  software: { name: string; version: string; state: "eol" | "eol_soon" | "outdated" | "current" | "unknown"; latest?: string; eol?: string }[]
+  updates?: { pending: number; security: number; security_since?: string; restart_required?: boolean; restart_since?: string; checked_at?: string }
+}
 export interface BoxesData { Unassigned: BoxRow[] | null; Assigned: BoxRow[] | null }
 export interface BoxTask { ID: string; BoxID: string; Kind: string; IssuedAt: string; IssuedBy: string; ExpiresAt: string; DoneAt: string | null; OK: boolean | null; Detail: string }
 export interface BoxNote { ID: number; BoxID: string; At: string; Text: string }

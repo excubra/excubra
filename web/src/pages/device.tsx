@@ -28,6 +28,7 @@ import { get, post, type DeviceDetail, type DevicePatch, type ServiceRow } from 
 import { ConnectorPanel } from "@/components/connector-panel"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
+import { SourceStatusCard } from "@/components/source-card"
 import { Waiting } from "@/components/waiting"
 import { fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
 
@@ -123,6 +124,7 @@ export default function DevicePage() {
               <Fact k="Zuletzt gesehen">{fmtDateTime(dev.LastSeen)}</Fact>
             </CardContent>
           </Card>
+          {src?.status && <SourceStatusCard s={src.status} />}
           {!src && !dev.IsBox && (host ? (
             <Card>
               <CardHead title="Erreichbarkeit" sub="je Stunde" action={<Button size="sm" variant="outline" asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Einstellen</Link></Button>} />

@@ -18,6 +18,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/installer"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/rules"
@@ -309,11 +310,46 @@ type deviceDetail struct {
 // sourceCard is what the device page shows of a source (ADR-0023): no box
 // watches it, so its state is whether it still talks.
 type sourceCard struct {
-	TokenID        string    `json:"tokenId"`
-	LastContact    time.Time `json:"lastContact"`
-	Silent         bool      `json:"silent"`
-	SilentAfterMin int       `json:"silentAfterMin"`
-	OpenFindings   int       `json:"openFindings"`
+	TokenID        string        `json:"tokenId"`
+	LastContact    time.Time     `json:"lastContact"`
+	Silent         bool          `json:"silent"`
+	SilentAfterMin int           `json:"silentAfterMin"`
+	OpenFindings   int           `json:"openFindings"`
+	Status         *sourceStatus `json:"status,omitempty"` // what it last said about itself
+}
+
+type sourceStatus struct {
+	core.SourceStatus
+	At       time.Time        `json:"at"`
+	Software []sourceSoftware `json:"software"`
+}
+
+// sourceSoftware is one thing it runs on, with what the calendar says about it.
+type sourceSoftware struct {
+	feed.Software
+	State  string `json:"state"` // eol, eol_soon, outdated, current, unknown
+	Latest string `json:"latest,omitempty"`
+	EOL    string `json:"eol,omitempty"`
+}
+
+func (s *Server) sourceStatus(ctx context.Context, deviceID string) *sourceStatus {
+	at, body, err := s.Store.SourceStatus(ctx, deviceID)
+	if err != nil {
+		return nil
+	}
+	v := &sourceStatus{At: at, Software: []sourceSoftware{}}
+	if json.Unmarshal(body, &v.SourceStatus) != nil {
+		return nil
+	}
+	for _, sw := range v.SourceStatus.Software {
+		row := sourceSoftware{Software: sw, State: "unknown"}
+		if s.Engine != nil && s.Engine.Feed != nil {
+			verdict := s.Engine.Feed.Verdict(sw, s.Now())
+			row.State, row.Latest, row.EOL = verdict.State, verdict.Latest, verdict.EOLDate
+		}
+		v.Software = append(v.Software, row)
+	}
+	return v
 }
 
 // sourceOf finds the source a device is, if it is one.
@@ -365,7 +401,7 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if src, ok := s.sourceOf(ctx, dev.ID); ok {
-		sc := &sourceCard{TokenID: src.Token.ID, LastContact: dev.LastSeen, SilentAfterMin: int(rules.SourceSilentAfter.Minutes()),
+		sc := &sourceCard{Status: s.sourceStatus(ctx, dev.ID), TokenID: src.Token.ID, LastContact: dev.LastSeen, SilentAfterMin: int(rules.SourceSilentAfter.Minutes()),
 			Silent: s.Now().Sub(dev.LastSeen) > rules.SourceSilentAfter}
 		if fs, err := s.Store.FindingsForDevice(ctx, dev.ID, s.Now()); err == nil {
 			for _, f := range fs {

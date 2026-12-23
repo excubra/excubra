@@ -136,3 +136,33 @@ func TestEvaluateAppState(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateAppUpdates(t *testing.T) {
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	ago := func(days int) time.Time { return now.Add(-time.Duration(days) * 24 * time.Hour) }
+	for _, c := range []struct {
+		name string
+		u    AppUpdates
+		want string
+	}{
+		{"nothing waits", AppUpdates{}, ""},
+		{"ordinary updates are nobody's business", AppUpdates{Pending: 40}, ""},
+		{"security, since yesterday", AppUpdates{Pending: 4, Security: 2, SecuritySince: ago(1)}, ""},
+		{"security, seven days", AppUpdates{Security: 2, SecuritySince: ago(7)}, ""},
+		{"security, eight days", AppUpdates{Security: 2, SecuritySince: ago(8)}, "app.updates medium 2 Sicherheitsupdates auf CRM offen"},
+		{"one of them", AppUpdates{Security: 1, SecuritySince: ago(8)}, "app.updates medium Ein Sicherheitsupdate auf CRM offen"},
+		{"security, a month", AppUpdates{Security: 2, SecuritySince: ago(31)}, "app.updates high 2 Sicherheitsupdates auf CRM offen"},
+		{"the source does not say since when", AppUpdates{Security: 2}, ""},
+		{"restart, two weeks", AppUpdates{Restart: true, RestartSince: ago(14)}, ""},
+		{"restart, longer", AppUpdates{Restart: true, RestartSince: ago(15)}, "app.restart low CRM wartet auf einen Neustart"},
+		{"restarted since", AppUpdates{RestartSince: ago(15)}, ""},
+	} {
+		var got []string
+		for _, f := range EvaluateAppUpdates("CRM", c.u, now) {
+			got = append(got, f.Rule+" "+f.Severity+" "+f.Title)
+		}
+		if strings.Join(got, "; ") != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

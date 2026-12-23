@@ -99,6 +99,11 @@ wants. The tool is now the product: open, announced, with the customer's consent
    *Amended 2026-12-22:* an outpost checks the hosts a person watches there, like any
    box. It got none, while the console offered "Beobachten" for the devices it sees and
    said they were checked every minute; nobody ever asked them. It still sweeps nothing.
+   *Amended 2026-12-23:* the switches for scan, outside view, decoys and DNS sensor stood at
+   an outpost's site as well, could be switched on, and did nothing; the assessment read
+   "scan on, no services" and recommended the scan. Switching one on there is refused, the
+   console shows instead which addresses the outpost looks at and what stands open, and the
+   assessment is told what an outpost is.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in
