@@ -18,7 +18,7 @@ import { Confirm } from "@/components/confirm"
 import { Hint } from "@/components/hint"
 import { Hours } from "@/components/hours"
 import { HostHours } from "@/components/quiet"
-import { MaintenanceDialog, SCOPES } from "@/components/maintenance-dialog"
+import { MaintenanceDialog } from "@/components/maintenance-dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent } from "@/components/ui/card"
 import { Waiting } from "@/components/waiting"
@@ -41,6 +41,7 @@ export default function HostPage() {
   // The settings form owns its draft; it is re-created when the saved values change.
   const formKey = [v.Name, v.Address, d.Form.ICMP, d.Form.TCPPort, d.Form.HTTPURL, v.ParentID, v.IsUplink].join("|")
   const windows = d.Windows ?? []
+  const ends = windows.map((x) => x.Until).sort().at(-1)
   const behind = d.Siblings?.find((x) => x.ID === v.ParentID)?.Name
   return (
     <>
@@ -54,7 +55,7 @@ export default function HostPage() {
       {windows.map((x) => (
         <div key={x.ID} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5 text-sm">
           <Wrench className="size-4 text-muted-foreground" /><span className="font-medium">Wartung endet <Ago t={x.Until} /></span>
-          <span className="text-muted-foreground">{[x.Scope !== "host" && `gilt für den ganzen ${SCOPES[x.Scope] ?? x.Scope}`, x.Reason].filter(Boolean).join(" · ")}</span>
+          <span className="text-muted-foreground">{[x.Scope !== "host" && (x.Scope === "tenant" ? "gilt für den ganzen Kunden" : "gilt für den ganzen Standort"), x.Reason].filter(Boolean).join(" · ")}</span>
           {x.Scope === "host" && <Button variant="outline" size="xs" className="ml-auto" onClick={() => m.mutate({ path: `/api/hosts/${id}/maintenance`, form: { action: "end" } })}>Beenden</Button>}
         </div>
       ))}
@@ -62,6 +63,7 @@ export default function HostPage() {
         <StatCard icon={History} bar={d.Rounds ? [{ n: d.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: d.Rounds - d.Failed, tone: "ok", label: "beantwortet" }] : undefined} label="Letzte 24 h" value={share(d.Availability)} tone={d.Availability >= 99.5 ? "ok" : d.Availability >= 0 && d.Availability < 90 ? "bad" : undefined} line={d.Rounds ? `${d.Failed} von ${n(d.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
         {v.State.Since.startsWith("0001") ? <StatCard icon={HeartPulse} label="Zustand" value={d.Row.StateLabel} line="noch nicht geprüft" />
           : d.Row.StateClass === "quiet" ? <StatCard icon={MoonStar} label="Ruhezeit" value={`bis ${fmtClock(v.QuietUntil)}`} line={<>aus <Ago t={v.State.Since} bare /></>} />
+          : d.Row.StateClass === "maint" && ends ? <StatCard icon={Wrench} label="Wartung" value={`bis ${fmtClock(ends)}`} line={<>{v.State.Observed === "down" ? "aus" : "erreichbar seit"} <Ago t={v.State.Since} bare /></>} />
           : <StatCard icon={HeartPulse} label={d.Row.StateLabel} value={<Ago t={v.State.Since} />} line={fmtDateTime(v.State.Since)} tone={d.Row.StateClass === "down" ? "bad" : undefined} />}
         <StatCard icon={Radar} label="Geprüft" value={!v.State.LastBoxTime || v.State.LastBoxTime.startsWith("0001") ? "noch nicht" : <Ago t={v.State.LastBoxTime} />} line={d.Row.Checks} />
         <StatCard icon={Box} label="Box" value={<Ago t={d.Box.LastSeen} />} line={(v.Suppressed !== "quiet" && why(v.Suppressed)) || (behind ? `hinter ${behind}` : "gemeldet")} to={`/boxes/${d.Box.ID}`} />
