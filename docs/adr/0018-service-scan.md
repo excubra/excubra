@@ -139,6 +139,8 @@ wants. The tool is now the product: open, announced, with the customer's consent
    "scan on, no services" and recommended the scan. Switching one on there is refused, the
    console shows instead which addresses the outpost looks at and what stands open, and the
    assessment is told what an outpost is.
+   When every open port of an address vanishes in one round, that is more often the outpost's
+   own line than the customer's work: the next round decides.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in

@@ -66,8 +66,11 @@ type Engine struct {
 	revoked map[string]bool // certificate serials
 	sites   map[string]store.Site
 	back    map[string]time.Time // boxes that were away: since when they see their network again
-	fresh   []event.Event        // decided, not in the outbox yet
-	outbox  []event.Event        // in the outbox, not published yet
+	// outsideEmpty: the public addresses where a round found nothing though something was
+	// open, and which round that was
+	outsideEmpty map[string]string
+	fresh        []event.Event // decided, not in the outbox yet
+	outbox       []event.Event // in the outbox, not published yet
 }
 
 // Load builds the engine from the store: boxes, hosts, persisted states, windows.
@@ -75,7 +78,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	if log == nil {
 		log = slog.Default()
 	}
-	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}, back: map[string]time.Time{}}
+	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}, back: map[string]time.Time{}, outsideEmpty: map[string]string{}}
 	sites, err := st.Sites(ctx, "")
 	if err != nil {
 		return nil, err
@@ -1709,6 +1712,17 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 	if err != nil {
 		e.Log.Error("scan: outside view device", "site", h.SiteID, "err", err)
 		return
+	}
+	if len(h.Services) > 0 {
+		delete(e.outsideEmpty, dev.ID)
+	} else if first, waiting := e.outsideEmpty[dev.ID]; !waiting || first == rep.Round {
+		if before, err := e.Store.ServicesForDevice(ctx, dev.ID); err == nil && len(storedFacts(before)) > 0 {
+			// Everything shut at once is more often the outpost's own line than the
+			// customer's work. The next round decides.
+			e.outsideEmpty[dev.ID] = rep.Round
+			e.Log.Info("scan: outside view found nothing where something was, asking again", "site", h.SiteID, "ip", h.IP)
+			return
+		}
 	}
 	svcs, _ := scanServices(dev.ID, h.Services, wire.MaxOutsideServices)
 	var asked map[int]bool

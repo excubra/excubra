@@ -867,7 +867,18 @@ func TestASiteThatIsOfflineHasNotClosedItsPorts(t *testing.T) {
 	}
 	f.now = f.now.Add(time.Hour)
 	beat(boxClient, nil)
-	if n := look("o3"); n != 0 {
+	// The box is there, and everything is shut at once. That is what it looks like when the
+	// outpost's own line is down, too: one round more decides.
+	if n := look("o3"); n != 1 {
+		t.Fatalf("one empty round: %d findings", n)
+	}
+	if n := look("o4", wire.ScanService{Port: 3389, Proto: "tcp", Name: "rdp"}); n != 1 {
+		t.Fatalf("it was the outpost's line: %d findings", n)
+	}
+	if n := look("o5"); n != 1 {
+		t.Fatalf("empty again, the count starts anew: %d findings", n)
+	}
+	if n := look("o6"); n != 0 {
 		t.Fatalf("closed: %d findings", n)
 	}
 }
@@ -911,11 +922,12 @@ func TestAKnownHoleOutsideGoesWithItsPort(t *testing.T) {
 		}
 		return known
 	}
-	if n := look("o1", ssh); n != 1 {
+	https := wire.ScanService{Port: 443, Proto: "tcp", Name: "https"}
+	if n := look("o1", ssh, https); n != 1 {
 		t.Errorf("the round that saw it: %d findings, want 1", n)
 	}
 	f.eng.ReassessVulns(ctx) // what the daily refresh of the databases does
-	if n := look("o2"); n != 0 {
+	if n := look("o2", https); n != 0 {
 		t.Errorf("the port is closed: %d findings, want 0", n)
 	}
 }
@@ -1779,8 +1791,9 @@ func TestOutsideRoundsCloseOnlyWhatTheyAsked(t *testing.T) {
 	if got := openPorts(); got != "443 33891" {
 		t.Fatalf("an outage closed the doors: %s", got)
 	}
-	// with the box online the same answer counts
+	// with the box online the same answer counts, the second time it is given
 	beat(boxClient, nil)
+	report(wire.ScanHost{Full: true, Services: []wire.ScanService{}})
 	report(wire.ScanHost{Full: true, Services: []wire.ScanService{}})
 	if got := openPorts(); got != "" || len(rdp()) != 0 {
 		t.Fatalf("closed for good: %q, %d findings", got, len(rdp()))
