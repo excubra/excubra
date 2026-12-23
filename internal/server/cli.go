@@ -86,49 +86,73 @@ func loadSecrets(cfg Config) (*secretbox.Box, error) {
 	return secretbox.Load(cfg.SecretKeyFile)
 }
 
-// userCmd: excubra server user add|passwd|disable|enable|list
+const userUsage = "usage: excubra server user add <login> [--role admin|techniker] | passwd <login> | reset <login> | role <login> <admin|techniker> | disable <login> | enable <login> | list"
+
+// userCmd is the way in when nobody can sign in to the console (ADR-0033). Whoever
+// runs it is root on the server, so it does what it is told, also to the last admin.
 func userCmd(args []string) error {
 	fs := flag.NewFlagSet("excubra server user", flag.ContinueOnError)
 	envFile := fs.String("env-file", "", "server env file")
+	role := fs.String("role", store.UserAdmin, "what a new account may do: admin or techniker")
 	rest, flags := cliArgs(args)
 	if err := fs.Parse(flags); err != nil {
 		return err
 	}
-	if len(rest) == 0 {
-		return fmt.Errorf("usage: excubra server user add <name> | passwd <name> | disable <name> | enable <name> | list")
+	want := map[string]int{"add": 2, "passwd": 2, "reset": 2, "role": 3, "disable": 2, "enable": 2, "list": 1}
+	if len(rest) == 0 || want[rest[0]] != len(rest) {
+		return errors.New(userUsage)
 	}
 	st, _, err := cliStore(*envFile)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	ctx := context.Background()
-	now := time.Now()
+	return userRun(context.Background(), st, os.Stdout, rest, *role, time.Now())
+}
+
+func userRun(ctx context.Context, st *store.Store, w io.Writer, rest []string, role string, now time.Time) error {
+	say := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
 	switch rest[0] {
-	case "add":
-		if len(rest) != 2 {
-			return fmt.Errorf("usage: excubra server user add <name>")
+	case "list":
+		users, err := st.Users(ctx)
+		if err != nil {
+			return err
 		}
+		for _, u := range users {
+			status := "active"
+			switch {
+			case u.Disabled:
+				status = "disabled"
+			case !u.Ready():
+				status = "not set up"
+			}
+			say("%-24s %-10s %-10s created %s\n", u.Name, u.Role, status, u.CreatedAt.Format(time.RFC3339))
+		}
+		return nil
+	case "add":
 		pw := auth.RandomPassword()
 		hash, err := auth.HashPassword(pw)
 		if err != nil {
 			return err
 		}
 		secret := auth.NewTOTPSecret()
-		u := store.User{ID: id.New("usr"), Name: rest[1], PasswordHash: hash, TOTPSecret: secret, CreatedAt: now}
+		u := store.User{ID: id.New("usr"), Name: rest[1], Role: role, PasswordHash: hash, TOTPSecret: secret, CreatedAt: now}
 		if err := st.CreateUser(ctx, u); err != nil {
 			return err
 		}
-		_ = st.Audit(ctx, now, "cli", "user.add", u.ID, u.Name)
-		fmt.Printf("user %s created\n\ninitial password (shown once): %s\nTOTP secret:                  %s\nTOTP URI:                     %s\n", u.Name, pw, secret, auth.TOTPURI("EX0", u.Name, secret))
+		_ = st.Audit(ctx, now, "cli", "user.add", u.ID, u.Name+", "+u.Role)
+		say("user %s created as %s\n\ninitial password (shown once): %s\nTOTP secret:                  %s\nTOTP URI:                     %s\n", u.Name, u.Role, pw, secret, auth.TOTPURI("EX0", u.Name, secret))
 		return nil
+	}
+
+	u, err := st.UserByName(ctx, rest[1])
+	if err != nil {
+		return err
+	}
+	switch rest[0] {
 	case "passwd":
-		if len(rest) != 2 {
-			return fmt.Errorf("usage: excubra server user passwd <name>")
-		}
-		u, err := st.UserByName(ctx, rest[1])
-		if err != nil {
-			return err
+		if !u.Ready() {
+			return fmt.Errorf("%s has not set the account up yet and has no second factor; a new link: excubra server user reset %s", u.Name, u.Name)
 		}
 		pw := auth.RandomPassword()
 		hash, err := auth.HashPassword(pw)
@@ -142,37 +166,39 @@ func userCmd(args []string) error {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user.passwd", u.ID, u.Name)
-		fmt.Printf("new password for %s (shown once): %s\nEvery open session of this user has ended.\n", u.Name, pw)
+		say("new password for %s (shown once): %s\nEvery open session of this user has ended.\n", u.Name, pw)
 		return nil
-	case "disable", "enable":
-		if len(rest) != 2 {
-			return fmt.Errorf("usage: excubra server user %s <name>", rest[0])
+	case "reset":
+		if u.Disabled {
+			return fmt.Errorf("%s is disabled; first: excubra server user enable %s", u.Name, u.Name)
 		}
-		u, err := st.UserByName(ctx, rest[1])
-		if err != nil {
+		code, hash := auth.NewSetupCode()
+		until := now.Add(auth.SetupFor)
+		if err := st.ResetUser(ctx, u.ID, hash, until); err != nil {
 			return err
 		}
+		_ = st.Audit(ctx, now, "cli", "user.reset", u.ID, u.Name)
+		say("password and second factor of %s are void, every open session has ended.\n\nset-up code (shown once): %s\nOpen the console at /setup and enter it. It counts once, until %s.\n", u.Name, code, until.Format(time.RFC3339))
+	case "role":
+		if err := st.SetUserRole(ctx, u.ID, rest[2]); err != nil {
+			return err
+		}
+		_ = st.Audit(ctx, now, "cli", "user.role", u.ID, u.Name+", "+rest[2])
+		say("user %s is %s\nEvery open session of this user has ended.\n", u.Name, rest[2])
+	case "disable", "enable":
 		if err := st.SetUserDisabled(ctx, u.ID, rest[0] == "disable"); err != nil {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user."+rest[0], u.ID, u.Name)
-		fmt.Printf("user %s %sd\n", u.Name, rest[0])
-		return nil
-	case "list":
-		users, err := st.Users(ctx)
-		if err != nil {
-			return err
+		say("user %s %sd\n", u.Name, rest[0])
+		if rest[0] == "enable" && !u.Ready() {
+			say("The account is not set up. A new link: excubra server user reset %s\n", u.Name)
 		}
-		for _, u := range users {
-			status := "active"
-			if u.Disabled {
-				status = "disabled"
-			}
-			fmt.Printf("%-24s %-8s created %s\n", u.Name, status, u.CreatedAt.Format(time.RFC3339))
-		}
-		return nil
 	}
-	return fmt.Errorf("user: unknown subcommand %q", rest[0])
+	if n, err := st.OtherAdmins(ctx, ""); err == nil && n == 0 {
+		say("\nNobody can sign in to the console as an admin now. Back in with: excubra server user add <login>\n")
+	}
+	return nil
 }
 
 // keyCmd: excubra server key new [--count N] [--note text] [--expires-days D]

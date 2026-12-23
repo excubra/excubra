@@ -816,7 +816,7 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 	if err != nil {
 		return nil, err
 	}
-	users, err := s.Store.Users(ctx)
+	users, err := s.Store.UserNames(ctx) // also who is gone: the log goes on naming them
 	if err != nil {
 		return nil, err
 	}
@@ -850,8 +850,8 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 		}
 		known[b.ID] = target{firstNonEmpty(name, b.ID), "/boxes/" + b.ID}
 	}
-	for _, u := range users {
-		known[u.ID] = target{u.Name, "/users"}
+	for id, name := range users {
+		known[id] = target{name, "/users"}
 	}
 	for _, h := range hooks {
 		known[h.ID] = target{h.Name, "/webhooks"}

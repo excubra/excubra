@@ -75,7 +75,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateUser(context.Background(), store.User{ID: "usr_1", Name: userName, PasswordHash: hash, TOTPSecret: f.secret, CreatedAt: time.Now()}); err != nil {
+	if err := st.CreateUser(context.Background(), store.User{ID: "usr_1", Name: userName, Role: store.UserAdmin, PasswordHash: hash, TOTPSecret: f.secret, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -140,7 +140,7 @@ func TestANewPasswordEndsTheSessions(t *testing.T) {
 	now := time.Now()
 	u, err := f.st.UserByName(ctx, userName)
 	must(t, err)
-	must(t, f.st.CreateUser(ctx, store.User{ID: "usr_other", Name: "other", PasswordHash: "x", TOTPSecret: "x", CreatedAt: now}))
+	must(t, f.st.CreateUser(ctx, store.User{ID: "usr_other", Name: "other", Role: store.UserAdmin, PasswordHash: "x", TOTPSecret: "x", CreatedAt: now}))
 	must(t, f.st.CreateSession(ctx, store.Session{TokenHash: "other", UserID: "usr_other", CSRF: "c", CreatedAt: now, LastSeen: now}))
 	if status, _, _ := f.getJSON("/api/me"); status != http.StatusOK {
 		t.Fatalf("logged in: %d", status)

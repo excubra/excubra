@@ -11,8 +11,8 @@ import (
 func TestPins(t *testing.T) {
 	s := open(t)
 	seed(t, s)
-	must(t, s.CreateUser(ctx, User{ID: "usr_a", Name: "a", PasswordHash: "x", TOTPSecret: "y", CreatedAt: t0}))
-	must(t, s.CreateUser(ctx, User{ID: "usr_b", Name: "b", PasswordHash: "x", TOTPSecret: "y", CreatedAt: t0}))
+	must(t, s.CreateUser(ctx, User{ID: "usr_a", Name: "a", Role: UserAdmin, PasswordHash: "x", TOTPSecret: "y", CreatedAt: t0}))
+	must(t, s.CreateUser(ctx, User{ID: "usr_b", Name: "b", Role: UserAdmin, PasswordHash: "x", TOTPSecret: "y", CreatedAt: t0}))
 	must(t, s.CreateSite(ctx, Site{ID: "site_b", TenantID: "ten_a", Name: "Zweitwerk", CreatedAt: t0}))
 
 	if p, err := s.Pins(ctx, "usr_a"); err != nil || len(p) != 0 {

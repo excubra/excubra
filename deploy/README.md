@@ -44,12 +44,16 @@ the new version. Configuration, units and data are untouched.
 After provisioning, on the host:
 
 ```
-excubra server user add jeremia        # prints the initial password and the TOTP secret once
+excubra server user add jeremia        # an admin; prints the initial password and the TOTP secret once
 excubra server tenant add viico "VIICO GmbH"
 excubra server site add ten_viico buero "Büro"
 excubra server key new --count 5 --note "erste Boxen"
 excubra server token new --name crm    # for the VIICO CRM (status API)
 ```
+
+Everybody else gets an account in the console, under „Benutzer“ (ADR-0033). When nobody
+can sign in any more, the way back is on the host: `excubra server user reset <login>`
+prints a code for `/setup`, `excubra server user add <login>` a new admin.
 
 Firewall at the Hetzner Cloud level as the outer layer: inbound 22/tcp and 443/tcp,
 nothing else. `ufw` on the host says the same thing a second time, on purpose — a

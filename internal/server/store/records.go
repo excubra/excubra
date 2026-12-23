@@ -343,29 +343,6 @@ type APIToken struct {
 	DeviceID string
 }
 
-// User is a console account.
-type User struct {
-	ID              string
-	Name            string
-	PasswordHash    string
-	TOTPSecret      string
-	TOTPLastCounter int64
-	FailedLogins    int
-	LockedUntil     *time.Time
-	Disabled        bool
-	CreatedAt       time.Time
-}
-
-// Session is a console login; only the hash of the cookie value is stored.
-type Session struct {
-	TokenHash string
-	UserID    string
-	CSRF      string
-	CreatedAt time.Time
-	LastSeen  time.Time
-	IP        string
-}
-
 // AuditEntry records one write through console or API.
 type AuditEntry struct {
 	ID      int64
