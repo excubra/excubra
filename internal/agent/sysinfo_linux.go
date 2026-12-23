@@ -100,6 +100,18 @@ func uptimeSeconds() int64 {
 	return int64(secs)
 }
 
+// clockSynced says whether something keeps the kernel's clock right (chrony on a box).
+// Asking changes nothing and needs no right. The measure is systemd's: an error the
+// kernel puts below 16 seconds; the flag beside it can be set for other reasons.
+func clockSynced() *bool {
+	var t unix.Timex
+	if _, err := unix.Adjtimex(&t); err != nil {
+		return nil
+	}
+	ok := t.Maxerror < 16_000_000
+	return &ok
+}
+
 func bootID() string {
 	data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil {

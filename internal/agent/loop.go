@@ -17,6 +17,7 @@ import (
 	"github.com/excubra/excubra/internal/agent/connect"
 	"github.com/excubra/excubra/internal/agent/discovery"
 	"github.com/excubra/excubra/internal/agent/dnswatch"
+	"github.com/excubra/excubra/internal/agent/osinfo"
 	"github.com/excubra/excubra/internal/agent/scan"
 	"github.com/excubra/excubra/internal/agent/sentinel"
 	"github.com/excubra/excubra/internal/agent/update"
@@ -61,6 +62,7 @@ type Agent struct {
 	scan      *scan.Scanner      // the service scan of the LAN (ADR-0018)
 	sent      *sentinel.Sentinel // decoy ports and live signals (ADR-0018 §7)
 	dns       *dnswatch.Watch    // the DNS sensor (ADR-0020)
+	os        *osinfo.Collector  // the Linux below the agent (ADR-0031)
 	sealKey   *ecdh.PrivateKey
 
 	cfgMu        sync.RWMutex
@@ -97,6 +99,9 @@ type Agent struct {
 	baseCtx     context.Context
 
 	opMissingNoted bool // "operator daemon not installed" was said for this config
+
+	screenDir   string    // where the login screen reads how the box is doing, "" for no such place
+	lastContact time.Time // the last heartbeat the server took, since this process started
 }
 
 // Run is the agent main loop. It returns when ctx ends, or ErrRestart after a
@@ -196,6 +201,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	a.sent = sentinel.New(log)
 	a.disc.ARP = a.sent.ObserveARP
 	a.conn.OnSignals = a.sent.Record
+	a.os, a.screenDir = osinfo.New(log, clockSynced), runtimeDir()
 	a.dns = dnswatch.New(log, st.Dir)
 	a.dns.Fetch = func(ctx context.Context, have string) ([]byte, string, bool, error) {
 		return a.client.Load().Blocklist(ctx, have)
@@ -228,6 +234,7 @@ func (a *Agent) run(ctx context.Context) error {
 	go a.scan.Run(ctx)
 	go a.sent.Run(ctx)
 	go a.dns.Run(ctx)
+	go a.os.Run(ctx)
 	go a.checkLoop(ctx)
 
 	hb := time.NewTimer(5 * time.Second)
@@ -424,12 +431,14 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		Scan:            a.scan.Drain(),
 		Signals:         a.sent.Drain(),
 		DNS:             a.dns.Drain(),
+		System:          a.os.Latest(),
 	}
 	hb.Box.ClockOffsetMS = a.clockOffset
 
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	resp, err := a.client.Load().Heartbeat(cctx, hb)
 	cancel()
+	a.leaveForScreen(&hb, err)
 	if err != nil {
 		a.putRounds(reports)
 		a.disc.Table.Nack()

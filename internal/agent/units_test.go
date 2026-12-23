@@ -1,12 +1,14 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A compromised agent gains at most the right to bind low ports (ADR-0006): no unit runs
@@ -46,32 +48,101 @@ func TestRootRunsNothingFromTheAgentsDirectory(t *testing.T) {
 	}
 }
 
+// loginScreen runs the script behind the login screen of a box over a directory of the
+// test: the agent's files, and below run/ what it leaves for the screen.
+func loginScreen(t *testing.T, dir string) string {
+	t.Helper()
+	screen := filepath.Join(dir, "ex0.issue")
+	cmd := exec.Command("sh", filepath.Join("..", "..", "image", "stick", "status.sh"))
+	cmd.Env = append(os.Environ(), "EX0_STATUS_ISSUE="+screen, "EX0_FIRST_BOOT_STATE="+filepath.Join(dir, "state"),
+		"EX0_AGENT_DIR="+dir, "EX0_AGENT_BIN="+filepath.Join(dir, "none"), "EX0_SYS_NET="+filepath.Join(dir, "net"), "EX0_AGENT_STATUS="+filepath.Join(dir, "run", "status"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("status.sh: %v: %s", err, out)
+	}
+	b, err := os.ReadFile(screen)
+	must(t, err)
+	for _, l := range strings.Split(string(b), "\n") {
+		if len(l) > 79 {
+			t.Errorf("wider than the screen (%d): %q", len(l), l)
+		}
+	}
+	return string(b)
+}
+
 // The login screen is written by root, once a minute, into a file everybody may read. The
 // box's name comes from the agent's directory: a link there must not show another file.
 func TestTheLoginScreenShowsNoOtherFile(t *testing.T) {
 	dir := t.TempDir()
-	secret, id, screen := filepath.Join(dir, "secret"), filepath.Join(dir, "box.id"), filepath.Join(dir, "ex0.issue")
-	must(t, os.WriteFile(secret, []byte("PrivateKey=c2VjcmV0\n"), 0o600))
-	show := func() string {
-		t.Helper()
-		cmd := exec.Command("sh", filepath.Join("..", "..", "image", "stick", "status.sh"))
-		cmd.Env = append(os.Environ(), "EX0_STATUS_ISSUE="+screen, "EX0_FIRST_BOOT_STATE="+filepath.Join(dir, "state"),
-			"EX0_AGENT_DIR="+dir, "EX0_AGENT_BIN="+filepath.Join(dir, "none"), "EX0_SYS_NET="+filepath.Join(dir, "net"))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("status.sh: %v: %s", err, out)
-		}
-		b, err := os.ReadFile(screen)
-		must(t, err)
-		return string(b)
-	}
+	secret, id, says := filepath.Join(dir, "secret"), filepath.Join(dir, "box.id"), filepath.Join(dir, "run", "status")
+	must(t, os.WriteFile(secret, []byte("PrivateKey=c2VjcmV0\nversion c2VjcmV0\n"), 0o600))
+	must(t, os.Mkdir(filepath.Join(dir, "run"), 0o700))
 	must(t, os.Symlink(secret, id))
-	if s := show(); strings.Contains(s, "PrivateKey") || strings.Contains(s, "enrolled as") {
+	must(t, os.Symlink(secret, says))
+	if s := loginScreen(t, dir); strings.Contains(s, "PrivateKey") || strings.Contains(s, "enrolled as") {
 		t.Fatalf("the screen shows another file:\n%s", s)
 	}
 	must(t, os.Remove(id))
 	must(t, os.WriteFile(id, []byte("box_0123456789ab\n"), 0o600))
-	if s := show(); !strings.Contains(s, "enrolled as box_0123456789ab, agent ") {
+	if s := loginScreen(t, dir); !strings.Contains(s, "enrolled as box_0123456789ab, agent ") || strings.Contains(s, "c2VjcmV0") {
 		t.Fatalf("the screen:\n%s", s)
+	}
+	// and a file of its own that says what it should not
+	must(t, os.Remove(says))
+	must(t, os.WriteFile(says, []byte("at 0777777777777\nversion 1.0\\Broot\nserver $(id)\ncontact 2026-12-23 `id`\nupdates 09x\nlinux \x1b[2Jdebian_13\n"+strings.Repeat("customer connected\n", 500)), 0o600))
+	if s := loginScreen(t, dir); strings.Contains(s, "root") || strings.Contains(s, "id)") || strings.Contains(s, "`") || strings.Count(s, "\x1b[2J") != 1 || !strings.Contains(s, "server      unknown, the agent has said nothing for a while") {
+		t.Fatalf("the screen:\n%s", s)
+	}
+}
+
+// What whoever plugs in a monitor reads, state by state (ADR-0031).
+func TestTheLoginScreenSaysHowTheBoxIs(t *testing.T) {
+	now := time.Now()
+	fresh := fmt.Sprintf("at %d\nversion 0.22.0\n", now.Unix())
+	good := fresh + "server ok\ncontact 2026-12-23_14:32\ncustomer not_configured\ntechnicians connected\nlinux debian_13.1\n"
+	for _, c := range []struct {
+		name, says string
+		want       []string
+		not        []string
+	}{
+		{"well", good + "updates 0\nsecurity 0\n", []string{"EX0         enrolled as box_0123456789ab, agent 0.22.0 ", "server      connected\n",
+			"VPN         technicians connected, customer not set up\n", "system      Debian 13.1, up to date\n"}, []string{"14:32"}},
+		{"one security update", good + "updates 5\nsecurity 1\n", []string{"Debian 13.1, 1 security update waiting\n"}, nil},
+		{"the longest line", good + "updates 120\nsecurity 110\nrestart yes\n", []string{"Debian 13.1, 110 security updates waiting, RESTART NEEDED\n"}, nil},
+		{"updates, none for security", good + "updates 2\nsecurity 0\n", []string{"Debian 13.1, 2 updates waiting\n"}, nil},
+		{"nobody could count", good, []string{"Debian 13.1, updates unknown\n"}, []string{"up to date"}},
+		{"the line is down", fresh + "server unreachable\ncontact 2026-12-23_14:32\ncustomer disconnected\ntechnicians disconnected\n",
+			[]string{"server      NO CONTACT since 2026-12-23 14:32\n", "VPN         technicians NOT CONNECTED, customer NOT CONNECTED\n"}, []string{"system"}},
+		{"never got through", fresh + "server unreachable\ncustomer error\n", []string{"NO CONTACT since the agent started\n", "technicians not on this box, customer no answer\n"}, nil},
+		{"too old for the server", fresh + "server upgrade_required\ncustomer connected\n", []string{"server      refuses this version of EX0"}, nil},
+		{"revoked", fresh + "server revoked\ncustomer connected\n", []string{"server      REFUSES THIS BOX"}, nil},
+		{"the server is in trouble", fresh + "server error\ncontact 2026-12-23_14:32\ncustomer connected\n", []string{"answers with an error since 2026-12-23 14:32\n"}, nil},
+		{"the agent hangs", strings.Replace(good, fresh, fmt.Sprintf("at %d\nversion 0.22.0\n", now.Add(-time.Hour).Unix()), 1), []string{"the agent has said nothing for a while\n"}, []string{"VPN", "system"}},
+		{"an agent from before", "", []string{"enrolled as box_0123456789ab, agent "}, []string{"server", "VPN", "system"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			must(t, os.WriteFile(filepath.Join(dir, "box.id"), []byte("box_0123456789ab\n"), 0o600))
+			must(t, os.WriteFile(filepath.Join(dir, "state"), []byte("failed\n3\n14:45\n"+strings.Repeat("the reason is long ", 40)+"\n"), 0o600))
+			if c.says != "" {
+				must(t, os.Mkdir(filepath.Join(dir, "run"), 0o700))
+				must(t, os.WriteFile(filepath.Join(dir, "run", "status"), []byte(c.says), 0o600))
+			}
+			s := loginScreen(t, dir)
+			for _, w := range c.want {
+				if !strings.Contains(s, w) {
+					t.Errorf("%q is missing:\n%s", w, s)
+				}
+			}
+			for _, w := range c.not {
+				if strings.Contains(s, w) {
+					t.Errorf("%q is there:\n%s", w, s)
+				}
+			}
+			// four network ports, Debian's own lines and the prompt come to this
+			if n := strings.Count(s, "\n") + 3 + 4; n > 25 {
+				t.Errorf("%d lines do not fit:\n%s", n, s)
+			}
+		})
 	}
 }
 

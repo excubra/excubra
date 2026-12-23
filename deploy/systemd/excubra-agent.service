@@ -18,6 +18,9 @@ RestartSec=5
 SuccessExitStatus=75
 StateDirectory=excubra-agent
 StateDirectoryMode=0700
+# how the box is doing, for its login screen (ADR-0031): in memory, gone with the agent
+RuntimeDirectory=excubra-agent
+RuntimeDirectoryMode=0700
 
 # ICMP echo, ARP and AF_PACKET need CAP_NET_RAW; the decoy ports below 1024
 # (445, 23) need CAP_NET_BIND_SERVICE (ADR-0018 §7) — nothing else
