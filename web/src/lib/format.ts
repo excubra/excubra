@@ -52,7 +52,7 @@ export function humanDur(ms: number): string {
   if (m < 60) return `${m} min`
   const h = Math.floor(m / 60)
   if (h < 48) return `${h} h ${String(m % 60).padStart(2, "0")} min`
-  return `${Math.floor(h / 24)} Tage`
+  return `${Math.floor(h / 24)} Tagen` // always after "seit", "vor" or "in"
 }
 
 export function ago(t?: string | null, now: number = Date.now()): string {

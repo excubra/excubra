@@ -186,8 +186,8 @@ keine lokale Firewall.
   the host's process list.
 
 Run the script again for a binary update or to change an option; it is idempotent.
-The console shows the same one-liner without a key ("Installer erneut ausführen")
-for a box whose installation predates a release's needs — the helper below makes
+The console shows the same one-liner without a key, in the card of the function that
+is missing, for a box whose installation predates a release's needs — the helper below makes
 that a one-time thing.
 
 **The unit follows the release.** `excubra-agent-unit.path` watches the agent's

@@ -153,7 +153,7 @@ export function TokensPage() {
       ? <Confirm title={`Token „${row.original.name}“ widerrufen?`} action="Widerrufen" onConfirm={() => act.mutate({ path: `/api/tokens/${row.original.id}/revoke` })} trigger={<Button variant="ghost" size="xs">Widerrufen</Button>}>Was ihn benutzt, verliert sofort den Zugang.</Confirm> : null },
   ]
   const token = (trigger: ReactNode) => (
-    <FormDialog trigger={trigger} title="Neues Token" submit="Erstellen" ready={!!name.trim() && (all || picked.length > 0)} hint="Liest die Status-API, ändern kann es nichts." onOpen={() => { setName(""); setAll(false); setPicked([]) }}
+    <FormDialog trigger={trigger} title="Neues Token" submit="Erstellen" ready={!!name.trim() && (all || picked.length > 0)} hint="Liest die Status-API. Wartungsfenster setzen und beenden darf es auch, sonst nichts ändern." onOpen={() => { setName(""); setAll(false); setPicked([]) }}
       onSubmit={async () => made(await post<{ message: string; token?: string }>("/api/tokens", { name: name.trim(), tenants: all ? "*" : picked.join(",") }), name.trim())}>
       <Field id="t-name" label="Name"><Input id="t-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="CRM-Dashboard" /></Field>
       <div className="grid gap-2">
