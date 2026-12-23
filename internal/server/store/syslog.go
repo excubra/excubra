@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -675,7 +677,7 @@ func (s *Store) PruneSyslog(ctx context.Context, now time.Time) ([]string, error
 		if !ok {
 			days = SyslogKeepDays
 		}
-		gone, err := s.pruneSyslogOf(d.Name(), SyslogCutoff(days, now))
+		gone, err := s.PruneTenantSyslog(d.Name(), days, now)
 		removed = append(removed, gone...)
 		if err != nil {
 			return removed, err
@@ -685,7 +687,9 @@ func (s *Store) PruneSyslog(ctx context.Context, now time.Time) ([]string, error
 	return removed, wrap("prune syslog", err)
 }
 
-func (s *Store) pruneSyslogOf(tenantID, cutoff string) ([]string, error) {
+// PruneTenantSyslog deletes a customer's device logs older than keepDays.
+func (s *Store) PruneTenantSyslog(tenantID string, keepDays int, now time.Time) ([]string, error) {
+	cutoff := SyslogCutoff(keepDays, now)
 	days, err := s.SyslogDays(tenantID)
 	if err != nil {
 		return nil, err
@@ -775,6 +779,15 @@ func (s *Store) deleteSyslogDay(ctx context.Context, tenantID, siteID, day strin
 	}
 	_, err = db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return err
+}
+
+// DiskFree is what may still be written where the data lies; false when nobody knows.
+func (s *Store) DiskFree() (uint64, bool) {
+	var st unix.Statfs_t
+	if unix.Statfs(s.dir, &st) != nil {
+		return 0, false
+	}
+	return st.Bavail * uint64(st.Bsize), true //nolint:gosec,unconvert // the type differs by platform
 }
 
 // ---- switch, limits, counters ------------------------------------------------------------

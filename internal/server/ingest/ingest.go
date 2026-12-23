@@ -45,6 +45,8 @@ type Server struct {
 
 	enrollLimit *limiter
 	boxLimit    *limiter
+	syslogLimit *limiter      // its own: a loud firewall must not cost the box its heartbeat
+	unpacking   chan struct{} // batches of device logs in memory at a time
 }
 
 // New wires the ingest handlers.
@@ -55,6 +57,8 @@ func New(eng *core.Engine, st *store.Store, ca *pki.CA, log *slog.Logger) *Serve
 	s := &Server{Engine: eng, Store: st, CA: ca, Log: log, Now: time.Now, Version: version.Current()}
 	s.enrollLimit = newLimiter(5, 5, func() time.Time { return s.Now() })
 	s.boxLimit = newLimiter(10, 30, func() time.Time { return s.Now() })
+	s.syslogLimit = newLimiter(90, 60, func() time.Time { return s.Now() })
+	s.unpacking = make(chan struct{}, maxUnpacking)
 	return s
 }
 
@@ -69,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/netbird/claim", s.box(s.netbirdClaim))
 	mux.Handle("GET /v1/update", s.box(s.update))
 	mux.Handle("GET /v1/blocklist", s.box(s.blocklist))
+	mux.Handle("POST /v1/syslog", s.boxLimited(s.syslogLimit, s.syslog))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) })
 	return mux
 }
@@ -83,7 +88,10 @@ func boxFrom(r *http.Request) store.Box {
 }
 
 // box is the middleware for every route but enrollment.
-func (s *Server) box(next http.HandlerFunc) http.Handler {
+func (s *Server) box(next http.HandlerFunc) http.Handler { return s.boxLimited(s.boxLimit, next) }
+
+// boxLimited is box with a limiter of its own.
+func (s *Server) boxLimited(limit *limiter, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 			writeErr(w, http.StatusUnauthorized, wire.ErrUnauthorized, "client certificate required")
@@ -109,7 +117,7 @@ func (s *Server) box(next http.HandlerFunc) http.Handler {
 			writeErr(w, http.StatusForbidden, wire.ErrRevoked, "box revoked")
 			return
 		}
-		if !s.boxLimit.allow(boxID) {
+		if !limit.allow(boxID) {
 			w.Header().Set("Retry-After", "60")
 			writeErr(w, http.StatusTooManyRequests, wire.ErrRateLimited, "slow down")
 			return

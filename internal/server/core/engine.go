@@ -61,6 +61,12 @@ type Engine struct {
 	// (ADR-0023) means its clock. nil = UTC.
 	Loc *time.Location
 
+	// DiskFree is what is left on the server's disk (ADR-0030); a field for the tests.
+	DiskFree func() (uint64, bool)
+	// syslogMu keeps batches of device logs out while the switch is turned. It is not
+	// mu: no heartbeat waits for a firewall's thousand lines.
+	syslogMu sync.RWMutex
+
 	mu      sync.Mutex
 	m       *state.Machine
 	revoked map[string]bool // certificate serials
@@ -75,7 +81,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	if log == nil {
 		log = slog.Default()
 	}
-	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}, back: map[string]time.Time{}}
+	e := &Engine{Store: st, Pub: pub, Log: log, Now: time.Now, DiskFree: st.DiskFree, m: state.New(), revoked: map[string]bool{}, sites: map[string]store.Site{}, back: map[string]time.Time{}}
 	sites, err := st.Sites(ctx, "")
 	if err != nil {
 		return nil, err
@@ -687,6 +693,11 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 				e.Log.Error("dns totals", "site", site.ID, "err", err)
 			}
 		}
+		if hb.Syslog != nil {
+			if err := e.Store.AddSyslogDrops(ctx, site.ID, now, store.DropsOf(*hb.Syslog)); err != nil {
+				e.Log.Error("syslog: counters", "site", site.ID, "err", err)
+			}
+		}
 	}
 	if err := e.settle(ctx, events); err != nil {
 		e.Log.Error("events wait for the next tick", "box", box.ID, "err", err)
@@ -790,6 +801,9 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 			cfg.Canary = wire.CanaryConfig{Enabled: site.CanaryEnabled}
 			if site.DNSEnabled {
 				cfg.DNS = wire.DNSConfig{Enabled: true, Block: site.DNSBlock, Upstreams: site.DNSUpstreams, ListVersion: e.Blocklist.Version(), Local: site.LocalNets}
+			}
+			if site.SyslogEnabled {
+				cfg.Syslog = wire.SyslogConfig{Enabled: true, Key: SyslogKey(site), Local: site.LocalNets}
 			}
 		}
 		if box.Role == store.RoleOutpost {
