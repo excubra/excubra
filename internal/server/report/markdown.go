@@ -64,6 +64,9 @@ func (r Monthly) Markdown() string {
 				if h.SinceDay != "" {
 					name += " (seit " + h.SinceDay + ")"
 				}
+				if h.Hours != "" {
+					name += ", " + h.Hours
+				}
 				up := "nicht gemessen"
 				if h.Measured {
 					up = pct(h.Uptime, true)
@@ -107,8 +110,24 @@ func (r Monthly) Markdown() string {
 			w("| %s | %s | %s | %s | %s |\n", first(severities[f.Severity], f.Severity), cell(f.Title), cell(first(f.Device, "–")), cell(site[f.SiteID]), f.FirstSeen.Format("02.01.2006"))
 		}
 	}
-	w("\nVerfügbarkeit ist der Anteil der überwachten Zeit, in der ein System erreichbar war. Geplante Wartungsfenster zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag.\n")
+	w("\nVerfügbarkeit ist der Anteil der überwachten Zeit, in der ein System erreichbar war. Geplante Wartungsfenster zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag.")
+	if r.timed() {
+		w(" Wo Betriebszeiten stehen, zählen nur diese.")
+	}
+	w("\n")
 	return b.String()
+}
+
+// timed says whether a system of the report has hours of its own.
+func (r Monthly) timed() bool {
+	for _, s := range r.Sites {
+		for _, h := range s.Hosts {
+			if h.Hours != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func openSplit(c map[string]int) string {

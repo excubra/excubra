@@ -14,6 +14,7 @@ import (
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/version"
 	"github.com/excubra/excubra/internal/wire"
@@ -67,15 +68,19 @@ func (s *Store) RenameTenant(ctx context.Context, tenantID, name string) error {
 
 // ---- sites -----------------------------------------------------------------------
 
-const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled`
+const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled, cut_hours`
 
 func scanSite(sc interface{ Scan(...any) error }) (Site, error) {
 	var st Site
-	var created, ups, local string
+	var created, ups, local, cut string
 	var scan, canary, dnsOn, dnsBlock, outside int
 	var lat, lon sql.NullFloat64
-	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside); err != nil {
+	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside, &cut); err != nil {
 		return Site{}, err
+	}
+	var err error
+	if st.CutHours, err = hours.Parse(cut); err != nil {
+		return Site{}, fmt.Errorf("site %s: %w", st.ID, err)
 	}
 	_ = json.Unmarshal([]byte(local), &st.LocalNets)
 	st.CreatedAt, st.ScanEnabled, st.CanaryEnabled, st.DNSEnabled, st.DNSBlock = parseTS(created), scan != 0, canary != 0, dnsOn != 0, dnsBlock != 0
@@ -128,6 +133,11 @@ func (s *Store) Sites(ctx context.Context, tenantID string) ([]Site, error) {
 func (s *Store) SetSiteLocalNets(ctx context.Context, siteID string, nets []string) error {
 	b, _ := json.Marshal(nonNil(nets))
 	return s.exec1(ctx, "site local nets", `UPDATE sites SET local_nets = ? WHERE id = ?`, string(b), siteID)
+}
+
+// SetSiteCutHours stores when the site's line may be cut; empty is never.
+func (s *Store) SetSiteCutHours(ctx context.Context, siteID string, w hours.Week) error {
+	return s.exec1(ctx, "site cut hours", `UPDATE sites SET cut_hours = ? WHERE id = ?`, w.String(), siteID)
 }
 
 // RenameSite changes the name.
@@ -756,15 +766,18 @@ func (s *Store) SetDeviceIgnored(ctx context.Context, deviceID string, ignored b
 
 // ---- hosts ------------------------------------------------------------------------
 
-const hostCols = `id, tenant_id, site_id, box_id, device_id, name, address, mac, vendor, parent_id, is_uplink, checks, created_at`
+const hostCols = `id, tenant_id, site_id, box_id, device_id, name, address, mac, vendor, parent_id, is_uplink, checks, created_at, hours`
 
 func scanHost(sc interface{ Scan(...any) error }) (Host, error) {
 	var h Host
 	var uplink int
-	var checks, created string
-	err := sc.Scan(&h.ID, &h.TenantID, &h.SiteID, &h.BoxID, &h.DeviceID, &h.Name, &h.Address, &h.MAC, &h.Vendor, &h.ParentID, &uplink, &checks, &created)
+	var checks, created, week string
+	err := sc.Scan(&h.ID, &h.TenantID, &h.SiteID, &h.BoxID, &h.DeviceID, &h.Name, &h.Address, &h.MAC, &h.Vendor, &h.ParentID, &uplink, &checks, &created, &week)
 	if err != nil {
 		return h, err
+	}
+	if h.Hours, err = hours.Parse(week); err != nil {
+		return h, fmt.Errorf("host %s: %w", h.ID, err)
 	}
 	h.IsUplink = uplink != 0
 	h.CreatedAt = parseTS(created)
@@ -780,8 +793,8 @@ func (s *Store) CreateHost(ctx context.Context, h Host) error {
 	if err != nil {
 		return wrap("create host", err)
 	}
-	_, err = s.main.ExecContext(ctx, `INSERT INTO hosts (`+hostCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		h.ID, h.TenantID, h.SiteID, h.BoxID, h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), ts(h.CreatedAt))
+	_, err = s.main.ExecContext(ctx, `INSERT INTO hosts (`+hostCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.ID, h.TenantID, h.SiteID, h.BoxID, h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), ts(h.CreatedAt), h.Hours.String())
 	return wrap("create host", err)
 }
 
@@ -827,6 +840,12 @@ func (s *Store) UpdateHost(ctx context.Context, h Host) error {
 	}
 	return s.exec1(ctx, "update host", `UPDATE hosts SET device_id = ?, name = ?, address = ?, mac = ?, vendor = ?, parent_id = ?, is_uplink = ?, checks = ? WHERE id = ?`,
 		h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), h.ID)
+}
+
+// SetHostHours stores when a host is meant to run; empty is always. UpdateHost leaves
+// it alone, so a form that does not show it cannot clear it.
+func (s *Store) SetHostHours(ctx context.Context, hostID string, w hours.Week) error {
+	return s.exec1(ctx, "host hours", `UPDATE hosts SET hours = ? WHERE id = ?`, w.String(), hostID)
 }
 
 // DeleteHost removes a host; children lose their parent.
@@ -886,7 +905,7 @@ func (s *Store) SaveBoxState(ctx context.Context, b state.Box, now time.Time) er
 
 // BoxStates returns the persisted state fields keyed by box id.
 func (s *Store) BoxStates(ctx context.Context) (map[string]state.Box, error) {
-	rows, err := s.main.QueryContext(ctx, `SELECT box_id, status, last_heartbeat, silent_since FROM box_state`)
+	rows, err := s.main.QueryContext(ctx, `SELECT box_id, status, last_heartbeat, silent_since, held FROM box_state`)
 	if err != nil {
 		return nil, wrap("box states", err)
 	}
@@ -895,7 +914,7 @@ func (s *Store) BoxStates(ctx context.Context) (map[string]state.Box, error) {
 	for rows.Next() {
 		var b state.Box
 		var status, last, silent string
-		if err := rows.Scan(&b.ID, &status, &last, &silent); err != nil {
+		if err := rows.Scan(&b.ID, &status, &last, &silent, &b.Held); err != nil {
 			return nil, wrap("box states", err)
 		}
 		b.Status, b.LastHeartbeat, b.SilentSince = state.BoxStatus(status), parseTS(last), parseTS(silent)

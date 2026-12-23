@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -70,6 +71,9 @@ type Site struct {
 	// with public addresses. Remote access, the rules and the DNS sensor treat
 	// them as local; nothing else does.
 	LocalNets []string
+	// CutHours is when the site's line may be cut, as by a provider that renews it
+	// every night: a box that is silent then is no outage (ADR-0004).
+	CutHours hours.Week
 }
 
 // Box is an enrolled device. SiteID is empty until the console assigns it.
@@ -298,6 +302,7 @@ type Host struct {
 	IsUplink  bool
 	Checks    []wire.CheckConfig
 	CreatedAt time.Time
+	Hours     hours.Week // when it is meant to run; empty = always (ADR-0004)
 }
 
 // Maintenance is a window; Scope is tenant, site or host.

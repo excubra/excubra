@@ -86,7 +86,7 @@ func saveHostState(ctx context.Context, db execer, h state.Host, now time.Time) 
 }
 
 func saveBoxState(ctx context.Context, db execer, b state.Box, now time.Time) error {
-	_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO box_state (box_id, status, last_heartbeat, silent_since, updated_at) VALUES (?, ?, ?, ?, ?)`,
-		b.ID, string(b.Status), ts(b.LastHeartbeat), ts(b.SilentSince), ts(now))
+	_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO box_state (box_id, status, last_heartbeat, silent_since, held, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		b.ID, string(b.Status), ts(b.LastHeartbeat), ts(b.SilentSince), boolInt(b.Held), ts(now))
 	return wrap("save box state", err)
 }

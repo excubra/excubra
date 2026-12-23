@@ -16,6 +16,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -397,5 +398,64 @@ func TestMaintenanceOfAPersonStays(t *testing.T) {
 	slices.Sort(until)
 	if !slices.Equal(until, []time.Duration{time.Hour, 4 * time.Hour}) {
 		t.Fatalf("windows end in %v, want the API's last one and the person's", until)
+	}
+}
+
+// A machine that is off after hours and a line that is cut at night are no outage for
+// the CRM either: the state is one the contract knows, and why stands beside it.
+func TestQuietTimesInTheStatusAPI(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	f.now = time.Date(2026, 12, 22, 17, 50, 0, 0, time.UTC) // a Tuesday
+	f.eng.InZone(time.UTC)
+	must(t, f.eng.SetHostHours(ctx, "host_srv", hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "07:00", To: "18:00"}}, "test"))
+	must(t, f.eng.SetSiteCut(ctx, "site_a", hours.Week{{Days: []int{1, 2, 3, 4, 5, 6, 7}, From: "20:00", To: "22:00"}}, "test"))
+	srv := func() map[string]any {
+		_, out := f.do("crm-secret", "GET", "/v1/hosts/host_srv", nil)
+		return out
+	}
+	for range 11 {
+		f.heartbeat(true, true)
+	}
+	if h := srv()["host"].(map[string]any); h["state"] != "up" || h["quiet_until"] != "2026-12-23T07:00:00Z" {
+		t.Fatalf("on after hours: %v", h)
+	}
+	for range 10 {
+		f.heartbeat(true, false)
+	}
+	out := srv()
+	h, last := out["host"].(map[string]any), out["last_24h"].(map[string]any)
+	if h["state"] != "maintenance" || h["suppressed_by"] != "quiet" || h["quiet_until"] != "2026-12-23T07:00:00Z" {
+		t.Fatalf("off after hours: %v", h)
+	}
+	if last["availability_percent"] != 100.0 || len(last["outages"].([]any)) != 0 {
+		t.Fatalf("last 24 hours: %v", last)
+	}
+
+	box := func() map[string]any {
+		_, out := f.do("crm-secret", "GET", "/v1/tenants/ten_a/sites", nil)
+		return out["sites"].([]any)[0].(map[string]any)["box"].(map[string]any)
+	}
+	if b := box(); b["state"] != "online" || b["held_by"] != nil {
+		t.Fatalf("online: %v", b)
+	}
+	f.now = time.Date(2026, 12, 22, 20, 30, 0, 0, time.UTC)
+	must(t, f.eng.Tick(ctx))
+	if b := box(); b["state"] != "silent" || b["held_by"] != "quiet" || b["held_until"] != "2026-12-22T22:00:00Z" {
+		t.Fatalf("cut off at night: %v", b)
+	}
+	f.now = time.Date(2026, 12, 22, 22, 0, 0, 0, time.UTC)
+	must(t, f.eng.Tick(ctx))
+	if b := box(); b["state"] != "silent" || b["held_by"] != nil {
+		t.Fatalf("still away afterwards: %v", b)
+	}
+
+	// off since the evening and still off: only what falls into the hours is an outage
+	f.now = time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
+	for range 90 {
+		f.heartbeat(true, false)
+	}
+	outs := srv()["last_24h"].(map[string]any)["outages"].([]any)
+	if len(outs) != 1 || outs[0].(map[string]any)["from"] != "2026-12-23T07:00:00Z" || outs[0].(map[string]any)["duration_s"] != 30.0*60 {
+		t.Fatalf("half past seven: %v", outs)
 	}
 }

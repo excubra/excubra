@@ -1,6 +1,6 @@
 // Package state is the pure state machine of EX0 (ADR-0004): boxes go online/silent,
-// hosts go unknown/up/down, maintenance windows and uplink dependencies suppress
-// events, and every emitted event is a transition. No I/O, no timers — the caller
+// hosts go unknown/up/down, maintenance windows, quiet times and uplink dependencies
+// suppress events, and every emitted event is a transition. No I/O, no timers — the caller
 // feeds heartbeats and ticks and persists what Dirty() reports.
 package state
 
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -51,7 +52,10 @@ type Box struct {
 	Status            BoxStatus
 	LastHeartbeat     time.Time
 	SilentSince       time.Time
-	AgentVersion      string
+	// Held: the box is silent and nobody was told, because its site may be cut off
+	// right now or is in maintenance. Persisted, so it is told once and not twice.
+	Held         bool
+	AgentVersion string
 }
 
 // Assigned reports whether the box belongs to a site (and therefore a tenant).
@@ -74,6 +78,7 @@ type Host struct {
 	ParentID string // uplink ancestor, empty for none
 	IsUplink bool
 	Ref      event.HostRef
+	Hours    hours.Week `json:"-"` // when it is meant to run; empty = always
 
 	Observed  HostState
 	Reported  HostState
@@ -87,8 +92,18 @@ type Host struct {
 	LastChecks       []wire.CheckResult // results of the last round applied, for console and API
 	LastBoxTime      time.Time          // box time of the last round applied
 
-	seen []time.Time // box times of the rounds applied last, oldest first; not persisted
+	seen  []time.Time // box times of the rounds applied last, oldest first; not persisted
+	quiet bool        // outside its hours, as of the last input that brought a time
+	held  bool        // it went down while that was not to be told
 }
+
+// Why a host's events are suppressed; an uplink follows as "uplink:<id>".
+const (
+	ByBoxSilent   = "box_silent"
+	ByMaintenance = "maintenance"
+	ByQuiet       = "quiet"
+	byUplink      = "uplink:"
+)
 
 // seenRounds is how many round times a host remembers: what one heartbeat can
 // carry, twice.
@@ -122,6 +137,8 @@ type Machine struct {
 	boxes map[string]*Box
 	hosts map[string]*Host
 	maint map[string]*Maintenance
+	cuts  map[string]hours.Week // site → when its line may be cut
+	loc   *time.Location        // the zone of every timetable; nil = UTC
 
 	listening time.Time // since when heartbeats can arrive; zero = always could
 
@@ -135,6 +152,7 @@ func New() *Machine {
 		boxes:      map[string]*Box{},
 		hosts:      map[string]*Host{},
 		maint:      map[string]*Maintenance{},
+		cuts:       map[string]hours.Week{},
 		dirtyHosts: map[string]struct{}{},
 		dirtyBoxes: map[string]struct{}{},
 	}
@@ -149,6 +167,14 @@ func (m *Machine) Listening(since time.Time) { m.listening = since }
 
 // ListeningSince is the moment Listening was told, zero if never.
 func (m *Machine) ListeningSince() time.Time { return m.listening }
+
+// Zone sets the time zone the timetables are read in, as of at.
+func (m *Machine) Zone(loc *time.Location, at time.Time) {
+	m.loc = loc
+	for _, h := range m.hosts {
+		m.clock(h, at)
+	}
+}
 
 // PutBox adds or replaces a box with the given state (use zero state for a new box).
 func (m *Machine) PutBox(b Box) {
@@ -193,6 +219,15 @@ func (m *Machine) PutMaintenance(w Maintenance) {
 	m.maint[w.ID] = &w
 }
 
+// PutSiteCut loads the time in which a site's line may be cut, without events.
+func (m *Machine) PutSiteCut(siteID string, w hours.Week) {
+	if len(w) == 0 {
+		delete(m.cuts, siteID)
+		return
+	}
+	m.cuts[siteID] = w
+}
+
 // AssignBox binds a box to a site and tenant and resets the state of its hosts.
 // The site it is at already changes nothing: a reset in the middle of an outage
 // would lose the host.up that ends it.
@@ -216,7 +251,7 @@ func (m *Machine) UnassignBox(boxID string) {
 	if !ok {
 		return
 	}
-	b.TenantID, b.SiteID = "", ""
+	b.TenantID, b.SiteID, b.Held = "", "", false
 	m.dirtyBoxes[boxID] = struct{}{}
 	for _, h := range m.hosts {
 		if h.BoxID == boxID {
@@ -237,9 +272,28 @@ func (m *Machine) SetHostTopology(hostID, parentID string, isUplink bool, at tim
 	return m.reconcileBox(h.BoxID, at)
 }
 
+// SetHostHours changes when a host is meant to run and reconciles its box: what the
+// old hours held back may be due now.
+func (m *Machine) SetHostHours(hostID string, w hours.Week, at time.Time) []event.Event {
+	h, ok := m.hosts[hostID]
+	if !ok {
+		return nil
+	}
+	h.Hours = w
+	m.clock(h, at)
+	return m.reconcileBox(h.BoxID, at)
+}
+
+// SetSiteCut changes when a site's line may be cut; a silent box the old time held
+// back may be due now.
+func (m *Machine) SetSiteCut(siteID string, w hours.Week, at time.Time) []event.Event {
+	m.PutSiteCut(siteID, w)
+	return m.tellSilent(at)
+}
+
 func (m *Machine) resetHost(h *Host) {
-	*h = Host{ID: h.ID, BoxID: h.BoxID, ParentID: h.ParentID, IsUplink: h.IsUplink, Ref: h.Ref,
-		Observed: Unknown, Reported: Unknown}
+	*h = Host{ID: h.ID, BoxID: h.BoxID, ParentID: h.ParentID, IsUplink: h.IsUplink, Ref: h.Ref, Hours: h.Hours,
+		Observed: Unknown, Reported: Unknown, quiet: h.quiet}
 	m.dirtyHosts[h.ID] = struct{}{}
 }
 
@@ -304,13 +358,48 @@ func (m *Machine) InMaintenance(hostID string) bool {
 }
 
 // Suppressed reports whether events for a host are currently suppressed and why
-// ("box_silent", "maintenance", "uplink:<id>" or "").
+// ("box_silent", "maintenance", "uplink:<id>", "quiet" or "").
 func (m *Machine) Suppressed(hostID string) string {
 	h, ok := m.hosts[hostID]
 	if !ok {
 		return ""
 	}
 	return m.suppressed(h)
+}
+
+// Quiet reports whether a host is outside its hours: it may be off now.
+func (m *Machine) Quiet(hostID string) bool {
+	h, ok := m.hosts[hostID]
+	return ok && h.quiet
+}
+
+// QuietUntil is when a host that is outside its hours is meant to run again, zero for
+// one that is not outside them.
+func (m *Machine) QuietUntil(hostID string, at time.Time) time.Time {
+	h, ok := m.hosts[hostID]
+	if !ok || !h.quiet {
+		return time.Time{}
+	}
+	return h.Hours.Next(at, m.loc)
+}
+
+// HeldBy says why nobody was told about a silent box and until when: ByMaintenance,
+// ByQuiet, or "" when it was told or is not silent.
+func (m *Machine) HeldBy(boxID string, at time.Time) (string, time.Time) {
+	b, ok := m.boxes[boxID]
+	if !ok || !b.Held {
+		return "", time.Time{}
+	}
+	by, until := "", time.Time{}
+	if w := m.cuts[b.SiteID]; w.Covers(at, m.loc) {
+		by, until = ByQuiet, w.Next(at, m.loc)
+	}
+	for _, w := range m.maint {
+		if m.windowCoversBox(w, b) && w.Until.After(until) {
+			by, until = ByMaintenance, w.Until
+		}
+	}
+	return by, until
 }
 
 // Dirty returns the hosts and boxes whose state changed since the last call and
@@ -380,7 +469,7 @@ func (m *Machine) Heartbeat(boxID string, at time.Time, agentVersion string, rep
 	var events []event.Event
 	if b.Status == Silent {
 		b.Status = Online
-		if b.Assigned() {
+		if b.Assigned() && !b.Held { // nobody heard it was gone, so nobody hears it is back
 			silentFor := at.Sub(b.SilentSince)
 			since := b.SilentSince
 			ev := event.New(event.BoxBack, at)
@@ -393,7 +482,7 @@ func (m *Machine) Heartbeat(boxID string, at time.Time, agentVersion string, rep
 			}
 			events = append(events, ev)
 		}
-		b.SilentSince = time.Time{}
+		b.SilentSince, b.Held = time.Time{}, false
 	}
 	b.LastHeartbeat = at
 	b.AgentVersion = agentVersion
@@ -408,11 +497,16 @@ func (m *Machine) Heartbeat(boxID string, at time.Time, agentVersion string, rep
 			m.applyRound(h, r, at)
 		}
 	}
+	for _, h := range m.hosts {
+		if h.BoxID == boxID {
+			m.clock(h, at)
+		}
+	}
 	events = append(events, m.reconcileBox(boxID, at)...)
 	return events
 }
 
-// Tick advances time: silence detection and maintenance expiry.
+// Tick advances time: silence detection, maintenance expiry, hours that begin and end.
 func (m *Machine) Tick(at time.Time) []event.Event {
 	var events []event.Event
 	touched := map[string]struct{}{}
@@ -430,7 +524,14 @@ func (m *Machine) Tick(at time.Time) []event.Event {
 		}
 	}
 
-	// Silence detection.
+	// Hosts whose hours began: from now on they are meant to run.
+	for _, h := range m.hosts {
+		if was := h.quiet; was && !m.clock(h, at) {
+			touched[h.BoxID] = struct{}{}
+		}
+	}
+
+	// Silence detection. What may not be told now is kept until it may.
 	for _, b := range m.sortedBoxes() {
 		if b.Status != Online || b.LastHeartbeat.IsZero() {
 			continue
@@ -444,22 +545,10 @@ func (m *Machine) Tick(at time.Time) []event.Event {
 		}
 		b.Status = Silent
 		b.SilentSince = b.LastHeartbeat
+		b.Held = b.Assigned()
 		m.dirtyBoxes[b.ID] = struct{}{}
-		if !b.Assigned() {
-			continue
-		}
-		since := b.LastHeartbeat
-		ev := event.New(event.BoxSilent, at)
-		ev.Source = event.SourceState
-		ev.TenantID, ev.SiteID, ev.BoxID = b.TenantID, b.SiteID, b.ID
-		ev.Since = &since
-		hb := b.HeartbeatInterval
-		ev.Details = map[string]any{
-			"missed_heartbeats": int64(at.Sub(b.LastHeartbeat) / hb),
-			"last_heartbeat_at": b.LastHeartbeat.UTC(),
-		}
-		events = append(events, ev)
 	}
+	events = append(events, m.tellSilent(at)...)
 
 	for boxID := range touched {
 		events = append(events, m.reconcileBox(boxID, at)...)
@@ -500,6 +589,7 @@ func (m *Machine) EndMaintenance(id string, at time.Time) []event.Event {
 	}
 	delete(m.maint, id)
 	events := []event.Event{maintenanceEnded(w, at, "cleared")}
+	events = append(events, m.tellSilent(at)...)
 	touched := map[string]struct{}{}
 	for _, h := range m.hosts {
 		if m.windowCovers(w, h) {
@@ -513,6 +603,43 @@ func (m *Machine) EndMaintenance(id string, at time.Time) []event.Event {
 }
 
 // ---- internals -----------------------------------------------------------------
+
+// clock notes whether a host is outside its hours at this time and says so.
+func (m *Machine) clock(h *Host, at time.Time) bool {
+	h.quiet = len(h.Hours) > 0 && !h.Hours.Covers(at, m.loc)
+	return h.quiet
+}
+
+// tellSilent emits box.silent for every silent box nobody was told about and nothing
+// holds back any more: at once for most, after the quiet time or the maintenance
+// window for a box that went silent inside it and is still away.
+func (m *Machine) tellSilent(at time.Time) []event.Event {
+	var events []event.Event
+	for _, b := range m.sortedBoxes() {
+		if !b.Held || !b.Assigned() {
+			continue
+		}
+		if by, _ := m.HeldBy(b.ID, at); by != "" {
+			continue
+		}
+		b.Held = false
+		m.dirtyBoxes[b.ID] = struct{}{}
+		since := b.SilentSince
+		ev := event.New(event.BoxSilent, at)
+		ev.Source = event.SourceState
+		ev.TenantID, ev.SiteID, ev.BoxID = b.TenantID, b.SiteID, b.ID
+		ev.Since = &since
+		ev.Details = map[string]any{
+			"missed_heartbeats": int64(at.Sub(since) / b.HeartbeatInterval),
+			"last_heartbeat_at": since.UTC(),
+		}
+		if end := m.cuts[b.SiteID].Last(at, m.loc); since.Before(end) {
+			ev.Details["expected_since"] = end.UTC()
+		}
+		events = append(events, ev)
+	}
+	return events
+}
 
 func (m *Machine) applyRound(h *Host, r wire.Round, at time.Time) {
 	m.dirtyHosts[h.ID] = struct{}{}
@@ -579,8 +706,16 @@ func (m *Machine) reconcileBox(boxID string, at time.Time) []event.Event {
 
 // reconcile implements the table in ADR-0004.
 func (m *Machine) reconcile(b *Box, h *Host, at time.Time) (event.Event, bool) {
-	if !b.Assigned() || m.suppressed(h) != "" || h.Observed == Unknown {
+	if !b.Assigned() || h.Observed == Unknown {
 		return event.Event{}, false
+	}
+	// A quiet time holds back that an outage begins, never that one ends.
+	if by := m.suppressed(h); by != "" && (by != ByQuiet || h.Observed == Down) {
+		h.held = h.Observed == Down && h.Reported != Down
+		return event.Event{}, false
+	}
+	if h.Observed == Up {
+		h.held = false
 	}
 	switch {
 	case h.Observed == Up && h.Reported == Down:
@@ -594,6 +729,10 @@ func (m *Machine) reconcile(b *Box, h *Host, at time.Time) (event.Event, bool) {
 		}
 		return event.Event{}, false
 	case h.Observed == Down && h.Reported != Down:
+		if h.held && h.Successes > 0 {
+			return event.Event{}, false // it is just coming back: the next round decides
+		}
+		h.held = false
 		h.Reported = Down
 		m.dirtyHosts[h.ID] = struct{}{}
 		return m.hostEvent(b, h, event.HostDown, at), true
@@ -617,6 +756,10 @@ func (m *Machine) hostEvent(b *Box, h *Host, t event.Type, at time.Time) event.E
 			"consecutive_failures": h.Failures,
 			"box_time":             h.LastBoxTime.UTC(),
 		}
+		// down since the evening, missed since the morning
+		if from := h.Hours.Last(at, m.loc); h.Since.Before(from) {
+			ev.Details["expected_since"] = from.UTC()
+		}
 	case event.HostUp:
 		var downFor int64
 		if !h.DownSince.IsZero() {
@@ -634,13 +777,16 @@ func (m *Machine) hostEvent(b *Box, h *Host, t event.Type, at time.Time) event.E
 // suppressed returns the reason a host's events are suppressed, or "".
 func (m *Machine) suppressed(h *Host) string {
 	if b, ok := m.boxes[h.BoxID]; ok && b.Status == Silent {
-		return "box_silent"
+		return ByBoxSilent
 	}
 	if m.inMaintenance(h) {
-		return "maintenance"
+		return ByMaintenance
 	}
 	if id := m.downAncestor(h); id != "" {
-		return "uplink:" + id
+		return byUplink + id
+	}
+	if h.quiet { // last: whoever sees it knows nothing else holds the host back
+		return ByQuiet
 	}
 	return ""
 }
@@ -655,15 +801,20 @@ func (m *Machine) inMaintenance(h *Host) bool {
 }
 
 func (m *Machine) windowCovers(w *Maintenance, h *Host) bool {
-	switch w.Scope {
-	case ScopeHost:
+	if w.Scope == ScopeHost {
 		return w.TargetID == h.ID
+	}
+	b, ok := m.boxes[h.BoxID]
+	return ok && m.windowCoversBox(w, b)
+}
+
+// windowCoversBox: a window over the site or the customer covers the box itself too.
+func (m *Machine) windowCoversBox(w *Maintenance, b *Box) bool {
+	switch w.Scope {
 	case ScopeSite:
-		b, ok := m.boxes[h.BoxID]
-		return ok && b.SiteID == w.TargetID
+		return b.SiteID == w.TargetID
 	case ScopeTenant:
-		b, ok := m.boxes[h.BoxID]
-		return ok && b.TenantID == w.TargetID
+		return b.TenantID == w.TargetID
 	}
 	return false
 }

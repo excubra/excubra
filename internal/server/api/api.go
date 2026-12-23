@@ -164,6 +164,10 @@ type boxOut struct {
 	AgentVersion  string     `json:"agent_version"`
 	NetbirdStatus string     `json:"netbird_status"`
 	NetbirdIP     string     `json:"netbird_ip,omitempty"`
+	// A silent box nobody was told about: "quiet" (its line may be cut now) or
+	// "maintenance", and until when.
+	HeldBy    string     `json:"held_by,omitempty"`
+	HeldUntil *time.Time `json:"held_until,omitempty"`
 }
 
 func (s *Server) sites(w http.ResponseWriter, r *http.Request) {
@@ -208,6 +212,9 @@ func (s *Server) boxOut(b store.Box) boxOut {
 			o.LastHeartbeat = &t
 		}
 	}
+	if by, until := s.Engine.BoxHeld(b.ID); by != "" {
+		o.HeldBy, o.HeldUntil = by, &until
+	}
 	return o
 }
 
@@ -233,6 +240,7 @@ type hostOut struct {
 	ParentHostID string     `json:"parent_host_id,omitempty"`
 	IsUplink     bool       `json:"is_uplink"`
 	SuppressedBy string     `json:"suppressed_by,omitempty"`
+	QuietUntil   *time.Time `json:"quiet_until,omitempty"` // outside its hours: when it is meant to run again
 }
 
 func (s *Server) hostOut(v core.HostView) hostOut {
@@ -242,8 +250,14 @@ func (s *Server) hostOut(v core.HostView) hostOut {
 	if o.State == "" {
 		o.State = string(state.Unknown)
 	}
-	if v.Suppressed == "maintenance" {
+	// Off outside its hours is as planned as maintenance, and that is a state the
+	// contract has: a reader that knows nothing of hours shows no outage.
+	if v.Suppressed == state.ByMaintenance || (v.Suppressed == state.ByQuiet && v.State.Observed == state.Down) {
 		o.State = "maintenance"
+	}
+	if !v.QuietUntil.IsZero() {
+		t := v.QuietUntil
+		o.QuietUntil = &t
 	}
 	if !v.State.Since.IsZero() {
 		t := v.State.Since
@@ -308,7 +322,7 @@ func (s *Server) host(w http.ResponseWriter, r *http.Request) {
 		To       *time.Time `json:"to"`
 		Duration int64      `json:"duration_s"`
 	}
-	outages := []outage{}
+	outages, loc := []outage{}, s.Engine.Zone()
 	var open *outage
 	if v.State.Observed == state.Down && !v.State.DownSince.IsZero() && v.State.DownSince.Before(from) {
 		open = &outage{From: v.State.DownSince}
@@ -330,16 +344,17 @@ func (s *Server) host(w http.ResponseWriter, r *http.Request) {
 				if e.Since != nil {
 					end = *e.Since
 				}
-				open.To = &end
-				open.Duration = int64(end.Sub(open.From) / time.Second)
-				outages = append(outages, *open)
+				if first, last, counted, ok := v.Hours.Clip(open.From, end, loc); ok {
+					outages = append(outages, outage{From: first, To: &last, Duration: int64(counted / time.Second)})
+				}
 				open = nil
 			}
 		}
 	}
 	if open != nil {
-		open.Duration = int64(now.Sub(open.From) / time.Second)
-		outages = append(outages, *open)
+		if first, _, counted, ok := v.Hours.Clip(open.From, now, loc); ok {
+			outages = append(outages, outage{From: first, Duration: int64(counted / time.Second)})
+		}
 	}
 	out := map[string]any{
 		"host": s.hostOut(v),

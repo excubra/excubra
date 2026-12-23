@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -297,5 +298,50 @@ func TestABoxSilentOverTheWholeMonth(t *testing.T) {
 	}
 	if md := r.Markdown(); !strings.Contains(md, "| nas | 192.0.2.20 | nicht gemessen | 0 | – |") || strings.Contains(md, "100,00") {
 		t.Fatalf("markdown gives a figure for a host nobody measured:\n%s", md)
+	}
+}
+
+// A machine that is meant to run from 7 to 18 o'clock is judged by that time: off in
+// the evening is no outage, and of one that goes over a night the night does not count.
+func TestOnlyTheHoursCount(t *testing.T) {
+	st, loc, at := small(t)
+	ctx := context.Background()
+	must(t, st.SetHostHours(ctx, "hst_nas", hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "07:00", To: "18:00"}}))
+	check(t, st, "hst_nas", at("2026-11-10 12:00"), true)
+	outage := func(from, to string) {
+		since, back := at(from), at(to)
+		for _, e := range []event.Event{event.New(event.HostDown, since.Add(90*time.Second)), event.New(event.HostUp, back.Add(time.Minute))} {
+			e.TenantID, e.SiteID, e.BoxID, e.HostID, e.Since = "ten_m", "site_w", "box_w", "hst_nas", &since
+			if e.Type == event.HostUp {
+				e.Since, e.Details = &back, map[string]any{"down_for_s": int64(back.Sub(since) / time.Second)}
+			}
+			must(t, st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+		}
+	}
+	outage("2026-11-10 18:05", "2026-11-11 06:50") // told before somebody set the hours
+	outage("2026-11-12 15:00", "2026-11-13 09:00") // Thursday to Friday: 3 h and 2 h
+	outage("2026-11-13 19:00", "2026-11-16 07:20") // over a weekend: 20 min on Monday
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, at("2026-12-02 08:00"))
+	must(t, err)
+	site := r.Sites[0]
+	h := site.Hosts[0]
+	const days = 21 // working days in November 2026
+	if h.Watched.Std() != days*11*time.Hour || h.Down.Std() != 5*time.Hour+20*time.Minute || h.Outages != 2 || len(site.Outages) != 2 {
+		t.Fatalf("host: %+v\noutages: %+v", h, site.Outages)
+	}
+	if o := site.Outages[0]; !o.From.Equal(at("2026-11-12 15:00")) || !o.To.Equal(at("2026-11-13 09:00")) || o.Duration.Std() != 5*time.Hour {
+		t.Fatalf("over a night: %+v", o)
+	}
+	if o := site.Outages[1]; !o.From.Equal(at("2026-11-16 07:00")) || o.Duration.Std() != 20*time.Minute {
+		t.Fatalf("over a weekend: %+v", o)
+	}
+	if want := 100 * (231.0 - 5 - 1.0/3) / 231; h.Uptime < want-0.001 || h.Uptime > want+0.001 {
+		t.Fatalf("uptime %.4f, want %.4f", h.Uptime, want)
+	}
+	md := r.Markdown()
+	for _, want := range []string{"nas, Mo–Fr 07:00–18:00", "Wo Betriebszeiten stehen, zählen nur diese."} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the report does not say %q", want)
+		}
 	}
 }

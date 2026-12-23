@@ -58,6 +58,7 @@ type Host struct {
 	ID       string   `json:"id"`
 	Name     string   `json:"name"`
 	Address  string   `json:"address"`
+	Hours    string   `json:"hours,omitempty"` // when it is meant to run: only that time counts
 	Watched  Duration `json:"watched"`
 	Down     Duration `json:"down"`
 	Outages  int      `json:"outages"`
@@ -229,7 +230,11 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 		if !start.Before(to) {
 			continue
 		}
-		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Address: h.Address, Watched: D(to.Sub(start)), Measured: measured[h.ID]}
+		watched := to.Sub(start)
+		if len(h.Hours) > 0 {
+			watched = h.Hours.Within(start, to, loc)
+		}
+		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Address: h.Address, Hours: h.Hours.Text(), Watched: D(watched), Measured: measured[h.ID]}
 		if start.After(from) {
 			line.SinceDay = start.In(loc).Format("02.01.")
 		}
@@ -241,15 +246,21 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 			if o.From.Before(start) {
 				o.From = start
 			}
-			o.ID, o.Name, o.Duration = h.ID, line.Name, D(o.To.Sub(o.From))
+			// off in the evening is no outage, and the night is no part of one
+			var counted time.Duration
+			var ok bool
+			if o.From, o.To, counted, ok = h.Hours.Clip(o.From, o.To, loc); !ok {
+				continue
+			}
+			o.ID, o.Name, o.Duration = h.ID, line.Name, D(counted)
 			o.From, o.To = o.From.In(loc), o.To.In(loc)
-			down += o.To.Sub(o.From)
+			down += counted
 			line.Outages++
 			site.Outages = append(site.Outages, o)
 		}
 		line.Down = D(down)
 		if line.Measured {
-			line.Uptime = uptime(to.Sub(start), down)
+			line.Uptime = uptime(watched, down)
 			site.Measured++
 		}
 		site.Hosts = append(site.Hosts, line)

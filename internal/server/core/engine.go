@@ -25,6 +25,7 @@ import (
 	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/feed"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
@@ -81,6 +82,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	}
 	for _, s := range sites {
 		e.sites[s.ID] = s
+		e.m.PutSiteCut(s.ID, s.CutHours)
 	}
 	boxStates, err := st.BoxStates(ctx)
 	if err != nil {
@@ -100,7 +102,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 			mb.SiteID, mb.TenantID = site.ID, site.TenantID
 		}
 		if bs, ok := boxStates[b.ID]; ok {
-			mb.Status, mb.LastHeartbeat, mb.SilentSince = bs.Status, bs.LastHeartbeat, bs.SilentSince
+			mb.Status, mb.LastHeartbeat, mb.SilentSince, mb.Held = bs.Status, bs.LastHeartbeat, bs.SilentSince, bs.Held
 		}
 		mb.AgentVersion = b.AgentVersion
 		e.m.PutBox(mb)
@@ -140,6 +142,7 @@ func Load(ctx context.Context, st *store.Store, pub Publisher, log *slog.Logger)
 	for _, w := range windows {
 		e.m.PutMaintenance(machineWindow(w))
 	}
+	e.m.Zone(e.loc(), e.Now())
 	// what a run before this one decided and could not publish; the first tick does
 	if e.outbox, err = st.Outbox(ctx); err != nil {
 		return nil, err
@@ -160,6 +163,21 @@ func (e *Engine) Listening(since time.Time) {
 	}
 }
 
+// InZone sets the house's time zone: the hours people set are times on its clocks.
+func (e *Engine) InZone(loc *time.Location) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.Loc = loc
+	e.m.Zone(e.loc(), e.Now())
+}
+
+// Zone is the house's time zone.
+func (e *Engine) Zone() *time.Location {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.loc()
+}
+
 // Drain waits for the operation that is running, so the store can be closed.
 func (e *Engine) Drain() {
 	e.mu.Lock()
@@ -167,7 +185,7 @@ func (e *Engine) Drain() {
 }
 
 func machineHost(h store.Host) state.Host {
-	return state.Host{ID: h.ID, BoxID: h.BoxID, ParentID: h.ParentID, IsUplink: h.IsUplink,
+	return state.Host{ID: h.ID, BoxID: h.BoxID, ParentID: h.ParentID, IsUplink: h.IsUplink, Hours: h.Hours,
 		Ref: event.HostRef{Name: h.Name, IP: h.Address, MAC: h.MAC, Vendor: h.Vendor}}
 }
 
@@ -407,6 +425,17 @@ type HostView struct {
 	store.Host
 	State      state.Host
 	Suppressed string
+	QuietUntil time.Time // outside its hours: when it is meant to run again
+}
+
+func (e *Engine) view(h store.Host) HostView {
+	v := HostView{Host: h}
+	if st, ok := e.m.Host(h.ID); ok {
+		v.State = st
+		v.Suppressed = e.m.Suppressed(h.ID)
+		v.QuietUntil = e.m.QuietUntil(h.ID, e.Now())
+	}
+	return v
 }
 
 // HostViews returns hosts of a tenant (or all) with their states.
@@ -419,12 +448,7 @@ func (e *Engine) HostViews(ctx context.Context, tenantID string) ([]HostView, er
 	}
 	out := make([]HostView, 0, len(hosts))
 	for _, h := range hosts {
-		v := HostView{Host: h}
-		if st, ok := e.m.Host(h.ID); ok {
-			v.State = st
-			v.Suppressed = e.m.Suppressed(h.ID)
-		}
-		out = append(out, v)
+		out = append(out, e.view(h))
 	}
 	return out, nil
 }
@@ -437,12 +461,7 @@ func (e *Engine) HostView(ctx context.Context, hostID string) (HostView, error) 
 	if err != nil {
 		return HostView{}, err
 	}
-	v := HostView{Host: h}
-	if st, ok := e.m.Host(h.ID); ok {
-		v.State = st
-		v.Suppressed = e.m.Suppressed(h.ID)
-	}
-	return v, nil
+	return e.view(h), nil
 }
 
 // BoxState returns the live state of a box.
@@ -450,6 +469,64 @@ func (e *Engine) BoxState(boxID string) (state.Box, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.m.Box(boxID)
+}
+
+// BoxHeld says why a silent box was not reported and until when it will not be: "quiet"
+// or "maintenance"; "" for a box that is online or was reported.
+func (e *Engine) BoxHeld(boxID string) (string, time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.m.HeldBy(boxID, e.Now())
+}
+
+// ---- quiet times -------------------------------------------------------------------------
+
+// MaxCut is the longest a site may be cut off without a word. A box that may be silent
+// for longer than half a day watches nothing.
+const MaxCut = 12 * time.Hour
+
+// ErrCutTooLong says the time for the line is longer than MaxCut.
+var ErrCutTooLong = errors.New("core: a site may be cut off for twelve hours at most")
+
+// SetHostHours sets when a host is meant to run; no ranges is always.
+func (e *Engine) SetHostHours(ctx context.Context, hostID string, w hours.Week, actor string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w, err := w.Clean()
+	if err != nil {
+		return err
+	}
+	if err := e.Store.SetHostHours(ctx, hostID, w); err != nil {
+		return err
+	}
+	if err := e.settle(ctx, e.m.SetHostHours(hostID, w, e.Now())); err != nil {
+		return err
+	}
+	return e.audit(ctx, actor, "host.hours", hostID, w.Text())
+}
+
+// SetSiteCut sets when a site's line may be cut; no ranges is never.
+func (e *Engine) SetSiteCut(ctx context.Context, siteID string, w hours.Week, actor string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	w, err := w.Clean()
+	if err != nil {
+		return err
+	}
+	if w.Longest() > MaxCut {
+		return ErrCutTooLong
+	}
+	if err := e.Store.SetSiteCutHours(ctx, siteID, w); err != nil {
+		return err
+	}
+	if site, ok := e.sites[siteID]; ok {
+		site.CutHours = w
+		e.sites[siteID] = site
+	}
+	if err := e.settle(ctx, e.m.SetSiteCut(siteID, w, e.Now())); err != nil {
+		return err
+	}
+	return e.audit(ctx, actor, "site.cut", siteID, w.Text())
 }
 
 // ---- maintenance -----------------------------------------------------------------------
@@ -628,7 +705,11 @@ func (e *Engine) rollups(ctx context.Context, tenantID string, hb wire.Heartbeat
 		if _, ok := e.m.Host(hr.HostID); !ok {
 			continue
 		}
+		quiet := e.m.Quiet(hr.HostID)
 		for _, r := range hr.Rounds {
+			if quiet && !r.OK {
+				continue // not meant to run now: a missed check says nothing about it
+			}
 			for _, c := range r.Checks {
 				if err := e.Store.AddRollup(ctx, tenantID, hr.HostID, now, c.Type, c.OK, c.LatencyMS); err != nil {
 					e.Log.Error("rollup", "host", hr.HostID, "err", err)
