@@ -2,6 +2,7 @@ package syslogd
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -123,7 +124,7 @@ func frames(t *testing.T, in string) []string {
 		if len(f) > 0 {
 			out = append(out, string(f))
 		}
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return out
 		}
 		if err != nil {

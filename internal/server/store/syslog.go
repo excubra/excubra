@@ -449,7 +449,7 @@ func (s *Store) syslogDay(ctx context.Context, q SyslogQuery, day string, from i
 				return false, err
 			}
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, at, severity, host, app, stamp, text FROM lines WHERE `+where+` ORDER BY at DESC, id DESC LIMIT ?`,
+		rows, err := db.QueryContext(ctx, `SELECT id, at, severity, host, app, stamp, text FROM lines WHERE `+where+` ORDER BY at DESC, id DESC LIMIT ?`, //nolint:gosec // where is built from constants; the values are bound
 			slices.Concat([]any{src, from, cur.At, cur.ID, low.At, low.ID}, args, []any{q.Limit - len(page.Lines)})...)
 		if err != nil {
 			return false, err
@@ -510,7 +510,7 @@ func (s *Store) SyslogBars(ctx context.Context, tenantID, siteID, ref string, fr
 
 func slotRows(ctx context.Context, db *sql.DB, where string, args []any, from, to time.Time, each func(SyslogSource, time.Time, SyslogBar)) error {
 	width := SyslogSlot.Milliseconds()
-	rows, err := db.QueryContext(ctx, `SELECT o.ref, o.device_id, o.ip, s.slot, s.lines, s.bad FROM slots s JOIN sources o ON o.id = s.source_id WHERE `+where+` AND s.slot >= ? AND s.slot <= ?`,
+	rows, err := db.QueryContext(ctx, `SELECT o.ref, o.device_id, o.ip, s.slot, s.lines, s.bad FROM slots s JOIN sources o ON o.id = s.source_id WHERE `+where+` AND s.slot >= ? AND s.slot <= ?`, //nolint:gosec // where is a constant of the callers; the values are bound
 		slices.Concat(args, []any{from.UnixMilli() / width, to.UnixMilli() / width})...)
 	if err != nil {
 		return err
