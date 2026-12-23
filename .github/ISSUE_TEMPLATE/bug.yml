@@ -1,0 +1,48 @@
+name: Bug
+description: Something does not do what it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** No customer names, real addresses, MACs, hostnames, box ids, keys or tokens, not in logs and screenshots either. Replace them before you paste.
+        A vulnerability does not belong here: see SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`excubra version` on the server or the box"
+      placeholder: 0.21.6
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options: [Server, Box, Console, Installer or stick, Documentation]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How to see it
+      description: Steps, with invented data
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: "`journalctl -u excubra-server` or `-u excubra-agent`, cleaned of customer data"
+      render: text
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Customer data
+      options:
+        - label: Nothing above comes from a real customer's network, or I have replaced it.
+          required: true

@@ -1,0 +1,20 @@
+name: Idea
+description: Something EX0 should do, or do differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This page is public.** Describe the situation without customer names, addresses or screenshots of a real network.
+        `docs/adr` says for many ideas why they were rejected; a look there first saves time.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is the problem
+      description: What you want to know or do, and what is in the way today
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should change
