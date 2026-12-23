@@ -120,7 +120,7 @@ func (s *Server) remoteEnable(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, remote.ErrNotConfigured):
-		s.flashErr(w, r, "Erst den Techniker-Stack unter Verwaltung → Einstellungen eintragen (Management-URL und API-Token).", back)
+		s.flashErr(w, r, "Erst unter Einstellungen „NetBird der Techniker“ einrichten.", back)
 	case errors.Is(err, remote.ErrBadCIDR):
 		s.flashErr(w, r, "Das Netz so angeben: 192.168.10.0/24", back)
 	case errors.Is(err, remote.ErrNotDeclared):
@@ -153,7 +153,7 @@ func (s *Server) remoteNetAdd(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, remote.ErrNoAccess):
 		s.flashErr(w, r, "Erst den Fernzugriff für das LAN der Box einschalten, dann weitere Netze dazunehmen.", back)
 	case errors.Is(err, remote.ErrNotConfigured):
-		s.flashErr(w, r, "Erst den Techniker-Stack unter Verwaltung → Einstellungen eintragen (Management-URL und API-Token).", back)
+		s.flashErr(w, r, "Erst unter Einstellungen „NetBird der Techniker“ einrichten.", back)
 	case errors.Is(err, remote.ErrBadCIDR):
 		s.flashErr(w, r, "Ein Netz (10.0.20.0/24) oder eine Adresse (10.0.20.5) angeben.", back)
 	case errors.Is(err, remote.ErrBadNote):
