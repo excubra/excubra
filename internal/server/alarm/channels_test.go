@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"io"
 	"math/big"
 	"mime"
@@ -482,5 +483,14 @@ func TestClearOnlyAtHome(t *testing.T) {
 	}
 	if err := failure(err); err == nil || err.Error() != errPublicClear.Error() {
 		t.Fatalf("connected in the clear: %v", err)
+	}
+}
+
+// Why an alarm does not arrive stands on the overview, for everybody who works with the
+// console. Whom it goes to and who signs in at the mail server does not.
+func TestAFailureNamesNobody(t *testing.T) {
+	err := failure(errors.New("550 5.1.1 <Erika.Muster@Muster.Example>: user EX0-Versand is not known here"), "geheim4711", "erika.muster@muster.example", "ex0-versand")
+	if err == nil || err.Error() != "550 5.1.1 <…>: user … is not known here" {
+		t.Fatalf("%v", err)
 	}
 }

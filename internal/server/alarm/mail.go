@@ -53,7 +53,7 @@ func (s *Service) post(ctx context.Context, r store.AlarmRecipient, m message) e
 	}
 	enc := base64.StdEncoding.EncodeToString
 	return failure(s.smtp(ctx, srv, r.Address, m.mail(srv.From, r.Address)),
-		srv.Password, enc([]byte(srv.Password)), enc([]byte("\x00"+srv.User+"\x00"+srv.Password)), r.Address)
+		srv.Password, enc([]byte(srv.Password)), enc([]byte("\x00"+srv.User+"\x00"+srv.Password)), r.Address, srv.User)
 }
 
 func (s *Service) smtp(ctx context.Context, srv mailAccess, to string, body []byte) error {

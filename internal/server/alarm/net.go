@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -102,9 +103,9 @@ func failure(err error, secrets ...string) error {
 	default:
 		text = err.Error()
 	}
-	for _, secret := range secrets {
+	for _, secret := range secrets { // servers repeat an address in letters of their own
 		if len(secret) > 3 {
-			text = strings.ReplaceAll(text, secret, "…")
+			text = regexp.MustCompile("(?i)"+regexp.QuoteMeta(secret)).ReplaceAllLiteralString(text, "…")
 		}
 	}
 	return trouble(observed.Text(text, 200))
