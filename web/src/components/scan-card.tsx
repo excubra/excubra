@@ -24,7 +24,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
   })
   const d = q.data
   if (!d) return <Waiting q={q} className="h-36" />
-  const last = d.last, wan = d.wan
+  const last = d.last, wan = d.wan, own = d.published
   const consent = "Nur mit Einwilligung des Kunden. Es wird nichts ausgenutzt und kein Passwort probiert."
   return (
     <>
@@ -39,14 +39,15 @@ export function ScanCard({ siteId }: { siteId: string }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHead icon={Globe} title="Außenansicht" hint="Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab. Was auf anderen Ports offen ist, sieht er nicht."
+        <CardHead icon={Globe} title="Außenansicht" hint="Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab. Was auf anderen Ports offen ist, sieht er nicht. Unter „Laut Firewall“ steht, was sie selbst freigibt, auf allen Ports."
           action={d.outside ? <Switch checked aria-label="Außenansicht" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "outside", on: false })} />
             : <Confirm danger={false} title="Außenansicht einschalten?" action="Einwilligung liegt vor, einschalten" onConfirm={() => m.mutate({ what: "outside", on: true })} trigger={<Switch checked={false} aria-label="Außenansicht" disabled={m.isPending} />}>{consent}</Confirm>} />
         <CardContent className="grid gap-2">
           <Fact k="Adresse" mono>{wan?.ip || "–"}</Fact>
           {d.outside && <Fact k="Geprüft">{wan?.last ? <Ago t={wan.last.StartedAt} /> : wan?.outpost === false ? <span className="text-destructive">kein Außenposten eingerichtet</span> : "noch nicht"}</Fact>}
           <Fact k="Offene Ports">{!wan?.last ? "–" : wan.deviceId && wan.services ? <Link className="underline underline-offset-2" to={`/devices/${wan.deviceId}?tab=dienste`}>{wan.services}</Link> : wan.services || "keine"}</Fact>
-          <Fact k="Befunde"><FindingsLink n={wan?.findings ?? 0} site={siteId} /></Fact>
+          {own && <Fact k="Laut Firewall"><Link className="underline underline-offset-2" to={`/devices/${own.deviceId}?tab=konnektor`}>{own.internet ? `${count(own.internet, "Freigabe", "Freigaben")}${own.more ? " oder mehr" : ""}` : "keine Freigabe für alle"}</Link>{own.restricted > 0 && <span className="text-muted-foreground"> · {own.restricted} begrenzt</span>}{own.unknown > 0 && <span className="text-muted-foreground"> · {own.unknown} ungeklärt</span>}</Fact>}
+          <Fact k="Befunde"><FindingsLink n={(wan?.findings ?? 0) + (own?.findings ?? 0)} site={siteId} /></Fact>
         </CardContent>
       </Card>
     </>

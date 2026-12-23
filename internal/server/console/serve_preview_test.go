@@ -108,6 +108,8 @@ func seedPreview(t *testing.T) *fixture {
 	// guests carry the addresses of devices the box has seen.
 	seedProxmox(t, f, box, "02:00:00:de:1e:2f", map[string]string{"bc:24:11:00:00:10": "02:00:00:61:d0:70", "bc:24:11:00:00:12": "02:00:00:cd:b7:34"}, now)
 
+	seedFortiGate(t, f, box, "02:00:00:da:1c:4b", now)
+
 	// The daily scan: what the list for the customer is made of. The box is one of
 	// the devices asked and meets its own decoys (ADR-0018 §7).
 	self := wire.Sighting{MAC: "02:00:00:0e:c0:05", IP: "192.168.20.5", Hostname: "ex0-muster", LastSeen: now.Add(-40 * time.Second)}
@@ -313,6 +315,38 @@ func seedProxmox(t *testing.T, f *fixture, box store.Box, mac string, guestMACs 
 		_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25100},
 			Box:        wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000},
 			Connectors: []wire.ConnectorReport{{ID: con.ID, DeviceID: d.ID, Kind: wire.ConnectorProxmox, OK: true, CollectedAt: now.Add(-25 * time.Second), Facts: json.RawMessage(facts), Metrics: doc.Metrics, TLSFingerprint: strings.Repeat("c4b2", 16)}}})
+		must(t, err)
+		return
+	}
+	t.Fatalf("no device with %s to hang the connector on", mac)
+}
+
+// seedFortiGate hangs a FortiGate connector on the device with the given MAC and reports
+// fixtures/connectors/fortigate.json for it, in the network of the preview, and has an
+// outpost look at the site's public address.
+func seedFortiGate(t *testing.T, f *fixture, box store.Box, mac string, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "connectors", "fortigate.json"))
+	must(t, err)
+	var doc struct {
+		Facts   json.RawMessage    `json:"facts"`
+		Metrics map[string]float64 `json:"metrics"`
+	}
+	must(t, json.Unmarshal(raw, &doc))
+	facts := strings.ReplaceAll(string(doc.Facts), `"192.168.1.`, `"192.168.20.`)
+	devs, err := f.st.Devices(ctx, "ten_muster", box.SiteID, time.Time{})
+	must(t, err)
+	for _, d := range devs {
+		if d.MAC != mac {
+			continue
+		}
+		con := store.Connector{ID: "con_fgt4x8n1c6sw", TenantID: d.TenantID, SiteID: d.SiteID, BoxID: box.ID, DeviceID: d.ID, Kind: wire.ConnectorFortiGate, URL: "https://192.168.20.254",
+			Sealed: strings.Repeat("A", 120), SealedBy: "console:erika", SealedAt: now.Add(-time.Hour), IntervalS: 300, CreatedAt: now.Add(-time.Hour)}
+		must(t, f.st.CreateConnector(ctx, con))
+		_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-18 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25110},
+			Box:        wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000},
+			Connectors: []wire.ConnectorReport{{ID: con.ID, DeviceID: d.ID, Kind: wire.ConnectorFortiGate, OK: true, CollectedAt: now.Add(-22 * time.Second), Facts: json.RawMessage(facts), Metrics: doc.Metrics, TLSFingerprint: strings.Repeat("a1d3", 16)}}})
 		must(t, err)
 		return
 	}

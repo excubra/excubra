@@ -223,7 +223,8 @@ type publishedView struct {
 	Internet   int    `json:"internet"`
 	Restricted int    `json:"restricted"`
 	Unknown    int    `json:"unknown"`
-	More       bool   `json:"more"` // the list was cut
+	More       bool   `json:"more"`     // the list was cut
+	Findings   int    `json:"findings"` // open findings about them
 	DeviceID   string `json:"deviceId"`
 }
 

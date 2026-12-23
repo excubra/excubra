@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -130,6 +131,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Devices = len(devs)
 	}
+	v.Published = s.publishedCount(ctx, site.TenantID, siteID)
 	if open, err := s.Store.OpenFindings(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID != siteID {
@@ -143,9 +145,11 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 			case "signal":
 				v.Signals++
 			}
+			if v.Published != nil && rules.IsForward(f.Rule) {
+				v.Published.Findings++
+			}
 		}
 	}
-	v.Published = s.publishedCount(ctx, site.TenantID, siteID)
 	if wan.IP != "" || wan.Last != nil {
 		v.WAN = wan
 	}

@@ -79,9 +79,9 @@ func TestForwardsFromThreeSides(t *testing.T) {
 	type detail struct{ Exposed []forwardJSON }
 	type outside struct {
 		Published *struct {
-			Internet, Restricted, Unknown int
-			More                          bool
-			DeviceID                      string
+			Internet, Restricted, Unknown, Findings int
+			More                                    bool
+			DeviceID                                string
 		}
 	}
 
@@ -139,7 +139,7 @@ func TestForwardsFromThreeSides(t *testing.T) {
 	}
 	var out outside
 	get("/api/sites/site_x/scan", &out)
-	if o := out.Published; o == nil || o.Internet != 6 || o.Restricted != 3 || o.Unknown != 1 || o.More || o.DeviceID != fw.ID {
+	if o := out.Published; o == nil || o.Internet != 6 || o.Restricted != 3 || o.Unknown != 1 || o.Findings != 3 || o.More || o.DeviceID != fw.ID {
 		t.Errorf("at the outside view: %+v", o)
 	}
 
