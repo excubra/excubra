@@ -476,7 +476,11 @@ func (e *Engine) BoxState(boxID string) (state.Box, bool) {
 func (e *Engine) BoxHealth(b store.Box) boxhealth.Verdict {
 	in := boxhealth.Input{State: b.System, DiskTotal: b.DiskTotalBytes, DiskFree: b.DiskFreeBytes, UptimeS: b.UptimeS, Now: e.Now()}
 	if b.System != nil && b.System.Info != nil {
-		v := feed.Assess(e.Feed.Lookup(feed.Slug(b.System.Info.OS)), b.System.Info.OSVersion, in.Now)
+		os := b.System.Info.OS
+		if os == "raspbian" { // Debian's releases under a name of its own; the feed has only the one
+			os = "debian"
+		}
+		v := feed.Assess(e.Feed.Lookup(feed.Slug(os)), b.System.Info.OSVersion, in.Now)
 		in.EOL = boxhealth.EOL{State: v.State, Date: v.EOLDate}
 	}
 	return boxhealth.Judge(in)

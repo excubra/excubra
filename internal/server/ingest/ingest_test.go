@@ -641,6 +641,11 @@ func TestABoxThatNeedsCareIsNoFinding(t *testing.T) {
 	if _, v = beat(time.Hour, done); v.State != boxhealth.OK {
 		t.Fatalf("after the update: %+v", v)
 	}
+	pi := waits()
+	pi.OS, pi.Updates = "raspbian", &wire.PackageUpdates{}
+	if _, v = beat(time.Hour, pi); v.State != boxhealth.Attention || v.Points[0].Text != "Raspbian 12.9: reguläre Unterstützung beendet seit "+t0.AddDate(0, 0, 5).Format("02.01.2006") {
+		t.Fatalf("a Pi whose release is over: %+v", v)
+	}
 }
 
 // The outside view (ADR-0018): the server learns a site's public address from the
