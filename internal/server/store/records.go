@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -126,6 +127,9 @@ type Box struct {
 	LANIP string
 	// Caps are the capabilities the agent process reported (ADR-0006).
 	Caps []string
+	// System is what the box says about its own Linux (ADR-0031), nil before its
+	// first heartbeat. Whether that is good enough says boxhealth.Judge.
+	System *boxhealth.State
 }
 
 // BlockedDomain is one entry of the DNS blocklist.

@@ -24,6 +24,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/blocklist"
+	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/rules"
@@ -471,6 +472,16 @@ func (e *Engine) BoxState(boxID string) (state.Box, bool) {
 	return e.m.Box(boxID)
 }
 
+// BoxHealth judges a box's own Linux (ADR-0031), for everybody who shows it.
+func (e *Engine) BoxHealth(b store.Box) boxhealth.Verdict {
+	in := boxhealth.Input{State: b.System, DiskTotal: b.DiskTotalBytes, DiskFree: b.DiskFreeBytes, UptimeS: b.UptimeS, Now: e.Now()}
+	if b.System != nil && b.System.Info != nil {
+		v := feed.Assess(e.Feed.Lookup(feed.Slug(b.System.Info.OS)), b.System.Info.OSVersion, in.Now)
+		in.EOL = boxhealth.EOL{State: v.State, Date: v.EOLDate}
+	}
+	return boxhealth.Judge(in)
+}
+
 // BoxHeld says why a silent box was not reported and until when it will not be: "quiet"
 // or "maintenance"; "" for a box that is online or was reported.
 func (e *Engine) BoxHeld(boxID string) (string, time.Time) {
@@ -658,6 +669,9 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 	var events []event.Event
 	if err := e.Store.UpdateBoxHeartbeat(ctx, box.ID, hb, now); err != nil {
 		return wire.HeartbeatResponse{}, err
+	}
+	if err := e.Store.TakeBoxSystem(ctx, box.ID, &hb, now); err != nil {
+		e.Log.Error("box system", "box", box.ID, "err", err) // about the box, not about what it watches
 	}
 	e.absorbNotesAndResults(ctx, box.ID, hb, now)
 	if hb.Agent.SealKey != "" {

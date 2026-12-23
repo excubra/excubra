@@ -54,7 +54,7 @@ var slugs = map[string]string{
 	"postfix": "postfix", "dovecot": "dovecot", "exim": "exim", "haproxy": "haproxy", "tomcat": "tomcat", "apache tomcat": "tomcat", "redis": "redis",
 	"mongodb": "mongodb", "elasticsearch": "elasticsearch", "routeros": "routeros", "mikrotik": "routeros", "opnsense": "opnsense", "truenas": "truenas", //nolint:misspell // RouterOS is the product's name
 	"nextcloud": "nextcloud", "gitlab": "gitlab", "zabbix": "zabbix", "grafana": "grafana", "php": "php", "openssl": "openssl", "docker": "docker-engine",
-	"windows server": "windows-server", "debian": "debian", "ubuntu": "ubuntu",
+	"windows server": "windows-server", "debian": "debian", "raspbian": "debian", "ubuntu": "ubuntu",
 }
 
 // Slug names the feed product for a product string, or "" when the feed has none.
