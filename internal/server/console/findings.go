@@ -66,9 +66,8 @@ func whyLapsed(a store.Ack, severity string) string {
 }
 
 type findingsData struct {
-	Open     []findingView  `json:"open"`
-	Resolved []findingView  `json:"resolved,omitempty"`
-	Counts   map[string]int `json:"counts"`
+	Open     []findingView `json:"open"`
+	Resolved []findingView `json:"resolved,omitempty"`
 }
 
 // boxAddr is where a box stands: its site and its own address in the LAN there.
@@ -168,12 +167,7 @@ func (s *Server) apiFindings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	counts, err := s.Store.FindingCounts(ctx)
-	if err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, findingsData{Open: s.viewFindings(ctx, fs), Counts: counts})
+	writeJSON(w, http.StatusOK, findingsData{Open: s.viewFindings(ctx, fs)})
 }
 
 // apiDeviceFindings lists a device's open findings and those resolved in the last 30 days.
@@ -184,11 +178,10 @@ func (s *Server) apiDeviceFindings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	d := findingsData{Open: []findingView{}, Resolved: []findingView{}, Counts: map[string]int{}}
+	d := findingsData{Open: []findingView{}, Resolved: []findingView{}}
 	for _, v := range s.viewFindings(ctx, fs) {
 		if v.ResolvedAt == nil {
 			d.Open = append(d.Open, v)
-			d.Counts[v.Severity]++
 		} else {
 			d.Resolved = append(d.Resolved, v)
 		}

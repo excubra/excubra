@@ -6,11 +6,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Waiting } from "@/components/waiting"
 import { get, type SamplePoint } from "@/lib/api"
-import { fmtShort, fmtTime } from "@/lib/format"
+import { count, fmtShort, fmtTime } from "@/lib/format"
 
 const LABEL: Record<string, string> = {
-  cpu_pct: "CPU %", mem_pct: "RAM %", disk_pct: "Platte %", sessions: "Sessions", interfaces_up: "Interfaces up", interfaces_down: "Interfaces down",
-  ipsec_up: "Tunnel up", ipsec_down: "Tunnel down", ha_peers: "HA-Partner", licenses_expired: "Lizenzen abgelaufen", users: "Benutzer", phonenumbers: "Rufnummern",
+  cpu_pct: "CPU %", mem_pct: "RAM %", disk_pct: "Platte %", sessions: "Sitzungen", interfaces_up: "Ports verbunden", interfaces_down: "Ports ohne Verbindung",
+  ipsec_up: "Tunnel verbunden", ipsec_down: "Tunnel getrennt", ha_peers: "HA-Partner", licenses_expired: "Lizenzen abgelaufen", users: "Benutzer", phonenumbers: "Rufnummern",
 }
 const PREFERRED = ["cpu_pct", "mem_pct", "sessions", "ipsec_up", "users"]
 const LAST = ["backup_groups", "snapshots"] // how full a backup server is comes before how much is on it
@@ -46,7 +46,7 @@ export function MetricChart({ connectorId, metrics }: { connectorId: string; met
     <div className="rounded-md border">
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
         <Select value={key} onValueChange={setKey}><SelectTrigger size="sm" className="w-44"><SelectValue /></SelectTrigger><SelectContent>{keys.map((k) => <SelectItem key={k} value={k}>{labelOf(k)}</SelectItem>)}</SelectContent></Select>
-        <span className="text-xs text-muted-foreground">{data.length ? `${data.length} Messungen` : q.error ? "nicht geladen" : !q.data ? "lädt …" : "noch keine Messungen im Zeitraum"}</span>
+        <span className="text-xs text-muted-foreground">{data.length ? count(data.length, "Messung", "Messungen") : q.error ? "nicht geladen" : !q.data ? "lädt …" : "noch keine Messungen im Zeitraum"}</span>
         <ToggleGroup type="single" value={range} onValueChange={(v) => v && setRange(v)} variant="outline" size="sm" className="ml-auto">
           <ToggleGroupItem value="24h">24 h</ToggleGroupItem>
           <ToggleGroupItem value="7d">7 Tage</ToggleGroupItem>

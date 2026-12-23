@@ -260,3 +260,28 @@ func TestAFindingNamesItsDeviceLikeEveryOtherPage(t *testing.T) {
 		t.Fatalf("%d %s", status, body)
 	}
 }
+
+// The number beside "Prävention" is what is left to do: an acknowledged finding is not.
+func TestTheSideBarCountsWhatIsLeftToDo(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	for _, id := range []string{"fnd_a", "fnd_b", "fnd_c"} {
+		must(t, f.st.UpsertFinding(context.Background(), store.Finding{ID: id, TenantID: "ten_x", SiteID: "site_x", ConnectorID: "scan", Rule: "scan.telnet", Key: id, Severity: "high", Title: "Telnet offen", Detail: "x"}, time.Now()))
+	}
+	left := func() int {
+		_, _, body := f.getJSON("/api/me")
+		var me struct{ Nav struct{ Findings int } }
+		must(t, json.Unmarshal([]byte(body), &me))
+		return me.Nav.Findings
+	}
+	if n := left(); n != 3 {
+		t.Fatalf("three open findings, the side bar says %d", n)
+	}
+	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"finding"}, "id": {"fnd_b"}, "since": {time.Now().UTC().Format(time.RFC3339)}}, f.csrf); status != 200 {
+		t.Fatalf("ack: %d %s", status, body)
+	}
+	if n := left(); n != 2 {
+		t.Fatalf("one of three is acknowledged, the side bar says %d", n)
+	}
+}

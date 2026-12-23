@@ -32,7 +32,7 @@ type navCounts struct {
 	Boxes      int
 	Unassigned int
 	Attention  int // hosts down + assigned boxes silent: what needs a person now
-	Findings   int // open findings of the rules
+	Findings   int // open findings of the rules, without the acknowledged ones
 }
 
 func (s *Server) navCounts(ctx context.Context) navCounts {
@@ -70,11 +70,7 @@ func (s *Server) navCounts(ctx context.Context) navCounts {
 			}
 		}
 	}
-	if counts, err := s.Store.FindingCounts(ctx); err == nil {
-		for _, c := range counts {
-			n.Findings += c
-		}
-	}
+	n.Findings, _ = s.Store.OpenFindingCount(ctx)
 	return n
 }
 

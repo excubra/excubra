@@ -25,7 +25,7 @@ import { CopyBlock } from "@/components/copy"
 import { Waiting } from "@/components/waiting"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
 import { sealFor } from "@/lib/seal"
-import { fmtDateTime } from "@/lib/format"
+import { count, fmtDateTime, n } from "@/lib/format"
 import { useAdmin } from "@/lib/role"
 
 // The connector tab of a device: what the box reads through the device's API,
@@ -63,10 +63,10 @@ const CLASS_LABEL: Record<ConnectorView["class"], { label: string; cls: string }
 }
 
 const METRIC_LABEL: Record<string, (v: number) => string> = {
-  cpu_pct: (v) => `CPU ${v} %`, mem_pct: (v) => `RAM ${v} %`, disk_pct: (v) => `Platte ${v} %`, sessions: (v) => `${v} Sessions`,
-  interfaces_up: (v) => `${v} Interfaces up`, interfaces_down: (v) => `${v} down`, ipsec_up: (v) => `${v} Tunnel up`, ipsec_down: (v) => `${v} Tunnel down`,
-  ha_peers: (v) => `${v} HA-Partner`, licenses_expired: (v) => `${v} Lizenzen abgelaufen`, users: (v) => `${v} Benutzer`, phonenumbers: (v) => `${v} Rufnummern`,
-  storage_max_pct: (v) => `vollster Speicher ${v} %`, backup_groups: (v) => (v === 1 ? "1 Maschine" : `${v} Maschinen`), snapshots: (v) => (v === 1 ? "1 Sicherung" : `${v} Sicherungen`),
+  cpu_pct: (v) => `CPU ${v} %`, mem_pct: (v) => `RAM ${v} %`, disk_pct: (v) => `Platte ${v} %`, sessions: (v) => count(v, "Sitzung", "Sitzungen"),
+  interfaces_up: (v) => `${count(v, "Port", "Ports")} verbunden`, interfaces_down: (v) => `${count(v, "Port", "Ports")} ohne Verbindung`, ipsec_up: (v) => `${n(v)} Tunnel verbunden`, ipsec_down: (v) => `${n(v)} Tunnel getrennt`,
+  ha_peers: (v) => `${v} HA-Partner`, licenses_expired: (v) => `${count(v, "Lizenz", "Lizenzen")} abgelaufen`, users: (v) => `${v} Benutzer`, phonenumbers: (v) => count(v, "Rufnummer", "Rufnummern"),
+  storage_max_pct: (v) => `vollster Speicher ${v} %`, backup_groups: (v) => count(v, "Maschine", "Maschinen"), snapshots: (v) => count(v, "Sicherung", "Sicherungen"),
 }
 
 function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: ConnectorView; d: DeviceConnectors; deviceId: string; pending: boolean; onAct: (path: string, form?: Record<string, string>) => void; onDone: () => void }) {

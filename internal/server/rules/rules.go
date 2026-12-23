@@ -137,7 +137,7 @@ func fortigate(in Input) []Finding {
 		if up, _ := t["up"].(bool); !up && name != "" {
 			gw, _ := t["gateway"].(string)
 			out = append(out, Finding{Rule: "fgt.ipsec_down", Key: name, Severity: Medium,
-				Title:    fmt.Sprintf("IPsec-Tunnel %s ist unten", name),
+				Title:    fmt.Sprintf("IPsec-Tunnel %s ist getrennt", name),
 				Detail:   fmt.Sprintf("Keine Phase 2 des Tunnels%s ist aufgebaut. Gegenstelle prüfen, oder den Tunnel entfernen, wenn er nicht mehr gebraucht wird.", gwText(gw)),
 				Evidence: map[string]any{"tunnel": name, "gateway": gw}})
 		}
