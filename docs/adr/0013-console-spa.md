@@ -128,3 +128,9 @@ matters off the screen, on a phone more than anywhere. From now on:
   and the devices (`components/net-picture.tsx`). Colour never stands alone: a label, a
   shape or a number says the same. What a silent box cannot see is never drawn green.
 - A page that breaks takes itself down, not the console (`components/crash.tsx`).
+
+## Amendment 2026-12-23: set-up and password change are the server's pages, too
+
+Setting up an account and changing the own password ask for secrets, so they are
+server-rendered beside the login, under its strict CSP ([ADR-0033](0033-an-account-per-person.md)
+§4). The app links to them and never sees a password or a second factor.

@@ -22,8 +22,8 @@ than the lockfile.
 
 ## Develop
 
-Vite serves the app with hot reload and proxies `/api`, `/login`, `/logout` to a Go
-server on `127.0.0.1:18080`. The quickest backend is the preview server with pilot-like
+Vite serves the app with hot reload and proxies `/api` and the server-rendered pages
+(`/login`, `/logout`, `/setup`, `/account/password`) to a Go server on `127.0.0.1:18080`. The quickest backend is the preview server with pilot-like
 sample data, which needs no password:
 
 ```
@@ -31,7 +31,7 @@ EX0_PREVIEW_SERVE=2h EX0_PREVIEW_ADDR=127.0.0.1:18080 \
   go test -tags preview -run TestPreviewServe -timeout 3h ./internal/server/console/ -v
 ```
 
-It prints the session cookie to set in the browser. Then:
+It prints two session cookies to set in the browser, an admin's and a technician's. Then:
 
 ```
 cd web && npm run dev
