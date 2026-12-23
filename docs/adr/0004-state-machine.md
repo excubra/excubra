@@ -146,6 +146,43 @@ reported and not real. What holds since:
   place of the first, so it can end earlier; the old window stayed and an outage after the
   new end was not reported. Windows other tokens or people set are left alone.
 
+## Amendment 2026-12-23: quiet times
+
+Some lines are cut every night by the provider, and some machines are switched off after
+work. Both were an outage every day, and a report nobody reads any more hides the real one.
+A maintenance window has one end and a person who sets it; this is a weekly timetable.
+
+- **Two timetables.** A *site* can say when its line may be cut: a box that is silent then is
+  told to nobody. A *host* can say when it is meant to run: outside these hours it is
+  suppressed (reason `quiet`, the fourth rule of step 2). Both are weekly ranges of days and
+  clock times in the zone of the server (`internal/server/hours`); a range that ends before it
+  begins ends the next day, equal times are 24 hours, and the clock is the one on the wall, also
+  in the nights in which it is changed.
+- **A quiet time holds back that an outage begins, never that one ends.** `host.up` and
+  `box.back` of an outage that was told go out at any hour.
+- **What is still away afterwards is told at once, exactly once**, with its true `since` and
+  `details.expected_since`: when the hours began, or when the line should have been back. So
+  the receiver can tell "off since 18:10, missed since 7:00". There is no built-in tolerance:
+  who switches a PC on at ten past seven sets a quarter past.
+- **A machine that was just switched on is not an outage.** If the last round of a suppressed
+  host was good when its hours begin, the machine waits for one more round before it says
+  `host.down`.
+- **The box remembers that nobody was told** (`box_state.held`). It comes back without a
+  `box.back`, and a restart of the server in the night changes nothing.
+- **A line may be cut for 12 hours at a stretch**, not more: for that long nobody would know that
+  a site is gone. The quiet time is about the box alone; a server behind it that dies at 3:30 is
+  reported at 3:32.
+- **Maintenance of a site or a tenant now holds back `box.silent` too**, which it did not: a
+  firewall exchanged in a window made a ticket. Afterwards the rule above applies. A window for
+  one host does not.
+- **Findings, decoys and everything else of the security side do not know quiet times.**
+- **No events for a quiet time.** `maintenance.started` every evening would be the noise this is
+  meant to end. The status API says it when asked: a host that is off outside its hours has the
+  state `maintenance`, which receivers know, with `suppressed_by: "quiet"` and `quiet_until`; a
+  silent box carries `held_by` and `held_until`.
+- **Availability counts the hours in which a host is meant to run.** Rounds missed outside them are
+  not in the 24-hour picture, and the monthly report clips outages to the hours (ADR-0028).
+
 ## Consequences
 
 - Two states per host is the price of "one event when suppression lifts" — it is the
@@ -164,3 +201,10 @@ reported and not real. What holds since:
   repeats the event under a new id, and the receiver cannot tell it from a second outage.
 - Dropping rounds that are older than the last one: a box clock that jumped back would keep a
   host in its last state until the clock caught up.
+- Raising the limit of 210 s for everybody because some lines are cut at night (amendment
+  2026-12-23): every real outage would be told later, and a cut that takes ten minutes still
+  would not fit.
+- Telling nothing at all at night: a server that dies at 3:30 is the case EX0 is there for.
+- Acknowledging as the answer: it ends with the outage, so it is a job for every evening.
+- Learning the hours from the past by itself: a machine that fails every Friday would teach EX0 that
+  Fridays do not matter. It may suggest hours one day; a person sets them.

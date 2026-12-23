@@ -47,6 +47,12 @@ maintenance windows as events.
    present state where there is none; the first version printed 100 %. A host no box
    checked in the month has no figure, "nicht gemessen", and does not count into the
    site's.
+   *Amended 2026-12-23:* a system with hours of its own (ADR-0004, quiet times)
+   is watched in these hours only: they are its 100 %, an outage counts as far as
+   it reaches into them, and its hours stand next to its name. The report uses
+   the timetable as it is when the report is made. The silences of a box keep
+   their full length, also when nobody was told: the report says what EX0 could
+   not see.
 4. **Where.** Console: Kunde → Monatsbericht, a page that prints (the browser's
    print to paper or PDF) and a Markdown download, audited as `report.download`.
    CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at

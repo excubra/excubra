@@ -33,9 +33,9 @@ This is deliberate: a customer with broken NTP must not be able to break the eva
 
 | `type` | severity | payload |
 | --- | --- | --- |
-| `box.silent` | critical | `{missed_heartbeats, last_heartbeat_at}` |
+| `box.silent` | critical | `{missed_heartbeats, last_heartbeat_at, expected_since?}` |
 | `box.back` | info | `{silent_for_s, agent_version}` |
-| `host.down` | warning | `host{name,ip,mac,vendor}`, `details{checks_failed[], consecutive_failures, box_time}` |
+| `host.down` | warning | `host{name,ip,mac,vendor}`, `details{checks_failed[], consecutive_failures, box_time, expected_since?}` |
 | `host.up` | info | `host{…}`, `details{down_for_s, consecutive_successes}` |
 | `device.new` | info | `device{ip,mac,vendor,hostname,first_seen}` |
 | `device.gone` | info | `device{ip,mac,vendor,hostname,last_seen}` |
