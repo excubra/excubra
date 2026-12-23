@@ -276,6 +276,9 @@ func (s *Store) readSyslog(tenantID, day string) (*sql.DB, error) {
 		return nil, fmt.Errorf("store: bad tenant %q or day %q", tenantID, day)
 	}
 	p := s.syslogPath(tenantID, day)
+	// only to open it: a file is there before its tables are, and two must not make them
+	s.syslogMu.Lock()
+	defer s.syslogMu.Unlock()
 	if _, err := os.Stat(p); err != nil {
 		return nil, nil //nolint:nilnil // "no such day" is not an error
 	}

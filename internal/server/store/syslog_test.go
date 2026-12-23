@@ -495,3 +495,38 @@ func TestSyslogSendersWhileANewOneArrives(t *testing.T) {
 	close(stop)
 	must(t, <-done)
 }
+
+// The first line of a day makes the day's file, and whoever has the page open reads it
+// in the same moment. Neither may fail for the other.
+func TestSyslogReadWhileADayBegins(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	stop, done := make(chan struct{}), make(chan error, 3)
+	for range cap(done) {
+		go func() {
+			for {
+				select {
+				case <-stop:
+					done <- nil
+					return
+				default:
+				}
+				if _, err := s.HasSyslog(ctx, "ten_a", "site_a", ""); err != nil {
+					done <- err
+					return
+				}
+			}
+		}()
+	}
+	for day := range 40 {
+		if _, err := s.AddSyslog(ctx, sysBatch(int64(day+1), "dev_fw", t0.AddDate(0, 0, day), "a")); err != nil {
+			t.Errorf("the first line of day %d: %v", day, err)
+		}
+	}
+	close(stop)
+	for range cap(done) {
+		if err := <-done; err != nil {
+			t.Errorf("reading: %v", err)
+		}
+	}
+}
