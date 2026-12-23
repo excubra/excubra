@@ -2,7 +2,8 @@
 # published on the NetBird interface address of the host, never on 0.0.0.0.
 services:
   excubra:
-    image: ghcr.io/excubra/excubra:latest
+    # no image is published: docker build -f deploy/Dockerfile --build-arg VERSION=X.Y.Z -t excubra .
+    image: excubra
     restart: unless-stopped
     env_file: /etc/excubra/server.env
     environment:

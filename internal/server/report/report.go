@@ -179,7 +179,7 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 			if b.RevokedAt != nil || b.Role == store.RoleOutpost {
 				continue
 			}
-			site.Boxes = append(site.Boxes, Box{ID: b.ID, Name: b.Name, Version: b.AgentVersion})
+			site.Boxes = append(site.Boxes, Box{ID: b.ID, Name: b.Name, Version: strings.TrimPrefix(b.AgentVersion, "v")}) // a release build calls itself v0.21.0
 		}
 		r.Sites = append(r.Sites, site)
 	}

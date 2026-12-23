@@ -21,7 +21,8 @@ binary update, it keeps `/etc/excubra/server.env` and the data directory. What i
   chrony, persistent capped journald
 - automatic **security** updates with a 04:45 reboot window when the kernel needs one
 - user `excubra`, `/var/lib/excubra` (0700), `/etc/excubra` (0750), `/var/backups/excubra`
-- the binary in `/usr/local/bin/excubra`, swapped atomically
+- the binary in `/opt/excubra/bin/excubra`, swapped atomically, where the server can
+  update itself; `/usr/local/bin/excubra` is a link to it
 - `/etc/excubra/server.env` on the first run only, then only the ingest host and overlay
   address are corrected
 - units and timers: server, prune (daily 04:15), backup (daily 03:30), restore test
@@ -57,7 +58,8 @@ cloud firewall rule someone widens by accident should not open the console.
 Console and API listen on the NetBird address (before NetBird exists: `127.0.0.1:8080`,
 reachable with `ssh -L 8080:127.0.0.1:8080 root@<host>`).
 
-**Container:** `deploy/Dockerfile` and `deploy/compose.yml`. The published overlay
+**Container:** `deploy/Dockerfile` and `deploy/compose.yml`. The project publishes no
+image; build it first. The published overlay
 port is bound to the host's NetBird address in the compose file; do not publish it
 on all interfaces.
 

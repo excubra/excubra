@@ -1,0 +1,77 @@
+# 1. Server einrichten
+
+## Was nötig ist
+
+- eine eigene Maschine mit frischem **Debian 13** und einer öffentlichen Adresse. EX0 ist ein
+  einzelnes Programm mit SQLite-Dateien und braucht keinen weiteren Dienst.
+- ein DNS-Name, unter dem die Boxen den Server finden, etwa `ingest.ex0.example.com`. Er steht im
+  Zertifikat und in jeder Box, sollte also bleiben.
+- SSH als root mit Schlüssel. Kennwörter schaltet die Einrichtung für SSH ab.
+- ein Rechner zum Bauen, mit Go (Version in [`go.mod`](../../go.mod)) und Node 22.
+
+## Einrichten
+
+Einen Release-Stand auschecken, nicht `main`: Aus der Version leitet der Server ab, welchen
+Installer die Boxen holen.
+
+```
+git clone https://github.com/excubra/excubra && cd excubra
+git checkout vX.Y.Z
+deploy/deploy.sh root@<server> --ingest-host ingest.ex0.example.com --hostname ex0
+```
+
+Das Skript baut das Programm, richtet Firewall (nur 22 und 443), Sicherheitsupdates, Dienst,
+Sicherung und Aufräumen ein und prüft am Ende, ob der Server antwortet. Es darf beliebig oft laufen;
+Daten und Einstellungen bleiben. Alles, was es tut, steht in
+[`deploy/README.md`](../../deploy/README.md).
+
+**Danach sofort:** `/etc/excubra/secret.key` in den Kennwortspeicher kopieren. Der Schlüssel liegt
+absichtlich nicht in der Sicherung, und ohne ihn ist sie wertlos
+([Kapitel 6](06-backup.md)).
+
+## Anmelden
+
+Auf dem Server das erste Konto anlegen. Kennwort und TOTP-Geheimnis erscheinen genau einmal:
+
+```
+excubra server user add anna
+```
+
+Die Konsole ist nie öffentlich ([ADR-0009](../adr/0009-configuration-and-listeners.md)). Bis es ein
+VPN gibt, führt ein SSH-Tunnel hin:
+
+```
+ssh -L 8080:127.0.0.1:8080 root@<server>      # dann http://127.0.0.1:8080
+```
+
+Unter **Einstellungen → Betreiber** steht, wessen Installation das ist. Der Name erscheint in der
+Konsole; ohne Namen steht dort niemand ([ADR-0032](../adr/0032-the-operator-is-a-setting.md)).
+
+## Konsole im VPN
+
+Für den Alltag gehört der Server in das VPN der Techniker. NetBird auf dem Server installieren und
+anmelden, dann in `/etc/excubra/server.env` die Adresse im VPN eintragen und den Dienst neu starten:
+
+```
+EXCUBRA_OVERLAY_LISTEN=100.64.0.10:8080
+```
+
+Eine Adresse, die alle Schnittstellen meint (`0.0.0.0`), lehnt der Server beim Start ab. Ein
+Zertifikat, dem Browser vertrauen, holt [`deploy/console-cert.sh`](../../deploy/console-cert.sh)
+über DNS. Alle Einstellungen erklärt
+[`deploy/server.env.example`](../../deploy/server.env.example).
+
+## Womit der Server spricht
+
+Eingehend: nur die Boxen auf 443. Ausgehend: die Release-Liste auf GitHub, öffentliche Listen zu
+Schwachstellen und Support-Enden, OpenStreetMap für die Adresse eines Standorts, wenn jemand sie
+sucht, und was in den Einstellungen eingetragen ist (Webhooks, NetBird, abuse.ch, Action1,
+KI-Anbieter). Abschalten lassen sich die Listen in `server.env` mit `off`:
+`EXCUBRA_RELEASE_CATALOG`, `EXCUBRA_FEEDS`, `EXCUBRA_VULNS`, `EXCUBRA_BLOCKLIST`.
+
+## Als Container
+
+[`deploy/Dockerfile`](../../deploy/Dockerfile) und [`deploy/compose.yml`](../../deploy/compose.yml)
+sind Vorlagen. Ein fertiges Abbild veröffentlicht das Projekt nicht, es wird selbst gebaut:
+`docker build -f deploy/Dockerfile --build-arg VERSION=X.Y.Z -t excubra .` Der Server erneuert sich
+dann nicht selbst, und um Sicherung und `secret.key` kümmert sich der Betreiber.
