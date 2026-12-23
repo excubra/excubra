@@ -1442,10 +1442,14 @@ func (s *Store) Setting(ctx context.Context, key string) (string, error) {
 // SetSetting stores a setting; a secret one (a token, a key) is sealed when the
 // store has a key.
 func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	return s.setSetting(ctx, s.main, key, value)
+}
+
+func (s *Store) setSetting(ctx context.Context, db execer, key, value string) error {
 	if SecretSetting(key) && value != "" {
 		value = s.Secrets.Seal(value)
 	}
-	_, err := s.main.ExecContext(ctx, `INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, key, value)
+	_, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, key, value)
 	return wrap("set setting", err)
 }
 

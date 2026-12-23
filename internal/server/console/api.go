@@ -122,6 +122,7 @@ func (s *Server) buildAttention(ctx context.Context, d statusData, now time.Time
 	}
 	out = append(out, s.failedConnectors(ctx)...)
 	out = append(out, s.staleBlocklist(d)...)
+	out = append(out, s.failedAlarms(ctx)...)
 	for i := range out {
 		out[i].Ack = ackFor(acks, out[i].Kind, out[i].ID, out[i].Since)
 	}

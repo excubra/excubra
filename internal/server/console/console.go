@@ -19,6 +19,7 @@ import (
 
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/ai"
+	"github.com/excubra/excubra/internal/server/alarm"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/catalog"
 	"github.com/excubra/excubra/internal/server/core"
@@ -61,6 +62,7 @@ type Server struct {
 	Vuln       *vuln.Service          // CVE matching, nil when off
 	Blocklist  *blocklist.Service     // the DNS sensors' list, nil when off
 	AI         *ai.Service            // assessments (ADR-0019), nil in tests
+	Alarm      *alarm.Service         // direct alarms (ADR-0029), nil in tests
 
 	pages map[string]*template.Template
 
@@ -270,6 +272,15 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/settings/outside", s.auth(s.outsideSettingsSave))
 	mux.Handle("GET /api/settings/dns", s.auth(s.apiDNSSettings))
 	mux.Handle("POST /api/settings/dns", s.auth(s.dnsSettingsSave))
+	mux.Handle("GET /api/settings/alarm", s.auth(s.apiAlarmSettings))
+	mux.Handle("POST /api/settings/alarm", s.withAlarm(s.alarmSettingsSave))
+	mux.Handle("POST /api/settings/alarm/mail", s.withAlarm(s.alarmMailSave))
+	mux.Handle("POST /api/settings/alarm/life", s.withAlarm(s.alarmLifeSave))
+	mux.Handle("POST /api/alarm/recipients", s.withAlarm(s.alarmRecipientSave))
+	mux.Handle("POST /api/alarm/recipients/{id}", s.withAlarm(s.alarmRecipientSave))
+	mux.Handle("POST /api/alarm/recipients/{id}/switch", s.withAlarm(s.alarmRecipientSwitch))
+	mux.Handle("POST /api/alarm/recipients/{id}/delete", s.withAlarm(s.alarmRecipientDelete))
+	mux.Handle("POST /api/alarm/recipients/{id}/test", s.withAlarm(s.alarmRecipientTest))
 	mux.Handle("GET /api/devices/{id}/connectors", s.auth(s.apiDeviceConnectors))
 	mux.Handle("POST /api/devices/{id}/connectors", s.auth(s.connectorCreate))
 	mux.Handle("POST /api/connectors/{id}/secret", s.auth(s.connectorSecret))
