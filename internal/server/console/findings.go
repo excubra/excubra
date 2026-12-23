@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -157,6 +158,19 @@ func fromScan(f store.Finding) bool {
 		return !strings.HasPrefix(f.Key, "connector") // the version a connector read is not the scan's
 	}
 	return false
+}
+
+// leftToDo are the open findings nobody has acknowledged: what a number on a page counts.
+func (s *Server) leftToDo(ctx context.Context, tenantID string) ([]store.Finding, error) {
+	fs, err := s.Store.OpenFindings(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	acks, err := s.Store.Acks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(fs, func(f store.Finding) bool { _, acked := acks[store.AckFinding+"/"+f.ID]; return acked }), nil
 }
 
 // apiFindings lists every open finding, worst first.

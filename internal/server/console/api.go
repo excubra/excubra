@@ -162,11 +162,10 @@ func (s *Server) apiSites(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	acks, _ := s.Store.Acks(ctx)
 	open := map[string]int{}
-	if fs, err := s.Store.OpenFindings(ctx, ""); err == nil {
+	if fs, err := s.leftToDo(ctx, ""); err == nil {
 		for _, f := range fs {
-			if _, acked := acks["finding/"+f.ID]; !acked && f.SiteID != "" {
+			if f.SiteID != "" {
 				open[f.SiteID]++
 			}
 		}
@@ -411,9 +410,9 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 	if src, ok := s.sourceOf(ctx, dev.ID); ok {
 		sc := &sourceCard{Status: s.sourceStatus(ctx, dev.ID), TokenID: src.Token.ID, LastContact: dev.LastSeen, SilentAfterMin: int(rules.SourceSilentAfter.Minutes()),
 			Silent: s.Now().Sub(dev.LastSeen) > rules.SourceSilentAfter}
-		if fs, err := s.Store.FindingsForDevice(ctx, dev.ID, s.Now()); err == nil {
+		if fs, err := s.leftToDo(ctx, dev.TenantID); err == nil {
 			for _, f := range fs {
-				if f.ResolvedAt == nil {
+				if f.DeviceID == dev.ID {
 					sc.OpenFindings++
 				}
 			}
