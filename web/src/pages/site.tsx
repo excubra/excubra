@@ -19,6 +19,7 @@ import { BoxTech } from "@/components/box-tech"
 import { TaskMenu } from "@/components/task-menu"
 import { RemoteAccessCard } from "@/components/remote-access"
 import { ScanCard } from "@/components/scan-card"
+import { SyslogCard } from "@/components/syslog-card"
 import { CanaryCard } from "@/components/canary-card"
 import { DNSCard } from "@/components/dns-card"
 import { AICard } from "@/components/ai-card"
@@ -182,7 +183,7 @@ export default function SitePage() {
         </TabsContent>
 
         <TabsContent value="technik" className="mt-4 flex flex-col gap-6">
-          <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /></div></Section>
+          <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /><SyslogCard siteId={id} tenantId={d.Tenant.ID} /></div></Section>
           <Section title="Zugang"><RemoteAccessCard siteId={id} /></Section>
           <Section title="Box">{d.Box ? <BoxTech key={[d.Box.ID, d.Box.Name, d.Box.Channel, d.Box.DiscoveryMode, d.Subnets].join("|")} box={d.Box} site={d.Site} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} /> : noBox}</Section>
           <Section title="Leitung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CutCard site={d.Site} /></div></Section>

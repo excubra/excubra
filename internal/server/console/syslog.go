@@ -269,7 +269,8 @@ func (s *Server) apiSyslogBars(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, queryStatus(err))
 		return
 	}
-	bars, err := s.Store.SyslogBars(r.Context(), q.TenantID, q.SiteID, q.Ref, q.From, q.To, syslogBarCount)
+	n := min(syslogBarCount, max(1, int(q.To.Sub(q.From)/store.SyslogSlot))) // the store counts in slots
+	bars, err := s.Store.SyslogBars(r.Context(), q.TenantID, q.SiteID, q.Ref, q.From, q.To, n)
 	if err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
