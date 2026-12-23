@@ -13,11 +13,12 @@ const LABEL: Record<string, string> = {
   ipsec_up: "Tunnel up", ipsec_down: "Tunnel down", ha_peers: "HA-Partner", licenses_expired: "Lizenzen abgelaufen", users: "Benutzer", phonenumbers: "Rufnummern",
 }
 const PREFERRED = ["cpu_pct", "mem_pct", "sessions", "ipsec_up", "users"]
+const LAST = ["backup_groups", "snapshots"] // how full a backup server is comes before how much is on it
 
 // Numbers that come once per part of a device — a node's load, a storage's
 // fill (Proxmox, ADR-0027) — carry the part's name after a dot.
 const PART: Record<string, string> = { node_cpu_pct: "CPU %", node_mem_pct: "RAM %", storage_pct: "Speicher %" }
-const FIXED: Record<string, string> = { ...LABEL, storage_max_pct: "Vollster Speicher %", guests_running: "Laufende Gäste", nodes_online: "Knoten online" }
+const FIXED: Record<string, string> = { ...LABEL, storage_max_pct: "Vollster Speicher %", guests_running: "Laufende Gäste", nodes_online: "Knoten online", backup_groups: "Gesicherte Maschinen", snapshots: "Sicherungen" }
 
 function labelOf(key: string): string | undefined {
   if (FIXED[key]) return FIXED[key]
@@ -29,7 +30,7 @@ function labelOf(key: string): string | undefined {
 // One number of a connector over time. The box samples every few minutes; the
 // server keeps the samples per day, the chart asks for 24 hours or 7 days.
 export function MetricChart({ connectorId, metrics }: { connectorId: string; metrics: Record<string, number> }) {
-  const keys = Object.keys(metrics).filter((k) => labelOf(k)).sort((a, b) => (PREFERRED.indexOf(a) + 100) % 100 - (PREFERRED.indexOf(b) + 100) % 100 || a.localeCompare(b))
+  const keys = Object.keys(metrics).filter((k) => labelOf(k)).sort((a, b) => LAST.indexOf(a) - LAST.indexOf(b) || (PREFERRED.indexOf(a) + 100) % 100 - (PREFERRED.indexOf(b) + 100) % 100 || a.localeCompare(b))
   const [key, setKey] = useState(keys[0] ?? "")
   const [range, setRange] = useState("24h")
   const q = useQuery({
