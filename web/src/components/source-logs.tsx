@@ -38,6 +38,7 @@ function kindVariant(kind: string): "destructive" | "secondary" | "outline" {
 }
 
 const LIMIT = 500
+const WIDE = "hidden sm:table-cell" // on a phone these stand under the kind
 
 /** What an application reported about itself (ADR-0023): newest first, live while the tab is open. */
 export function SourceLogs({ deviceId, note }: { deviceId: string; note: string }) {
@@ -95,8 +96,8 @@ export function SourceLogs({ deviceId, note }: { deviceId: string; note: string 
         <div className="max-h-[36rem] overflow-auto rounded-md border">
           <Table>
             <TableHeader><TableRow>
-              <TableHead>Zeit</TableHead><TableHead>Art</TableHead><TableHead>Wer</TableHead>
-              <TableHead>Adresse</TableHead><TableHead>Betroffen</TableHead><TableHead>Was</TableHead>
+              <TableHead>Zeit</TableHead><TableHead>Art</TableHead><TableHead className={WIDE}>Wer</TableHead>
+              <TableHead className={WIDE}>Adresse</TableHead><TableHead className={WIDE}>Betroffen</TableHead><TableHead className={WIDE}>Was</TableHead>
             </TableRow></TableHeader>
             <TableBody>
               {shown.length === 0 ? (
@@ -105,12 +106,13 @@ export function SourceLogs({ deviceId, note }: { deviceId: string; note: string 
                 </TableCell></TableRow>
               ) : shown.map((e: LogRow) => (
                 <TableRow key={e.eventId}>
-                  <TableCell className="whitespace-nowrap font-mono text-xs tabular-nums" title={`angekommen ${fmtDateTime(e.receivedAt)}`}>{fmtShort(e.occurredAt)}</TableCell>
-                  <TableCell><Badge variant={kindVariant(e.kind)} className="font-mono">{e.kind}</Badge></TableCell>
-                  <TableCell className="max-w-56 truncate" title={e.actor}>{e.actor || "—"}</TableCell>
-                  <TableCell className="font-mono text-xs">{e.ip || "—"}</TableCell>
-                  <TableCell className="max-w-56 truncate" title={e.target}>{e.target || "—"}</TableCell>
-                  <TableCell className="min-w-64 text-muted-foreground">{e.summary || "—"}</TableCell>
+                  <TableCell className="align-top font-mono text-xs whitespace-nowrap tabular-nums sm:align-middle" title={`angekommen ${fmtDateTime(e.receivedAt)}`}>{fmtShort(e.occurredAt)}</TableCell>
+                  <TableCell><Badge variant={kindVariant(e.kind)} className="font-mono">{e.kind}</Badge>
+                    <span className="mt-1 block text-xs whitespace-normal wrap-anywhere text-muted-foreground sm:hidden">{[e.actor, e.target, e.summary, e.ip].filter(Boolean).join(" · ")}</span></TableCell>
+                  <TableCell className={`max-w-56 truncate ${WIDE}`} title={e.actor}>{e.actor || "—"}</TableCell>
+                  <TableCell className={`font-mono text-xs ${WIDE}`}>{e.ip || "—"}</TableCell>
+                  <TableCell className={`max-w-56 truncate ${WIDE}`} title={e.target}>{e.target || "—"}</TableCell>
+                  <TableCell className={`min-w-64 text-muted-foreground ${WIDE}`}>{e.summary || "—"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
