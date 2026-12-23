@@ -129,14 +129,27 @@ func (s *Store) AlarmRecipient(ctx context.Context, id string) (AlarmRecipient, 
 	return r, wrap("alarm recipient", err)
 }
 
-// SaveAlarmRecipient adds a recipient or changes one; what became of the last
-// messages is not touched.
-func (s *Store) SaveAlarmRecipient(ctx context.Context, r AlarmRecipient) error {
-	_, err := s.main.ExecContext(ctx, `INSERT INTO alarm_recipients (id, name, channel, address, enabled, hours, created_at, active_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+// SaveAlarmRecipient adds a recipient or changes one, in one step with their access
+// token: nil keeps the stored one, "" forgets it. What became of the last messages is
+// not touched.
+func (s *Store) SaveAlarmRecipient(ctx context.Context, r AlarmRecipient, token *string) error {
+	tx, err := s.main.BeginTx(ctx, nil)
+	if err != nil {
+		return wrap("save alarm recipient", err)
+	}
+	defer tx.Rollback() //nolint:errcheck
+	if _, err := tx.ExecContext(ctx, `INSERT INTO alarm_recipients (id, name, channel, address, enabled, hours, created_at, active_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, channel = excluded.channel, address = excluded.address, enabled = excluded.enabled,
 			hours = excluded.hours, active_from = excluded.active_from`,
-		r.ID, r.Name, r.Channel, r.Address, boolInt(r.Enabled), r.Hours.String(), ts(r.CreatedAt), ts(r.ActiveFrom))
-	return wrap("save alarm recipient", err)
+		r.ID, r.Name, r.Channel, r.Address, boolInt(r.Enabled), r.Hours.String(), ts(r.CreatedAt), ts(r.ActiveFrom)); err != nil {
+		return wrap("save alarm recipient", err)
+	}
+	if token != nil {
+		if err := s.setSetting(ctx, tx, AlarmTokenSetting(r.ID), *token); err != nil {
+			return err
+		}
+	}
+	return wrap("save alarm recipient", tx.Commit())
 }
 
 // DeleteAlarmRecipient removes a recipient with their messages and token.

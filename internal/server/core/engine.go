@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
@@ -60,6 +61,8 @@ type Engine struct {
 	// Loc is the house's time zone: "outside working hours" for the source rules
 	// (ADR-0023) means its clock. nil = UTC.
 	Loc *time.Location
+
+	ticked atomic.Int64 // when the last tick went through, unix nanoseconds
 
 	mu      sync.Mutex
 	m       *state.Machine
@@ -941,7 +944,11 @@ func (e *Engine) Tick(ctx context.Context) error {
 		ev.Device = &event.DeviceRef{IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, LastSeen: &last}
 		events = append(events, ev)
 	}
-	return e.settle(ctx, events)
+	if err := e.settle(ctx, events); err != nil {
+		return err
+	}
+	e.ticked.Store(e.Now().UnixNano())
+	return nil
 }
 
 // blindSites are the sites where nobody was looking for the whole of the last day:

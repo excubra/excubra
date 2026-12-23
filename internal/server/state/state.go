@@ -386,8 +386,17 @@ func (m *Machine) QuietUntil(hostID string, at time.Time) time.Time {
 // HeldBy says why nobody was told about a silent box and until when: ByMaintenance,
 // ByQuiet, or "" when it was told or is not silent.
 func (m *Machine) HeldBy(boxID string, at time.Time) (string, time.Time) {
+	if b, ok := m.boxes[boxID]; !ok || !b.Held {
+		return "", time.Time{}
+	}
+	return m.MayBeAway(boxID, at)
+}
+
+// MayBeAway says why nobody would be told if a box were silent now, and until when:
+// ByMaintenance, ByQuiet or "". It asks nothing about whether the box is silent.
+func (m *Machine) MayBeAway(boxID string, at time.Time) (string, time.Time) {
 	b, ok := m.boxes[boxID]
-	if !ok || !b.Held {
+	if !ok {
 		return "", time.Time{}
 	}
 	by, until := "", time.Time{}
@@ -619,7 +628,7 @@ func (m *Machine) tellSilent(at time.Time) []event.Event {
 		if !b.Held || !b.Assigned() {
 			continue
 		}
-		if by, _ := m.HeldBy(b.ID, at); by != "" {
+		if by, _ := m.MayBeAway(b.ID, at); by != "" {
 			continue
 		}
 		b.Held = false

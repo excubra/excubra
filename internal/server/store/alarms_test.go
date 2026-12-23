@@ -57,8 +57,8 @@ func TestAlarmMessagesAndRecipients(t *testing.T) {
 	t0 := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	week := hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "08:00", To: "17:00"}}
 	r := AlarmRecipient{ID: "rcp_1", Name: "Bereitschaft", Channel: AlarmMail, Address: "alarm@muster.example", Enabled: true, Hours: week, CreatedAt: t0, ActiveFrom: t0}
-	must(t, s.SaveAlarmRecipient(ctx, r))
-	must(t, s.SetSetting(ctx, AlarmTokenSetting("rcp_1"), "tk_muster"))
+	token := "tk_muster"
+	must(t, s.SaveAlarmRecipient(ctx, r, &token))
 	must(t, s.OpenAlarmProblem(ctx, AlarmProblem{EventID: "evt_1", Kind: "box", TargetID: "box_1", TenantID: "ten_a", Since: t0, ReportedAt: t0, WaitFrom: t0}, true))
 	must(t, s.AddAlarmMessage(ctx, AlarmMessage{ID: "alm_1", RecipientID: "rcp_1", Kind: AlarmRaised, CreatedAt: t0}, []string{"evt_1"}))
 	// the same thing to the same person: the store refuses, and leaves no message behind
@@ -78,7 +78,10 @@ func TestAlarmMessagesAndRecipients(t *testing.T) {
 		t.Fatalf("after two failures: %+v", got)
 	}
 	r.Name = "Bereitschaft Süd"
-	must(t, s.SaveAlarmRecipient(ctx, r)) // a change keeps the message and what is known about the failure
+	must(t, s.SaveAlarmRecipient(ctx, r, nil)) // a change keeps the token, the message and what is known about the failure
+	if tok, _ := s.Setting(ctx, AlarmTokenSetting("rcp_1")); tok != token {
+		t.Fatalf("token after a change: %q", tok)
+	}
 	if got, _ = s.AlarmRecipient(ctx, "rcp_1"); got.Name != r.Name || got.FailingSince == nil {
 		t.Fatalf("after a change: %+v", got)
 	}
