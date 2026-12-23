@@ -95,7 +95,7 @@ func viewBackups(c store.Connector, cons []store.Connector, now time.Time) *back
 	return v
 }
 
-func viewConnector(c store.Connector) connectorView {
+func viewConnector(c store.Connector, now time.Time) connectorView {
 	v := connectorView{ID: c.ID, DeviceID: c.DeviceID, Kind: c.Kind, KindLabel: ConnectorLabel(c.Kind), URL: c.URL, SealedBy: strings.TrimPrefix(c.SealedBy, "console:"), SealedAt: c.SealedAt,
 		IntervalS: c.IntervalS, TLSFingerprint: c.TLSFingerprint, SeenFingerprint: c.SeenFingerprint, Disabled: c.Disabled, LastOK: c.LastOK, LastError: c.LastError, LastAt: c.LastAt,
 		Facts: c.Facts, FactsAt: c.FactsAt, Metrics: c.Metrics}
@@ -110,6 +110,8 @@ func viewConnector(c store.Connector) connectorView {
 		v.Class = "paused"
 	case c.LastOK == nil:
 		v.Class = "pending"
+	case *c.LastOK && c.LastAt != nil && now.Sub(*c.LastAt) > max(3*time.Duration(c.IntervalS)*time.Second, 15*time.Minute):
+		v.Class = "stale" // it went well, but that was long ago: the box is silent, or stuck
 	case *c.LastOK:
 		v.Class = "ok"
 	default:
@@ -226,7 +228,7 @@ func (s *Server) apiDeviceConnectors(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cons {
 		var forwards *forwardsView
 		forwards, c.Facts = s.connectorForwards(ctx, c)
-		v := viewConnector(c)
+		v := viewConnector(c, s.Now())
 		v.Forwards = forwards
 		if c.Kind == wire.ConnectorPBS && len(c.Facts) > 0 {
 			tenant, err := s.Store.Connectors(ctx, c.TenantID)

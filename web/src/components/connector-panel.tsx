@@ -57,6 +57,7 @@ export function ConnectorPanel({ deviceId }: { deviceId: string }) {
 
 const CLASS_LABEL: Record<ConnectorView["class"], { label: string; cls: string }> = {
   ok: { label: "liest", cls: "border-primary/40 text-primary" },
+  stale: { label: "keine neue Lesung", cls: "border-foreground/40 text-foreground" },
   failed: { label: "gestört", cls: "border-destructive/40 text-destructive" },
   paused: { label: "pausiert", cls: "text-muted-foreground" },
   pending: { label: "wartet auf die Box", cls: "text-muted-foreground" },
