@@ -68,6 +68,14 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   Box gesehen hat; sie legen nie eines an. Der Proxmox Backup Server (ADR-0034) wird
   mit DatastoreAudit gelesen; ein Token, das mehr darf, lehnt die Box ab. „Hat keine
   Sicherung“ sagt EX0 nur, wenn Backup-Server und Hypervisor vollständig gelesen sind.
+- Geräte-Logs (ADR-0030) sind je Standort aus, bis ein Mensch sie mit Einwilligung des
+  Kunden einschaltet. Sie gehen nie an eine KI, den MCP, die Status-API oder das CRM und
+  stehen nicht in der Sicherung.
+- Alarme an Menschen (ADR-0029) richtet nur ein Mensch in der Konsole ein. Ohne
+  Verschlüsselung geht nichts ins Internet, auch kein Webhook (`internal/server/ownnet`).
+- Jede Route der Konsole steht mit ihrer Rolle in `internal/server/console/routes.go`
+  (ADR-0033). Was Zugang gibt, Daten hinausschickt oder nicht zurückzunehmen ist, gehört
+  dem Admin.
 - Eine Box tritt nur NetBird-Stacks der Domain bei, für die sie eingerichtet wurde
   (ADR-0026): Der Server prüft die Adresse vorab, die Box prüft sie nach ihrem eigenen
   Vermerk noch einmal.
