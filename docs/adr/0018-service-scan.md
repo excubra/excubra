@@ -216,6 +216,11 @@ wants. The tool is now the product: open, announced, with the customer's consent
    devices (it is not in their path), and anything on a switch port it does not
    share — the decoys are the answer to that, because a scanner that reaches the
    subnet reaches the box.
+   *Amended 2026-12-23:* a signal that opened as a remark and grows into something urgent
+   alerts a second time, once. Password guessing that starts slowly used to turn high
+   without anybody hearing of it, and since ADR-0029 an alarm depends on that event.
+   While it goes on it stays urgent: an attack let through once is not a remark because
+   the next try was blocked.
    *Amended 2026-12-22:* a decoy port that could not be bound is tried again after
    ten minutes, and at once when the box has another address; so far it stayed
    closed until the configuration changed. Not every 30 seconds with the other

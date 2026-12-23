@@ -198,7 +198,7 @@ func (e *Engine) sourceSoftware(ctx context.Context, dev store.Device, st Source
 	for _, f := range found {
 		// updates that wait become urgent while their finding is open
 		was, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key)
-		if f.Severity == rules.High && (errors.Is(err, store.ErrNotFound) || err == nil && was.Severity != rules.High) {
+		if errors.Is(err, store.ErrNotFound) && f.Severity == rules.High || err == nil && turnedUrgent(was, f) {
 			alerts = append(alerts, e.appAlert(dev, f, now))
 		}
 		current = append(current, e.storeFinding(dev, SourceAppUpdates, f))
@@ -263,7 +263,7 @@ func (e *Engine) sourceTick(ctx context.Context, now time.Time) []event.Event {
 
 // appFinding opens or refreshes a finding from what a source reported. additive
 // findings count their events over their life; the counting rules bring their
-// own count. The alert goes out once, when the finding opens.
+// own count. The alert goes out when the finding opens, and once more when it turns urgent.
 func (e *Engine) appFinding(ctx context.Context, dev store.Device, source string, f rules.Finding, additive bool, now time.Time) []event.Event {
 	prev, perr := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key)
 	if perr == nil && additive {
@@ -278,7 +278,7 @@ func (e *Engine) appFinding(ctx context.Context, dev store.Device, source string
 		e.Log.Error("source: finding", "device", dev.ID, "rule", f.Rule, "err", err)
 		return nil
 	}
-	if perr == nil {
+	if perr == nil && !turnedUrgent(prev, f) {
 		return nil
 	}
 	e.Log.Warn("source", "device", dev.ID, "name", dev.Hostname, "rule", f.Rule, "key", f.Key)

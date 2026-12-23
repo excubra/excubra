@@ -1640,6 +1640,9 @@ func (e *Engine) absorbSignals(ctx context.Context, site store.Site, box store.B
 				}
 			}
 		}
+		if perr == nil && prev.Severity == rules.High {
+			f.Severity = rules.High // an incident does not get milder while it goes on
+		}
 		ev, _ := json.Marshal(f.Evidence)
 		fnd := store.Finding{ID: id.New("fnd"), TenantID: site.TenantID, SiteID: site.ID, DeviceID: dev.ID, ConnectorID: SourceSignal,
 			Rule: f.Rule, Key: f.Key, Severity: f.Severity, Title: f.Title, Detail: f.Detail, Evidence: ev}
@@ -1647,7 +1650,7 @@ func (e *Engine) absorbSignals(ctx context.Context, site store.Site, box store.B
 			e.Log.Error("signal: finding", "device", dev.ID, "err", err)
 			continue
 		}
-		if perr == nil {
+		if perr == nil && !turnedUrgent(prev, f) {
 			continue // still going on; the finding carries the count, the event was sent when it opened
 		}
 		e.Log.Warn("signal", "site", site.ID, "kind", sg.Kind, "ip", sg.IP, "mac", sg.MAC, "port", sg.Port, "count", sg.Count, "device", dev.ID)
@@ -1659,10 +1662,17 @@ func (e *Engine) absorbSignals(ctx context.Context, site store.Site, box store.B
 		}
 		al.TenantID, al.SiteID, al.BoxID, al.DeviceID = site.TenantID, site.ID, box.ID, dev.ID
 		al.Device = &event.DeviceRef{IP: dev.IP, MAC: dev.MAC, Vendor: dev.Vendor, Hostname: dev.Hostname}
-		al.Details = map[string]any{"kind": sg.Kind, "rule": f.Rule, "title": f.Title, "info": signalInfo(sg), "ip": sg.IP, "mac": sg.MAC, "port": sg.Port, "count": sg.Count, "detail": sg.Detail}
+		al.Details = map[string]any{"kind": sg.Kind, "rule": f.Rule, "key": f.Key, "title": f.Title, "info": signalInfo(sg), "ip": sg.IP, "mac": sg.MAC, "port": sg.Port, "count": sg.Count, "detail": sg.Detail}
 		events = append(events, al)
 	}
 	return events
+}
+
+// turnedUrgent reports whether an open finding is urgent only now. What began as a remark
+// (a few wrong passwords) told nobody; when it grows into an attack, somebody has to hear
+// of it, once.
+func turnedUrgent(prev store.Finding, f rules.Finding) bool {
+	return f.Severity == rules.High && prev.Severity != rules.High
 }
 
 // additiveSignal reports whether a kind counts events (which add up over the

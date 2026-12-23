@@ -1414,6 +1414,31 @@ func TestSignalsBecomeAlertsAndFindings(t *testing.T) {
 		t.Fatal("the remote source became a device of the LAN")
 	}
 
+	// guessing that starts slowly is a remark first; it alerts again when it turns urgent, once
+	f.pub.reset()
+	var severities []string
+	for range 4 {
+		beat(wire.Heartbeat{Signals: []wire.Signal{{Kind: wire.SignalFGTVPNFail, DeviceID: fgt.ID, IP: "203.0.113.77", Count: 9, Detail: "muster", FirstAt: f.now, LastAt: f.now}}})
+	}
+	for _, ev := range f.pub.events {
+		severities = append(severities, string(ev.Severity))
+	}
+	if got := strings.Join(severities, " "); got != string(event.Warning+" "+event.Critical) || f.pub.events[1].Details["key"] != "203.0.113.77" {
+		t.Fatalf("a slow start: alerts %q %+v", got, f.pub.events)
+	}
+
+	// an attack the firewall let through once stays urgent while it goes on, and alerts once
+	f.pub.reset()
+	for _, action := range []string{"detected", "dropped", "detected"} {
+		beat(wire.Heartbeat{Signals: []wire.Signal{{Kind: wire.SignalFGTIPS, DeviceID: fgt.ID, IP: "203.0.113.78", Count: 1, Detail: "Muster.Attack|medium|" + action, FirstAt: f.now, LastAt: f.now}}})
+		if fd, err := f.st.OpenFinding(ctx, fgt.ID, "signal.fgt_ips", "Muster.Attack"); err != nil || fd.Severity != "high" {
+			t.Fatalf("after %q: %+v %v", action, fd, err)
+		}
+	}
+	if got := f.pub.types(); got != "security.alert" {
+		t.Fatalf("an attack that is let through again: %q", got)
+	}
+
 	// a quiet day resolves the incidents, the switch turns the decoys off
 	f.now = f.now.Add(25 * time.Hour)
 	must(t, f.eng.Tick(ctx))
