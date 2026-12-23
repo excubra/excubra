@@ -264,11 +264,11 @@ func forwardFindings(in Input) []Finding {
 		who, from := "für jede Adresse im Internet", "aus dem Internet"
 		if f.Reach != ReachInternet {
 			d.severity = better(d.severity)
-			who, from = "begrenzt nur nach Land ("+strings.Join(f.Sources, ", ")+")", "aus einem ganzen Land"
+			who, from = "nur nach Land begrenzt: "+orDash(strings.Join(f.Sources, ", ")), "aus einem ganzen Land"
 		}
 		title := fmt.Sprintf("%s auf %s %s erreichbar", d.what, orDash(f.Int), from)
-		detail := fmt.Sprintf("Die Firewall reicht %s an %s weiter, %s (Freigabe „%s“).", f.Outside(), f.Inside(), who, f.Name)
-		advice := " Zugriff über VPN legen oder die Quelle in der Regel auf bekannte Adressen begrenzen."
+		detail := fmt.Sprintf("Die Firewall reicht %s an %s weiter (Freigabe „%s“), %s.", f.Outside(), f.Inside(), f.Name, who)
+		advice := " Zugriff über VPN legen oder die Firewallregel auf bekannte Quelladressen begrenzen."
 		if d.rule == "fgt.forward_all" {
 			all := "Alle Ports"
 			if f.IntPorts != "" {
@@ -276,7 +276,7 @@ func forwardFindings(in Input) []Finding {
 			}
 			title = fmt.Sprintf("%s von %s %s erreichbar", all, orDash(f.Int), from)
 			d.risk = "Damit steht jeder Dienst des Geräts im Internet, auch einer, der später dazukommt."
-			advice = " In der Regel nur die Dienste zulassen, die gebraucht werden."
+			advice = " Die Firewallregel auf die Dienste begrenzen, die gebraucht werden."
 		} else if lo, hi := portRange(f.IntPorts); lo != hi {
 			detail += fmt.Sprintf(" In diesem Bereich liegt Port %d.", d.port)
 		}

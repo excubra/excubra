@@ -52,10 +52,10 @@ func TestForwardRulesOnWhatTheReaderReports(t *testing.T) {
 	if want := "Remotedesktop auf 192.168.1.19 aus dem Internet erreichbar"; got[1].Title != want {
 		t.Errorf("title %q, want %q", got[1].Title, want)
 	}
-	if want := "Die Firewall reicht 203.0.113.5:33890 an 192.168.1.19:3389 weiter, für jede Adresse im Internet (Freigabe „RDP Buchhaltung“). RDP wird rund um die Uhr mit Passwortlisten angegangen und ist das häufigste Einfallstor für Verschlüsselungstrojaner. Zugriff über VPN legen oder die Quelle in der Regel auf bekannte Adressen begrenzen. Ist das so gewollt und abgesichert: quittieren."; got[1].Detail != want {
+	if want := "Die Firewall reicht 203.0.113.5:33890 an 192.168.1.19:3389 weiter (Freigabe „RDP Buchhaltung“), für jede Adresse im Internet. RDP wird rund um die Uhr mit Passwortlisten angegangen und ist das häufigste Einfallstor für Verschlüsselungstrojaner. Zugriff über VPN legen oder die Firewallregel auf bekannte Quelladressen begrenzen. Ist das so gewollt und abgesichert: quittieren."; got[1].Detail != want {
 		t.Errorf("detail\n%q, want\n%q", got[1].Detail, want)
 	}
-	if want := "Datenbank auf 192.168.1.20 aus einem ganzen Land erreichbar"; got[2].Title != want || !strings.Contains(got[2].Detail, "begrenzt nur nach Land (Deutschland (DE))") {
+	if want := "Datenbank auf 192.168.1.20 aus einem ganzen Land erreichbar"; got[2].Title != want || !strings.Contains(got[2].Detail, "nur nach Land begrenzt: Deutschland (DE).") {
 		t.Errorf("title %q, want %q; %s", got[2].Title, want, got[2].Detail)
 	}
 }
@@ -99,7 +99,7 @@ func TestForwardRules(t *testing.T) {
 		{"every port", fwd(`,"proto":"any","ext_ports":"","int_ports":""`), nil, "forward_all high", "Die Firewall reicht 203.0.113.5 an 192.168.1.19 weiter"},
 		{"nearly every port", fwd(ports("1024-65535", "1024-65535")), nil, "forward_all high", ""},
 		{"every port for a country", fwd(`,"proto":"any","ext_ports":"","int_ports":"","reach":"restricted","geo":true,"sources":["DE"]`), nil, "forward_all medium", ""},
-		{"RDP for a country", fwd(ports("3389", "3389") + `,"reach":"restricted","geo":true,"sources":["Deutschland (DE)"]`), nil, "forward_rdp medium", "begrenzt nur nach Land (Deutschland (DE))"},
+		{"RDP for a country", fwd(ports("3389", "3389") + `,"reach":"restricted","geo":true,"sources":["Deutschland (DE)"]`), nil, "forward_rdp medium", "nur nach Land begrenzt: Deutschland (DE)."},
 		{"SSH for a country", fwd(ports("22", "22") + `,"reach":"restricted","geo":true`), nil, "forward_ssh low", ""},
 		{"RDP for known addresses", fwd(ports("3389", "3389") + `,"reach":"restricted","sources":["Zentrale (198.51.100.10)"]`), nil, "", ""},
 		{"RDP for a country, after a login", fwd(ports("3389", "3389") + `,"reach":"restricted","geo":true,"login":true`), nil, "", ""},
