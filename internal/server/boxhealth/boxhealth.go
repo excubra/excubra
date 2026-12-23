@@ -141,6 +141,8 @@ const (
 type Verdict struct {
 	State  string  `json:"state"`
 	Points []Point `json:"points"`
+	// SupportUntil is the last day of the distribution's support, "" if nobody knows.
+	SupportUntil string `json:"support_until,omitempty"`
 }
 
 // Point is one thing a person should look at.
@@ -152,7 +154,7 @@ type Point struct {
 
 // Judge says what about a box needs a person.
 func Judge(in Input) Verdict {
-	v := Verdict{State: Unknown, Points: []Point{}}
+	v := Verdict{State: Unknown, Points: []Point{}, SupportUntil: in.EOL.Date}
 	add := func(key string, since *time.Time, format string, a ...any) {
 		v.Points = append(v.Points, Point{Key: key, Text: fmt.Sprintf(format, a...), Since: since})
 	}

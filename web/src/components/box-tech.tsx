@@ -3,6 +3,7 @@ import { useNavigate } from "react-router"
 import { useMutation } from "@tanstack/react-query"
 import { Ban, Box as BoxIcon, HardDrive, Headset, KeyRound, MapPin, MoreHorizontal, SlidersHorizontal, Tag, Trash2, TriangleAlert, Wifi, WifiOff } from "lucide-react"
 import { toast } from "sonner"
+import { BoxSystem, pointed } from "@/components/box-system"
 import { CardHead, Fact, Fold } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { CopyId } from "@/components/copy"
@@ -41,7 +42,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
     onError: (e) => toast.error(e.message),
   })
   const changed = v.name !== saved.name || v.channel !== saved.channel || v.mode !== saved.mode || v.subs !== saved.subs
-  const cls = boxClass(box.State.Status, box.State.LastHeartbeat, box.HeldBy), linked = box.NetbirdOpStatus === "connected", free = box.DiskFreeBytes, full = !!box.DiskTotalBytes && free / box.DiskTotalBytes < 0.1
+  const cls = boxClass(box.State.Status, box.State.LastHeartbeat, box.HeldBy), linked = box.NetbirdOpStatus === "connected", free = box.DiskFreeBytes, full = pointed(box.Health, "disk")
   const old = !!box.Caps?.length && !box.Caps.includes("CAP_NET_BIND_SERVICE")
   const options = sites.map((s) => ({ id: s.ID, label: `${tenantNames[s.TenantID] ?? ""} · ${s.Name}` })).sort((a, b) => a.label.localeCompare(b.label, "de"))
   return (
@@ -55,6 +56,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
         bar={box.DiskTotalBytes ? [{ n: Math.round((1 - free / box.DiskTotalBytes) * 100), tone: full ? "bad" : "plain", label: "% belegt" }, { n: Math.round((free / box.DiskTotalBytes) * 100), tone: "none", label: "% frei" }] : undefined} />
     </StatGrid>
     <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
+      <div className="grid gap-4">
       <Card>
         <CardHead icon={BoxIcon} title="Box" badge={<CopyId id={box.ID} label="Kennung der Box" />} action={
           <DropdownMenu>
@@ -80,7 +82,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           <Fact k="Netz">{box.LAN?.length ? <span className="font-mono text-[13px]">{box.LAN.join(", ")}</span> : none("noch nicht gemeldet")}</Fact>
           <Fact k="Adresse">{box.LANIP ? <span className="font-mono text-[13px]">{box.LANIP}</span> : none("–")}</Fact>
           <Fold title="Technische Angaben">
-            <Fact k="System" mono>{platform(box.OS, box.Arch)}</Fact>
+            <Fact k="Plattform" mono>{platform(box.OS, box.Arch)}</Fact>
             <Fact k="Angemeldet">{fmtDateTime(box.EnrolledAt)}</Fact>
             <Fact k={<span className="flex items-center gap-1.5">VPN-Domains<Hint>Nur Stacks dieser Domains tritt die Box bei, egal was der Server ihr gibt. Der Vermerk liegt auf der Box.</Hint></span>} mono>{box.OverlayDomains?.join(", ") || "–"}</Fact>
             <Fact k="Köder-Ports" mono>{box.Canary?.join(", ") || "–"}</Fact>
@@ -92,6 +94,8 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           </Fold>
         </CardContent>
       </Card>
+      <BoxSystem box={box} />
+      </div>
       <div className="grid gap-4">
         <Card className={now ? "" : "ring-2 ring-primary/50"}>
           <CardHead icon={MapPin} title="Standort" />
