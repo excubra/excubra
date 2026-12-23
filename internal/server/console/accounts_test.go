@@ -684,3 +684,38 @@ func TestOtherSessionsEnd(t *testing.T) {
 		t.Errorf("elsewhere: %d", status)
 	}
 }
+
+// With many receivers of webhooks the address is the password: whoever has it can post
+// there. Only an admin sees it, so the log that a technician reads names the host.
+func TestTheAuditLogKeepsWebhookAddresses(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx, now := context.Background(), time.Now()
+	// written by a server that had only one kind of account
+	must(t, f.st.Audit(ctx, now, "console:u", "webhook.create", "tgt_old", "Alt https://user:geheim@alt.example/hooks/geheim"))
+	target := url.Values{"name": {"Chat"}, "url": {"https://chat.example/hooks/geheim?key=geheim"}, "enabled": {"1"}}
+	if status, body, _ := f.post("/api/webhooks", target, true); status != http.StatusOK {
+		t.Fatalf("create: %d %s", status, body)
+	}
+	hooks, err := f.st.WebhookTargets(ctx)
+	must(t, err)
+	if status, body, _ := f.post("/api/webhooks/"+hooks[0].ID, target, true); status != http.StatusOK {
+		t.Fatalf("update: %d %s", status, body)
+	}
+	tech := f.browser()
+	tech.setUp(f.invite("bert", store.UserTechniker).Code, now)
+	if status, _ := tech.get("/api/webhooks"); status != http.StatusForbidden {
+		t.Fatalf("a technician reads the targets: %d", status)
+	}
+	_, body := tech.get("/api/audit")
+	if strings.Contains(body, "geheim") || !strings.Contains(body, "Alt https://alt.example") || strings.Count(body, "Chat https://chat.example") != 2 {
+		t.Errorf("the log: %s", body)
+	}
+	rows, err := f.st.AuditEntries(ctx, 100, 0)
+	must(t, err)
+	for _, r := range rows {
+		if r.Target == hooks[0].ID && strings.Contains(r.Summary, "geheim") {
+			t.Errorf("stored: %s", r.Summary)
+		}
+	}
+}

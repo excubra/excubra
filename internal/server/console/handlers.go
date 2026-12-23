@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -1207,6 +1208,20 @@ func validTargetForm(r *http.Request) (string, string, string, error) {
 	return name, u, scope, nil
 }
 
+var webAddress = regexp.MustCompile(`https?://\S+`)
+
+// onlyHosts cuts the web addresses in a text down to their host. With many receivers the
+// path is the password, and everybody with an account reads the audit log (ADR-0033).
+func onlyHosts(text string) string {
+	return webAddress.ReplaceAllStringFunc(text, func(a string) string {
+		u, err := url.Parse(a)
+		if err != nil {
+			return "…"
+		}
+		return u.Scheme + "://" + u.Host
+	})
+}
+
 func (s *Server) webhookCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	name, u, scope, err := validTargetForm(r)
@@ -1219,7 +1234,7 @@ func (s *Server) webhookCreate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	_ = s.Store.Audit(ctx, s.Now(), actor(r), "webhook.create", t.ID, name+" "+u)
+	_ = s.Store.Audit(ctx, s.Now(), actor(r), "webhook.create", t.ID, onlyHosts(name+" "+u))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "Ziel angelegt. Das Secret wird nur einmal angezeigt.", "secret": t.Secret, "name": name})
 }
 
@@ -1245,7 +1260,7 @@ func (s *Server) webhookUpdate(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	_ = s.Store.Audit(ctx, s.Now(), actor(r), "webhook.update", t.ID, fmt.Sprintf("%s %s enabled=%v rotated=%v", name, u, t.Enabled, rotated != ""))
+	_ = s.Store.Audit(ctx, s.Now(), actor(r), "webhook.update", t.ID, onlyHosts(fmt.Sprintf("%s %s enabled=%v rotated=%v", name, u, t.Enabled, rotated != "")))
 	if rotated == "" {
 		s.flash(w, r, "Ziel gespeichert.", "/webhooks")
 		return

@@ -801,6 +801,9 @@ func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
 	out := make([]auditRowAPI, 0, len(rows))
 	for _, e := range rows {
 		name, href := names(e.Target)
+		if strings.HasPrefix(e.Action, "webhook.") {
+			e.Summary = onlyHosts(e.Summary) // entries of older servers have the whole address
+		}
 		if of := windows[e.Target]; of != "" {
 			name, href = names(of)
 			_, until, _ := strings.Cut(e.Summary, " until ")
