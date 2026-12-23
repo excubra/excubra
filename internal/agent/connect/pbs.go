@@ -31,6 +31,7 @@ type pbs struct{}
 const (
 	pbsMaxStores     = 16
 	pbsMaxNamespaces = 50 // per datastore
+	pbsMaxBroken     = 5  // namespaces of a datastore named one by one when they do not answer
 	pbsMaxGroups     = 400
 	pbsMaxJobs       = 40
 	pbsGroupsPerRead = 40 // machines whose list of backups is asked in one read

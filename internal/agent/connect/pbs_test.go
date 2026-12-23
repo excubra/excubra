@@ -59,6 +59,8 @@ func newFakePBS(t *testing.T) *fakePBS {
 		data, ok := f.data[path]
 		f.mu.Unlock()
 		switch {
+		case refused && code == 0:
+			panic(http.ErrAbortHandler) // the connection breaks
 		case refused:
 			w.WriteHeader(code)
 		case !ok:
@@ -743,6 +745,33 @@ func TestPBSFactsFit(t *testing.T) {
 	}
 	if pbsMachine(t, facts, "main", "vm/101")["bad"] == nil || pbsMachine(t, facts, "main", "vm/104")["next"] == nil {
 		t.Fatal("the ones that need a look are there")
+	}
+}
+
+// A backup server with a namespace per customer that breaks in the middle of a read: what
+// it did not answer is said in a few words. Facts above the bound are dropped whole, and
+// with them "_unread", so every open finding about this server would close.
+func TestPBSFactsFitWhenNothingAnswers(t *testing.T) {
+	f := archiv(t)
+	stores := []map[string]any{}
+	for _, s := range []string{"main", "standort-nord", "standort-sued"} {
+		stores = append(stores, map[string]any{"store": s})
+		ns := []map[string]any{}
+		for i := range pbsMaxNamespaces {
+			name := fmt.Sprintf("kunden/muster-%02d-gmbh/server", i)
+			ns = append(ns, map[string]any{"ns": name})
+			f.refuse("/admin/datastore/"+s+"/groups"+pbsIn(name, nil), 0)
+		}
+		f.set("/admin/datastore/"+s+"/namespace", ns)
+	}
+	f.set("/admin/datastore", stores)
+	facts := f.mustRead(map[string]string{}, pveNow) // read checks the size
+	late := rules.Finding{Rule: "pbs.backup_late", Key: "main/kunden/muster-07-gmbh/server/vm/101"}
+	if !rules.Unread(rules.Input{Kind: wire.ConnectorPBS, Facts: facts, Now: pveNow}, late) {
+		t.Fatalf("a machine nobody could look at is judged: %v", facts["_unread"])
+	}
+	if n := len(facts["problems"].([]any)); n == 0 || n > 20 {
+		t.Fatalf("%d problems: %v", n, facts["problems"])
 	}
 }
 

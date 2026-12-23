@@ -147,6 +147,8 @@ func (r *pbsReading) storeGroups(s *pbsStoreFact) []*pbsGroupFact {
 	var out []*pbsGroupFact
 	read := 0
 	var refused error
+	var broken []string
+	var why []error
 	for _, n := range list {
 		if !pbsNamespace.MatchString(n.NS) {
 			continue
@@ -158,7 +160,7 @@ func (r *pbsReading) storeGroups(s *pbsStoreFact) []*pbsGroupFact {
 				refused = err // the root above the one namespace this token is for
 				continue
 			}
-			r.miss("groups@"+part, err)
+			broken, why = append(broken, "groups@"+part), append(why, err)
 			continue
 		}
 		read++
@@ -168,6 +170,13 @@ func (r *pbsReading) storeGroups(s *pbsStoreFact) []*pbsGroupFact {
 			}
 			out = append(out, &pbsGroupFact{ID: g.Type + "/" + g.ID, Store: s.Name, NS: n.NS, Name: pveText(g.Comment, pveNameLen), Last: pbsTime(int64(g.Last)), Count: int(g.Count), last: int64(g.Last)})
 		}
+	}
+	if len(broken) > pbsMaxBroken {
+		// one word for all of them: fifty reasons would not leave room for the rest
+		broken, why = []string{"groups@" + s.Name}, []error{fmt.Errorf("%d namespaces did not answer: %w", len(broken), why[0])}
+	}
+	for i, part := range broken {
+		r.miss(part, why[i])
 	}
 	if refused != nil && (read == 0 || r.all) {
 		r.miss("groups@"+s.Name, refused)
