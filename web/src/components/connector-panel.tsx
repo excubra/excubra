@@ -59,7 +59,7 @@ const CLASS_LABEL: Record<ConnectorView["class"], { label: string; cls: string }
   ok: { label: "liest", cls: "border-primary/40 text-primary" },
   failed: { label: "gestört", cls: "border-destructive/40 text-destructive" },
   paused: { label: "pausiert", cls: "text-muted-foreground" },
-  pending: { label: "wartet auf erste Lesung", cls: "text-muted-foreground" },
+  pending: { label: "wartet auf die Box", cls: "text-muted-foreground" },
 }
 
 const METRIC_LABEL: Record<string, (v: number) => string> = {
