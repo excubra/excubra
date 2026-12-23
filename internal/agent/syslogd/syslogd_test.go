@@ -364,6 +364,19 @@ func TestDiskThatIsNearlyFullIsLeftAlone(t *testing.T) {
 	}
 }
 
+// Before the first batch its directory is not there. What is free is known all the
+// same, or the first file is written to a disk that has no room.
+func TestFreeSpaceIsKnownBeforeTheDirectoryIsThere(t *testing.T) {
+	dir := t.TempDir()
+	want, known := diskFree(dir)
+	if !known || want == 0 {
+		t.Skip("this disk does not say what is free")
+	}
+	if got, known := diskFree(filepath.Join(dir, spoolDir)); !known || got == 0 {
+		t.Fatalf("free: %d, known: %v", got, known)
+	}
+}
+
 func TestPumpStuckInARequestDoesNotFillTheMemory(t *testing.T) {
 	c, _, _ := collector(t, "")
 	big := bytes.Repeat([]byte{0}, 1<<20)
