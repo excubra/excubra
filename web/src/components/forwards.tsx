@@ -4,7 +4,7 @@ import { Fold } from "@/components/card-head"
 import { Hint } from "@/components/hint"
 import { Level, Sign, type Icon } from "@/components/sign"
 import type { ExposedView, ForwardView, ForwardsView } from "@/lib/api"
-import { count } from "@/lib/format"
+import { count, fmtShort } from "@/lib/format"
 
 // What a firewall publishes to the internet (ADR-0015 §9), read from its own rules: one
 // door per line, outside on the left, the device on the right, and who may use it as a sign.
@@ -98,7 +98,7 @@ export function ExposedBy({ doors }: { doors: ExposedView[] }) {
         return (
           <span key={i} className="flex min-w-0 items-start gap-2">
             <span role="img" aria-label={w.label} title={w.label} className="mt-0.5 shrink-0"><w.icon className="size-4" /></span>
-            <span className="min-w-0 wrap-anywhere"><Link className="font-mono text-[13px] underline underline-offset-2" title={`Freigabe „${f.name}“ auf ${f.firewall}`} to={`/devices/${f.firewallId}?tab=konnektor`}>{outside(f)}</Link>
+            <span className="min-w-0 wrap-anywhere"><Link className="font-mono text-[13px] underline underline-offset-2" title={`Freigabe „${f.name}“ auf ${f.firewall}${f.at ? `, gelesen ${fmtShort(f.at)}` : ""}`} to={`/devices/${f.firewallId}?tab=konnektor`}>{outside(f)}</Link>
               {f.toPorts && f.toPorts !== f.fromPorts && <span className="text-muted-foreground"> → {f.toPorts}</span>}<span className="text-xs text-muted-foreground"> {who(f) === "internet" ? proto(f) : `${proto(f)} · ${forWhom(f)}`}</span></span>
           </span>
         )
