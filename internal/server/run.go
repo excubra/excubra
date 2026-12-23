@@ -242,7 +242,7 @@ func run(envFile string) error {
 	//
 	// Ohne TLS, und das ist kein Versehen: Zwischen zwei eigenen Maschinen im
 	// selben privaten Netz liegt niemand dazwischen, und ein Zertifikat für
-	// eine Adresse wie 10.100.10.2 wäre eines, das nur wir selbst ausstellen
+	// eine Adresse wie 10.0.0.2 wäre eines, das nur wir selbst ausstellen
 	// könnten — ein Umweg, der nichts prüft, was nicht schon feststeht.
 	var lanSrv *http.Server
 	if cfg.LANListen != "" {

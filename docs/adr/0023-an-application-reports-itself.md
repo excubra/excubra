@@ -4,11 +4,12 @@ Status: accepted · Date: 2026-09-25 · Decision E29
 
 ## Context
 
-Since 25.09.2026 VIIDOC — the CRM, its own repository — is reachable from the
-whole internet at viidoc.de. Its ADR-0080 decides that it stays public, hardened
-in three layers, and that the third layer is EX0: "EX0 must watch it, every
-activity. That was part of the plan: protect the internal tools too." The two
-machines share a private network (10.100.10.3 and 10.100.10.2, ADR-0022).
+The programs a service provider works with are worth as much to an attacker as a
+customer's network, the CRM first of all: it knows every customer, and it is often
+reachable from the whole internet. It stays reachable, hardened in layers, and one
+of the layers is EX0: it is to watch such a program, every activity. The requirement
+was to protect the internal tools too. The CRM and the EX0 server may share a
+private network (ADR-0022).
 
 What EX0 has for this today is little:
 
@@ -20,9 +21,9 @@ What EX0 has for this today is little:
   system that would be watched.
 - The outpost checks the public addresses of boxes, not names.
 
-A box on the VIIDOC host is out of the question: the box is never installed on
-a host that does something else (Jeremia, 19.09.2026), and it would bring decoy
-ports and raw sockets onto an application server.
+A box on the CRM's host is out of the question: the box is never installed on
+a host that does something else (ADR-0024), and it would bring decoy ports and raw
+sockets onto an application server.
 
 ## Decision
 
@@ -97,19 +98,18 @@ every 30 seconds while open. Kinds the rules always call urgent are red, kinds
 they judge grey, the rest plain. Findings of a source name their origin
 "Meldung der Anwendung".
 
-**7. No alert channel yet.** Jeremia on 25.09.2026: findings in the console for
-now. The `security.alert` event goes where webhooks go; for incidents at the CRM
+**7. No alert channel yet.** Findings in the console, for now (25.09.2026). The `security.alert` event goes where webhooks go; for incidents at the CRM
 itself that is the watched system, so a direct channel follows in a decision of
 its own.
 
 ## Rejected
 
-- **A box on the VIIDOC host.** See the context: never on a host that does
+- **A box on the CRM's host.** See the context: never on a host that does
   something else, and not decoys on an application server.
 - **The public ingest for sources.** Its identity is the box certificate; an
   application is not a box, and a second kind of client at the one public door
   widens it.
-- **EX0 fetching VIIDOC's audit log.** The server contacts no watched system;
+- **EX0 fetching the CRM's audit log.** The server contacts no watched system;
   sources push, as boxes do.
 - **A generic log endpoint for any token.** The API grows per feature (ADR-0013).
 - **The CRM's read token for writing.** One token, one purpose: a token that
@@ -128,4 +128,5 @@ its own.
   then a device that is no source says so there.
 - The design preview (`go test -tags preview -run TestPreviewServe`, see
   `web/README.md`) seeds a source with a day of events.
-- VIIDOC's side of the contract is its ADR-0082.
+- The application's side of the contract (which kinds it reports, and when) is
+  written down with the application.

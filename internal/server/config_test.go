@@ -119,14 +119,14 @@ func TestTheLANListenerStaysInTheBuilding(t *testing.T) {
 		ok  bool
 	}{
 		{"", true},                  // keiner ist die Vorgabe
-		{"10.100.10.2:8080", true},  // das private Netz zwischen zwei eigenen Maschinen
+		{"10.0.0.2:8080", true},     // das private Netz zwischen zwei eigenen Maschinen
 		{"192.168.1.5:8080", true},  //
 		{"127.0.0.1:8080", true},    // die eigene Maschine
 		{"0.0.0.0:8080", false},     // ein Platzhalter ist keine Adresse
 		{":8080", false},            //
 		{"203.0.113.9:8080", false}, // öffentlich — genau das nicht
 		{"ex0.intern:8080", false},  // ein Name, keine Adresse
-		{"10.100.10.2", false},      // ohne Port
+		{"10.0.0.2", false},         // ohne Port
 	} {
 		err := base(c.lan).Validate()
 		if (err == nil) != c.ok {

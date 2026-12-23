@@ -11,7 +11,7 @@ import (
 
 func TestClientAgainstTheFake(t *testing.T) {
 	fake := NewFake("tok")
-	fake.Groups = []Group{{ID: "grp_viico", Name: "viico"}}
+	fake.Groups = []Group{{ID: "grp_techniker", Name: "techniker"}}
 	srv := httptest.NewServer(fake.Handler())
 	defer srv.Close()
 	ctx := context.Background()
@@ -21,8 +21,8 @@ func TestClientAgainstTheFake(t *testing.T) {
 		t.Fatalf("wrong token: %v", err)
 	}
 	c := New(srv.URL, "tok")
-	g, err := c.EnsureGroup(ctx, "viico")
-	if err != nil || g.ID != "grp_viico" {
+	g, err := c.EnsureGroup(ctx, "techniker")
+	if err != nil || g.ID != "grp_techniker" {
 		t.Fatalf("existing group: %+v %v", g, err)
 	}
 	lan, err := c.EnsureGroup(ctx, "kunden-lan")
@@ -44,11 +44,11 @@ func TestClientAgainstTheFake(t *testing.T) {
 	if _, err := c.CreateRouter(ctx, n.ID, "peer_1", true, 100); err != nil {
 		t.Fatal(err)
 	}
-	pol, err := c.EnsurePolicy(ctx, "ex0: viico → kunden-lan", []string{g.ID}, []string{lan.ID})
+	pol, err := c.EnsurePolicy(ctx, "ex0: techniker → kunden-lan", []string{g.ID}, []string{lan.ID})
 	if err != nil || pol.ID == "" {
 		t.Fatal(err)
 	}
-	if pol2, _ := c.EnsurePolicy(ctx, "ex0: viico → kunden-lan", nil, nil); pol2.ID != pol.ID {
+	if pol2, _ := c.EnsurePolicy(ctx, "ex0: techniker → kunden-lan", nil, nil); pol2.ID != pol.ID {
 		t.Fatal("policy created twice")
 	}
 	if err := c.SetResourceEnabled(ctx, n.ID, res.ID, res.Name, res.Address, []string{lan.ID}, false); err != nil {

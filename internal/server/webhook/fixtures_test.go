@@ -46,58 +46,58 @@ func sampleEvents() []event.Event {
 	ev := base(1, event.BoxSilent, "2026-09-04T09:41:30Z")
 	ev.Since = tp("2026-09-04T09:38:00Z")
 	ev.Details = map[string]any{"missed_heartbeats": 3, "last_heartbeat_at": *tp("2026-09-04T09:38:00Z")}
-	ev.Link = "https://ex0.viico.internal/boxes/box_0042"
+	ev.Link = "https://ex0.example.test/boxes/box_0042"
 	evs = append(evs, ev)
 
 	ev = base(2, event.BoxBack, "2026-09-04T09:52:10Z")
 	ev.Since = tp("2026-09-04T09:38:00Z")
 	ev.Details = map[string]any{"silent_for_s": 850, "agent_version": "0.1.0"}
-	ev.Link = "https://ex0.viico.internal/boxes/box_0042"
+	ev.Link = "https://ex0.example.test/boxes/box_0042"
 	evs = append(evs, ev)
 
 	ev = base(3, event.HostDown, "2026-09-04T09:41:00Z")
 	ev.HostID, ev.Host = "host_fortigate", host
 	ev.Since = tp("2026-09-04T09:38:00Z")
 	ev.Details = map[string]any{"checks_failed": []string{"icmp", "tcp:443"}, "consecutive_failures": 3, "box_time": *tp("2026-09-04T09:40:58Z")}
-	ev.Link = "https://ex0.viico.internal/hosts/host_fortigate"
+	ev.Link = "https://ex0.example.test/hosts/host_fortigate"
 	evs = append(evs, ev)
 
 	ev = base(4, event.HostUp, "2026-09-04T09:47:00Z")
 	ev.HostID, ev.Host = "host_fortigate", host
 	ev.Since = tp("2026-09-04T09:46:00Z")
 	ev.Details = map[string]any{"down_for_s": 480, "consecutive_successes": 2, "box_time": *tp("2026-09-04T09:46:58Z")}
-	ev.Link = "https://ex0.viico.internal/hosts/host_fortigate"
+	ev.Link = "https://ex0.example.test/hosts/host_fortigate"
 	evs = append(evs, ev)
 
 	ev = base(5, event.DeviceNew, "2026-09-04T10:15:00Z")
 	ev.Source, ev.DeviceID = event.SourceDiscovery, "dev_7m2x9q4t8r3w"
 	ev.Since = tp("2026-09-04T10:15:00Z")
 	ev.Device = &event.DeviceRef{IP: "192.168.1.77", MAC: "3c:2a:f4:11:22:33", Vendor: "Brother Industries", Hostname: "BRW3C2AF4112233", FirstSeen: tp("2026-09-04T10:15:00Z")}
-	ev.Link = "https://ex0.viico.internal/devices/dev_7m2x9q4t8r3w"
+	ev.Link = "https://ex0.example.test/devices/dev_7m2x9q4t8r3w"
 	evs = append(evs, ev)
 
 	ev = base(6, event.DeviceGone, "2026-09-05T10:20:00Z")
 	ev.Source, ev.DeviceID = event.SourceDiscovery, "dev_7m2x9q4t8r3w"
 	ev.Since = tp("2026-09-04T10:15:00Z")
 	ev.Device = &event.DeviceRef{IP: "192.168.1.77", MAC: "3c:2a:f4:11:22:33", Vendor: "Brother Industries", Hostname: "BRW3C2AF4112233", LastSeen: tp("2026-09-04T10:15:00Z")}
-	ev.Link = "https://ex0.viico.internal/devices/dev_7m2x9q4t8r3w"
+	ev.Link = "https://ex0.example.test/devices/dev_7m2x9q4t8r3w"
 	evs = append(evs, ev)
 
 	ev = base(7, event.MaintenanceStarted, "2026-09-04T18:00:00Z")
 	ev.Source, ev.HostID, ev.Host = event.SourceMaintenance, "host_fortigate", host
-	ev.Maintenance = &event.MaintenanceRef{Scope: "host", Until: tp("2026-09-04T20:00:00Z"), Reason: "firmware update", SetBy: "jeremia"}
-	ev.Link = "https://ex0.viico.internal/hosts/host_fortigate"
+	ev.Maintenance = &event.MaintenanceRef{Scope: "host", Until: tp("2026-09-04T20:00:00Z"), Reason: "firmware update", SetBy: "anna"}
+	ev.Link = "https://ex0.example.test/hosts/host_fortigate"
 	evs = append(evs, ev)
 
 	ev = base(8, event.MaintenanceEnded, "2026-09-04T20:00:00Z")
 	ev.Source, ev.HostID = event.SourceMaintenance, "host_fortigate"
 	ev.Maintenance = &event.MaintenanceRef{Scope: "host", Reason: "firmware update", Ended: "expired"}
-	ev.Link = "https://ex0.viico.internal/hosts/host_fortigate"
+	ev.Link = "https://ex0.example.test/hosts/host_fortigate"
 	evs = append(evs, ev)
 
 	ev = base(9, event.TestPing, "2026-09-04T08:00:00Z")
 	ev.Source, ev.SiteID, ev.BoxID = event.SourceConsole, "", ""
-	ev.Details = map[string]any{"target_id": "tgt_crm", "triggered_by": "jeremia"}
+	ev.Details = map[string]any{"target_id": "tgt_crm", "triggered_by": "anna"}
 	evs = append(evs, ev)
 
 	return evs

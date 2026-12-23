@@ -14,9 +14,9 @@ func TestASourceIsADeviceWithItsOwnToken(t *testing.T) {
 	seed(t, s)
 	site, err := s.Site(ctx, "site_a")
 	must(t, err)
-	src, err := s.CreateSource(ctx, site, "VIIDOC", "10.100.10.3", SourceTokenName("VIIDOC"), "hash-1", t0)
+	src, err := s.CreateSource(ctx, site, "Muster-CRM", "192.0.2.10", SourceTokenName("Muster-CRM"), "hash-1", t0)
 	must(t, err)
-	if src.Device.Hostname != "VIIDOC" || src.Device.Vendor != SourceVendor || src.Device.MAC != "" || src.Device.TenantID != "ten_a" {
+	if src.Device.Hostname != "Muster-CRM" || src.Device.Vendor != SourceVendor || src.Device.MAC != "" || src.Device.TenantID != "ten_a" {
 		t.Fatalf("device: %+v", src.Device)
 	}
 	tok, err := s.APITokenByHash(ctx, "hash-1")
@@ -25,13 +25,13 @@ func TestASourceIsADeviceWithItsOwnToken(t *testing.T) {
 		t.Fatalf("token: %+v", tok)
 	}
 	// a source needs a name and an IP address, not a host name
-	for _, bad := range [][2]string{{"", "10.100.10.9"}, {"VIIDOC", "viidoc.example"}, {strings.Repeat("x", 65), "10.100.10.9"}} {
+	for _, bad := range [][2]string{{"", "192.0.2.19"}, {"Muster-CRM", "crm.example"}, {strings.Repeat("x", 65), "192.0.2.19"}} {
 		if _, err := s.CreateSource(ctx, site, bad[0], bad[1], SourceTokenName(bad[0]), "hash-x", t0); !errors.Is(err, ErrSourceInvalid) {
 			t.Fatalf("source %q at %q: %v", bad[0], bad[1], err)
 		}
 	}
 	// the same address on the same site is one device, not two
-	if _, err := s.CreateSource(ctx, site, "VIIDOC", "10.100.10.3", SourceTokenName("VIIDOC"), "hash-2", t0); !errors.Is(err, ErrSourceExists) {
+	if _, err := s.CreateSource(ctx, site, "Muster-CRM", "192.0.2.10", SourceTokenName("Muster-CRM"), "hash-2", t0); !errors.Is(err, ErrSourceExists) {
 		t.Fatalf("second source at the same address: %v", err)
 	}
 	list, err := s.Sources(ctx)
@@ -50,7 +50,7 @@ func TestLogsAreStoredOnceAndReadNewestFirst(t *testing.T) {
 	seed(t, s)
 	entry := func(id, kind string, at time.Time) LogEntry {
 		return LogEntry{DeviceID: "dev_1", EventID: id, OccurredAt: at, ReceivedAt: at.Add(time.Second),
-			Source: "app.viidoc", Kind: kind, Actor: "anna", IP: "198.51.100.7", Target: "t", Summary: "s"}
+			Source: "app.muster-crm", Kind: kind, Actor: "anna", IP: "198.51.100.7", Target: "t", Summary: "s"}
 	}
 	late := t0.Add(23*time.Hour + 59*time.Minute) // the evening of t0's day
 	fresh, err := s.AddLogs(ctx, "ten_a", []LogEntry{

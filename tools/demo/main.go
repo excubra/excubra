@@ -16,6 +16,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/webhook"
@@ -46,9 +47,11 @@ func run(dir string) error {
 			panic(err)
 		}
 	}
-	must(st.CreateTenant(ctx, store.Tenant{ID: "ten_viico", Name: "VIICO GmbH", CreatedAt: now.Add(-30 * 24 * time.Hour)}))
+	_, err = operator.Save(ctx, st, "Muster IT GmbH")
+	must(err)
+	must(st.CreateTenant(ctx, store.Tenant{ID: "ten_muster-it", Name: "Muster IT GmbH", CreatedAt: now.Add(-30 * 24 * time.Hour)}))
 	must(st.CreateTenant(ctx, store.Tenant{ID: "ten_muster", Name: "Muster Maschinenbau GmbH", CreatedAt: now.Add(-20 * 24 * time.Hour)}))
-	must(st.CreateWebhookTarget(ctx, store.WebhookTarget{ID: "tgt_crm", Name: "VIICO-CRM", URL: "https://crm.viico.internal/ex0/webhook", Secret: id.Secret(32), TenantScope: "*", Enabled: true, CreatedAt: now.Add(-30 * 24 * time.Hour)}))
+	must(st.CreateWebhookTarget(ctx, store.WebhookTarget{ID: "tgt_crm", Name: "Muster-CRM", URL: "https://crm.example.test/ex0/webhook", Secret: id.Secret(32), TenantScope: "*", Enabled: true, CreatedAt: now.Add(-30 * 24 * time.Hour)}))
 	must(st.CreateAPIToken(ctx, store.APIToken{ID: "tok_crm", Name: "crm", TokenHash: "demo", Tenants: []string{"*"}, CreatedAt: now.Add(-30 * 24 * time.Hour)}))
 	must(st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_charge01", SecretHash: "demo1", Note: "Charge September", CreatedAt: now.Add(-3 * 24 * time.Hour), ExpiresAt: now.Add(27 * 24 * time.Hour)}))
 
@@ -57,15 +60,15 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
-	must(eng.CreateSite(ctx, store.Site{ID: "site_buero", TenantID: "ten_viico", Name: "Büro Ludwigshafen", CreatedAt: now.Add(-30 * 24 * time.Hour), Address: "Musterstraße 1, 67059 Ludwigshafen"}, "demo"))
-	must(eng.CreateSite(ctx, store.Site{ID: "site_werk", TenantID: "ten_muster", Name: "Werk Nord", CreatedAt: now.Add(-20 * 24 * time.Hour), Address: "Beispielweg 7, 67059 Ludwigshafen"}, "demo"))
-	must(eng.CreateSite(ctx, store.Site{ID: "site_lager", TenantID: "ten_muster", Name: "Lager Süd", CreatedAt: now.Add(-10 * 24 * time.Hour), Address: "Beispielallee 22, 68159 Mannheim"}, "demo"))
+	must(eng.CreateSite(ctx, store.Site{ID: "site_buero", TenantID: "ten_muster-it", Name: "Büro", CreatedAt: now.Add(-30 * 24 * time.Hour), Address: "Musterstraße 1, 12345 Musterstadt"}, "demo"))
+	must(eng.CreateSite(ctx, store.Site{ID: "site_werk", TenantID: "ten_muster", Name: "Werk Nord", CreatedAt: now.Add(-20 * 24 * time.Hour), Address: "Beispielweg 7, 12345 Musterstadt"}, "demo"))
+	must(eng.CreateSite(ctx, store.Site{ID: "site_lager", TenantID: "ten_muster", Name: "Lager Süd", CreatedAt: now.Add(-10 * 24 * time.Hour), Address: "Beispielallee 22, 12349 Musterdorf"}, "demo"))
 
 	// Coordinates as an operator would have looked them up once; the demo must not
-	// call a geocoder. Town centres, not real customer doorsteps.
-	must(st.SetSiteLocation(ctx, "site_buero", "Musterstraße 1, 67059 Ludwigshafen", 49.4775, 8.4450, true))
-	must(st.SetSiteLocation(ctx, "site_werk", "Beispielweg 7, 67059 Ludwigshafen", 49.5120, 8.4050, true))
-	must(st.SetSiteLocation(ctx, "site_lager", "Beispielallee 22, 68159 Mannheim", 49.4875, 8.4660, true))
+	// call a geocoder. Points in the middle of the country, nobody's doorstep.
+	must(st.SetSiteLocation(ctx, "site_buero", "Musterstraße 1, 12345 Musterstadt", 51.1600, 10.4500, true))
+	must(st.SetSiteLocation(ctx, "site_werk", "Beispielweg 7, 12345 Musterstadt", 51.1950, 10.4100, true))
+	must(st.SetSiteLocation(ctx, "site_lager", "Beispielallee 22, 12349 Musterdorf", 51.1700, 10.4710, true))
 
 	boxes := []store.Box{
 		{ID: "box_buero", SiteID: "site_buero", Name: "Büro", HWID: "3f1a9c2e77b04d1a", AgentVersion: "0.1.0", OS: "linux", Arch: "amd64", CertSerial: "1a2b3c", CertNotAfter: now.Add(80 * 24 * time.Hour), Channel: "canary", DiscoveryMode: "sweep", NetbirdStatus: "connected", NetbirdIP: "100.90.12.4", DiskTotalBytes: 250e9, DiskFreeBytes: 212e9, UptimeS: 864000, LastSeen: now, EnrolledAt: now.Add(-28 * 24 * time.Hour)},
@@ -104,7 +107,7 @@ func run(dir string) error {
 		if x.site == "" {
 			continue
 		}
-		tenant := "ten_viico"
+		tenant := "ten_muster-it"
 		if x.site != "site_buero" {
 			tenant = "ten_muster"
 		}
@@ -184,7 +187,7 @@ func run(dir string) error {
 		}
 	}
 	// a maintenance window and a few older events for the timeline
-	must(eng.StartMaintenance(ctx, store.Maintenance{TenantID: "ten_muster", SiteID: "site_lager", Scope: "site", TargetID: "site_lager", Until: now.Add(90 * time.Minute), Reason: "Umzug Serverschrank"}, "jeremia"))
+	must(eng.StartMaintenance(ctx, store.Maintenance{TenantID: "ten_muster", SiteID: "site_lager", Scope: "site", TargetID: "site_lager", Until: now.Add(90 * time.Minute), Reason: "Umzug Serverschrank"}, "anna"))
 	older := []struct {
 		t    event.Type
 		ago  time.Duration
@@ -196,7 +199,7 @@ func run(dir string) error {
 	}
 	for _, o := range older {
 		ev := event.New(o.t, now.Add(-o.ago))
-		ev.Source, ev.TenantID, ev.SiteID, ev.BoxID = event.SourceState, "ten_viico", "site_buero", "box_buero"
+		ev.Source, ev.TenantID, ev.SiteID, ev.BoxID = event.SourceState, "ten_muster-it", "site_buero", "box_buero"
 		if o.host != "" {
 			ev.HostID = o.host
 			ev.Host = &event.HostRef{Name: o.name, IP: "192.168.1.10"}

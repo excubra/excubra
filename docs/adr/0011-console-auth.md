@@ -6,7 +6,7 @@ Status: accepted · Date: 2026-09-05
 
 The console may write (assign boxes, monitor/ignore devices, maintenance windows,
 webhook targets) and is reachable only inside the NetBird overlay. Local accounts with
-TOTP now; OIDC via the VIICO Zitadel later (salt: Konzept, Konsole).
+TOTP now; OIDC via the operator's identity provider later (salt: Konzept, Konsole).
 
 ## Decision
 

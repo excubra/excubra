@@ -1327,7 +1327,7 @@ func (s *Server) sourceCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, store.ErrSourceInvalid) {
-		s.flashErr(w, r, "Die Adresse ist eine IP-Adresse, etwa 10.100.10.3; der Name hat höchstens 64 Zeichen.", "/tokens")
+		s.flashErr(w, r, "Die Adresse ist eine IP-Adresse, etwa 192.0.2.10; der Name hat höchstens 64 Zeichen.", "/tokens")
 		return
 	}
 	if err != nil {

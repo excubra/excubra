@@ -4,22 +4,21 @@ Status: accepted · Date: 2026-09-16 · Decision E28
 
 ## Context
 
-VIIDOC — the CRM (its own repository) — asks EX0 two questions: which sites and
-which devices it knows for a tenant. It puts the answer beside what the file
+The CRM — a program of its own, on a machine of its own — asks EX0 two questions:
+which sites and which devices it knows for a tenant. It puts the answer beside what the file
 says, and the difference is the point: a device EX0 sees and nobody documented
 is the interesting list.
 
-Since 16.09.2026 the two run as two machines at the same hoster with a private
-network between them, 10.100.10.3 and 10.100.10.2. Until now VIIDOC asked over
-the overlay address, which has two problems. It depends on NetBird being up,
-and NetBird belongs to a different piece of work. And it had never once worked:
-EX0 issues its own certificate, VIIDOC checked against the public list, and the
-device tab fell back to "only the file" without a word. VIIDOC now trusts our
-root (its ADR-0017), so the overlay path works — but it still goes through a
-third machine for two servers that are cabled together.
+Where the two run as two machines at the same hoster there is a private network
+between them. Until now the CRM asked over the overlay address, which has two
+problems. It depends on NetBird being up, and NetBird belongs to a different
+piece of work. And it had never once worked: EX0 issues its own certificate, the
+CRM checked against the public list, and its device tab fell back to "only the
+file" without a word. A CRM that trusts our root gets through on the overlay —
+but still goes through a third machine for two servers that are cabled together.
 
-Measured on the box: from 10.100.10.3, port 443 on 10.100.10.2 answers (the
-ingest listener binds every interface) and 8080 does not. The console and API
+Measured between two such machines: over the private network, port 443 of the
+EX0 server answers (the ingest listener binds every interface) and 8080 does not. The console and API
 listener is bound to the NetBird address alone, exactly as `EXCUBRA_OVERLAY_LISTEN`
 demands.
 
@@ -48,10 +47,10 @@ Three checks, all at startup:
   handed out once and that failure would otherwise arrive at start.
 
 **Without TLS, and that is not an oversight.** Between two of our own machines
-on the same private network nobody is in between. A certificate for an address
-like 10.100.10.2 is one only we could issue, and checking it would prove
-something that already holds. VIIDOC refuses `http://` to anything that is not
-a private address, so the plaintext option cannot quietly become a public one.
+on the same private network nobody is in between. A certificate for a private
+address is one only we could issue, and checking it would prove something that
+already holds. A CRM should refuse `http://` to anything that is not a private
+address, so that the plaintext option cannot quietly become a public one.
 
 ## Consequences
 

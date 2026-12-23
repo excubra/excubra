@@ -15,7 +15,7 @@ the first real event.
 private/overlay address), secret (32 random bytes, shown once, stored encrypted-at-rest
 is *not* a goal — the file is on the server that signs with it), scope (`tenant_id` or
 `*`), enabled flag. A target with scope `*` receives every tenant's events — that is
-the VIICO CRM.
+the operator's CRM.
 
 **Fan-out.** When an event is stored, one `deliveries` row per matching target is
 created in the same transaction, in the event's day file (ADR-0005), with the

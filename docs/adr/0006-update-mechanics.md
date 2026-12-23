@@ -50,8 +50,8 @@ Step 5 needs a process that runs at all; step 2 covers the binary that cannot st
 Together they cover both failure classes without a separate supervisor.
 
 **Canary.** The console sets the channel per box. Release order is fixed in the operating
-docs: VIICO's own systems, then five customer boxes, then the rest; the code only knows
-channels.
+docs: the operator's own systems, then five customer boxes, then the rest; the code only
+knows channels.
 
 **Server.** Same package, same procedure; the health check is "the ingest listener
 accepts a request". Disabled inside a container (the image is the update) and enabled

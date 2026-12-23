@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-
 
 ## Context
 
-The owner's requirement: EX0 detects the way the VIICO vulnerability analysis does,
+The owner's requirement: EX0 detects the way a vulnerability analysis by hand does,
 continuously and at every customer, and an AI evaluates centrally. A connector per
 device vendor is the wrong road for detection (too much upkeep); connectors stay
 where configuration and updates are sold (FortiGate, STARFACE). Most small customers
