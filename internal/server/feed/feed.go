@@ -57,6 +57,7 @@ var slugs = map[string]string{
 	"windows server": "windows-server", "debian": "debian", "ubuntu": "ubuntu",
 	// what an application says it runs on (ADR-0023 §5)
 	"go": "go", "node.js": "nodejs", "nodejs": "nodejs", "python": "python", "sqlite": "sqlite", "traefik": "traefik", "alpine": "alpine", ".net": "dotnet", "java": "oracle-jdk",
+	"proxmox backup server": "proxmox-backup-server",
 }
 
 // Slug names the feed product for a product string, or "" when the feed has none.

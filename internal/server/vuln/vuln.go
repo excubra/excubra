@@ -113,6 +113,8 @@ var products = map[string][]string{
 	"fortigate":  {"o:fortinet:fortios"},
 	"proxmox ve": {"a:proxmox:virtual_environment"},
 	"routeros":   {"o:mikrotik:routeros"}, //nolint:misspell // MikroTik's product name
+
+	"proxmox backup server": {"a:proxmox:backup_server"},
 }
 
 var (

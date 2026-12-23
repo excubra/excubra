@@ -65,7 +65,9 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   gelesen werden konnte, schließt keine Regel etwas. Dasselbe gilt für die Portfreigaben
   einer FortiGate (ADR-0015 §9): Fehlt eine Tabelle, heißt es „nicht bekannt“, nie „zu“.
   Den Port, den der Außenposten auch sieht, meldet nur die Firewall. Gäste benennen Geräte, die die
-  Box gesehen hat; sie legen nie eines an.
+  Box gesehen hat; sie legen nie eines an. Der Proxmox Backup Server (ADR-0034) wird
+  mit DatastoreAudit gelesen; ein Token, das mehr darf, lehnt die Box ab. „Hat keine
+  Sicherung“ sagt EX0 nur, wenn Backup-Server und Hypervisor vollständig gelesen sind.
 - Eine Box tritt nur NetBird-Stacks der Domain bei, für die sie eingerichtet wurde
   (ADR-0026): Der Server prüft die Adresse vorab, die Box prüft sie nach ihrem eigenen
   Vermerk noch einmal.

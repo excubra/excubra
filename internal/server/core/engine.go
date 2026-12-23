@@ -1290,7 +1290,7 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 // connectorProduct names the software whose release a connector of a kind
 // reports as "version": it is judged for end of life and known vulnerabilities
 // like a version the scan found (ADR-0018), on the connector's device.
-var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE"}
+var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
 
 // connectorVersion is the software a connector's device runs, or nil if its last
 // reading does not say.
@@ -1359,6 +1359,14 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 	in := rules.Input{Kind: c.Kind, Facts: facts, Metrics: metrics, Pinned: c.TLSFingerprint != "", Now: now, Local: localNets(e.sites[c.SiteID])}
 	if c.Kind == wire.ConnectorFortiGate {
 		in.Inside = e.servicesBehind(ctx, c.SiteID, facts)
+	}
+	if c.Kind == wire.ConnectorPBS {
+		others, err := e.Store.Connectors(ctx, c.TenantID)
+		if err != nil {
+			e.Log.Error("hypervisors", "connector", c.ID, "err", err)
+			return // without them, what is said about their guests would close
+		}
+		in.Hypervisors = Hypervisors(others, now)
 	}
 	found := rules.Evaluate(in)
 	if c.Kind == wire.ConnectorProxmox {

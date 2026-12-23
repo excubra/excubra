@@ -55,6 +55,9 @@ type Input struct {
 	// Inside is what the scan found on the devices a firewall's forwards lead to, by
 	// their address.
 	Inside map[string][]Service
+	// Hypervisors are the guests the customer's Proxmox VE connectors know, for a
+	// backup server to compare its machines with (ADR-0034 §6).
+	Hypervisors []Hypervisor
 }
 
 // LicenceWarnDays is how early an expiring licence becomes a finding.
@@ -73,6 +76,8 @@ func Evaluate(in Input) []Finding {
 		out = append(out, forwardFindings(in)...)
 	case "proxmox":
 		out = append(out, proxmox(in)...)
+	case "pbs":
+		out = append(out, pbs(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {

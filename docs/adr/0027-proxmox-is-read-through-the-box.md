@@ -190,7 +190,8 @@ whoever administers it, and a task log quotes it.
 - **Proxmox's metric server** (pushing to InfluxDB on the box): a setting on
   the hypervisor and a listening port on the box, for numbers a GET returns.
 - **Proxmox Backup Server through this kind.** It is another product with
-  another API and token; it gets its own kind when it is its turn.
+  another API and token; it gets its own kind when it is its turn (*2026-12-23:*
+  ADR-0034).
 - **An agent on the node.** The box is never a host (rule of the rollout),
   and V7's client agent is for workstations and servers, not for the
   hypervisor everything stands on.

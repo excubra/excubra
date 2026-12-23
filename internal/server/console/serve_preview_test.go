@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/seal"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/core"
@@ -95,6 +96,7 @@ func seedPreview(t *testing.T) *fixture {
 		{"192.168.20.19", "02:00:00:61:d0:70", "Proxmox Server Solutions GmbH", "MUSTER-RDS"},
 		{"192.168.20.15", "02:00:00:cd:b7:34", "Proxmox Server Solutions GmbH", "truenas"},
 		{"192.168.20.36", "02:00:00:e7:38:66", "INNOVAPHONE AG", ""},
+		{"192.168.20.40", "02:00:00:b4:c0:40", "Proxmox Server Solutions GmbH", "pbs1"},
 		{"192.168.20.8", "02:00:00:7e:5d:d1", "Brother Industries, LTD.", "BRN0200007E5DD1"},
 	} {
 		seen = append(seen, wire.Sighting{MAC: d.mac, IP: d.ip, Vendor: d.vendor, Hostname: d.host, LastSeen: now.Add(-40 * time.Second)})
@@ -108,6 +110,7 @@ func seedPreview(t *testing.T) *fixture {
 	// the file the reader and the rules share, moved to today, and two of its
 	// guests carry the addresses of devices the box has seen.
 	seedProxmox(t, f, box, "02:00:00:de:1e:2f", map[string]string{"bc:24:11:00:00:10": "02:00:00:61:d0:70", "bc:24:11:00:00:12": "02:00:00:cd:b7:34"}, now)
+	seedPBS(t, f, box, "02:00:00:b4:c0:40", now)
 
 	seedFortiGate(t, f, box, "02:00:00:da:1c:4b", now)
 
@@ -330,12 +333,25 @@ func seedPreview(t *testing.T) *fixture {
 }
 
 // seedProxmox hangs a Proxmox connector on the device with the given MAC and
-// reports fixtures/connectors/proxmox.json for it: every time in the file is
-// moved by as much as the file is old, so "last night" stays last night.
+// reports fixtures/connectors/proxmox.json for it.
 func seedProxmox(t *testing.T, f *fixture, box store.Box, mac string, guestMACs map[string]string, now time.Time) {
 	t.Helper()
+	seedReading(t, f, box, mac, store.Connector{ID: "con_pve7m2q9x4kd", Kind: wire.ConnectorProxmox, URL: "https://192.168.20.25:8006"}, "proxmox.json", guestMACs, now)
+}
+
+// seedPBS does the same with the backup server of these guests (ADR-0034).
+func seedPBS(t *testing.T, f *fixture, box store.Box, mac string, now time.Time) {
+	t.Helper()
+	seedReading(t, f, box, mac, store.Connector{ID: "con_pbs4t8n2w6rc", Kind: wire.ConnectorPBS, URL: "https://192.168.20.40:8007"}, "pbs.json", map[string]string{"2026-12-20": now.AddDate(0, 0, 39).Format(time.DateOnly)}, now)
+}
+
+// seedReading reports a file of fixtures/connectors for a connector on the device with
+// the given MAC: every time in the file is moved by as much as the file is old, so
+// "last night" stays last night.
+func seedReading(t *testing.T, f *fixture, box store.Box, mac string, con store.Connector, file string, replace map[string]string, now time.Time) {
+	t.Helper()
 	ctx := context.Background()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "connectors", "proxmox.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "connectors", file))
 	must(t, err)
 	var doc struct {
 		CollectedAt time.Time          `json:"collected_at"`
@@ -351,7 +367,7 @@ func seedProxmox(t *testing.T, f *fixture, box store.Box, mac string, guestMACs 
 		}
 		return `"` + at.Add(shift).UTC().Format(time.RFC3339) + `"`
 	})
-	for from, to := range guestMACs {
+	for from, to := range replace {
 		facts = strings.ReplaceAll(facts, from, to)
 	}
 	devs, err := f.st.Devices(ctx, "ten_muster", box.SiteID, time.Time{})
@@ -360,12 +376,14 @@ func seedProxmox(t *testing.T, f *fixture, box store.Box, mac string, guestMACs 
 		if d.MAC != mac {
 			continue
 		}
-		con := store.Connector{ID: "con_pve7m2q9x4kd", TenantID: d.TenantID, SiteID: d.SiteID, BoxID: box.ID, DeviceID: d.ID, Kind: wire.ConnectorProxmox, URL: "https://192.168.20.25:8006",
-			Sealed: strings.Repeat("A", 120), SealedBy: "console:jeremia", SealedAt: now.Add(-time.Hour), IntervalS: 300, CreatedAt: now.Add(-time.Hour)}
+		con.TenantID, con.SiteID, con.BoxID, con.DeviceID = d.TenantID, d.SiteID, box.ID, d.ID
+		con.Sealed, con.SealedBy, con.SealedAt, con.IntervalS, con.CreatedAt = strings.Repeat("A", 120), "console:jeremia", now.Add(-time.Hour), 300, now.Add(-time.Hour)
 		must(t, f.st.CreateConnector(ctx, con))
-		_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25100},
+		key, err := seal.GenerateKey() // so that the dialog can be opened
+		must(t, err)
+		_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25100, SealKey: seal.Public(key)},
 			Box:        wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000},
-			Connectors: []wire.ConnectorReport{{ID: con.ID, DeviceID: d.ID, Kind: wire.ConnectorProxmox, OK: true, CollectedAt: now.Add(-25 * time.Second), Facts: json.RawMessage(facts), Metrics: doc.Metrics, TLSFingerprint: strings.Repeat("c4b2", 16)}}})
+			Connectors: []wire.ConnectorReport{{ID: con.ID, DeviceID: d.ID, Kind: con.Kind, OK: true, CollectedAt: now.Add(-25 * time.Second), Facts: json.RawMessage(facts), Metrics: doc.Metrics, TLSFingerprint: strings.Repeat("c4b2", 16)}}})
 		must(t, err)
 		return
 	}

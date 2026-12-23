@@ -68,6 +68,7 @@ var readers = map[string]Reader{
 	wire.ConnectorFortiGate: fortigate{},
 	wire.ConnectorStarface:  starface{},
 	wire.ConnectorProxmox:   proxmox{},
+	wire.ConnectorPBS:       pbs{},
 }
 
 // Runner runs the configured connectors.
