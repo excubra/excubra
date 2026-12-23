@@ -83,15 +83,15 @@ export default function DevicePage() {
         title={<><Sign tone={!dev.Monitored ? "plain" : dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : "plain"} className="size-11 rounded-xl [&>svg]:size-6"><DeviceMark kind={dev.Kind} vendor={dev.Vendor} className="size-6" /></Sign>{dev.Name}</>}
         extra={<>{dev.Monitored && <StateBadge cls={dev.StateClass} label={dev.StateLabel} />}{dev.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}{dev.IsBox && <Badge variant="secondary">diese Box</Badge>}{src && <Badge variant="outline">meldet sich selbst</Badge>}{dev.Ignored && <Badge variant="secondary">ignoriert</Badge>}</>}
         sub={<span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{dev.KindLabel} · <ConnectIP ip={dev.IP} ways={ways} />{!src && dev.Vendor && <> · {dev.Vendor}</>}</span>}
-        actions={!dev.IsBox && !src && <>
+        actions={!dev.IsBox && <>
           <label className="flex min-h-8 items-center gap-2 text-sm font-medium">Beobachten<Switch checked={dev.Monitored} disabled={!dev.IP || act.isPending} onCheckedChange={watch} /></label>
-          <DropdownMenu>
+          {!src && <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Mehr zu diesem Gerät"><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               {host && <DropdownMenuItem asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Prüfung einstellen</Link></DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => act.mutate({ path: `/api/devices/${dev.ID}/ignore`, form: { ignored: dev.Ignored ? "0" : "1" } })}>{dev.Ignored ? <Eye /> : <EyeOff />}{dev.Ignored ? "Nicht mehr ignorieren" : "Ignorieren"}</DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </>} />
 
       <StatGrid>
@@ -134,7 +134,7 @@ export default function DevicePage() {
             </CardContent>
           </Card>
           {src?.status && <SourceStatusCard s={src.status} />}
-          {!src && !dev.IsBox && (host ? (
+          {!dev.IsBox && (host ? (
             <Card>
               <CardHead title="Erreichbarkeit" sub="je Stunde" action={<Button size="sm" variant="outline" asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Einstellen</Link></Button>} />
               <CardContent className="flex flex-col gap-4"><Hours hours={host.Avail.Hours} />
@@ -144,7 +144,7 @@ export default function DevicePage() {
                 {host.Suppressed && <Fact k="Meldet gerade nicht">{why(host.Suppressed, host.QuietUntil)}</Fact>}
               </CardContent>
             </Card>
-          ) : (
+          ) : !src && (
             <Empty className="border py-10"><EmptyHeader><EmptyMedia variant="icon"><Radar /></EmptyMedia><EmptyTitle>Wird nicht beobachtet</EmptyTitle></EmptyHeader><Button size="sm" disabled={!dev.IP || act.isPending} onClick={() => watch(true)}><Eye />Beobachten</Button></Empty>
           ))}
         </TabsContent>
