@@ -827,3 +827,29 @@ func TestSwitchedOffWhileWiringStaysOff(t *testing.T) {
 		t.Errorf("switched off by a person, afterwards %+v, resource %+v", got, w.fake.Res[got.NetworkID])
 	}
 }
+
+// A box is taken out of service and nobody replaces it. While its peer still routes, the
+// site is active; once that is gone too, the card must not go on saying "aktiv".
+func TestARevokedBoxWithoutASuccessorIsNotActive(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.wireA(t)
+	must(t, w.st.RevokeBox(ctx, "box_a", w.now))
+	w.svc.Reconcile(ctx)
+	if ra, _ := w.st.RemoteAccess(ctx, "site_a"); ra.State != store.RemoteActive {
+		t.Fatalf("its peer still routes: %+v", ra)
+	}
+	w.fake.Peers[0].Connected = false
+	w.svc.Reconcile(ctx)
+	if ra, _ := w.st.RemoteAccess(ctx, "site_a"); ra.State != store.RemoteError || !strings.Contains(ra.Detail, "abgemeldet") {
+		t.Fatalf("nobody routes: %+v", ra)
+	}
+	// a new box takes over by itself, also from that state
+	must(t, w.st.CreateBox(ctx, store.Box{ID: "box_new", SiteID: "site_a", Name: "muster-box", HWID: "hw9", CertSerial: "9", CertNotAfter: w.now.Add(time.Hour), EnrolledAt: w.now}))
+	w.report(t, "box_new", wire.NetbirdConnected, "100.90.0.9", "192.168.10.0/24")
+	w.fake.Peers = append(w.fake.Peers, netbird.Peer{ID: "peer_box_new", IP: "100.90.0.9", Connected: true})
+	w.svc.Reconcile(ctx)
+	if ra, _ := w.st.RemoteAccess(ctx, "site_a"); ra.State != store.RemoteActive || ra.BoxID != "box_new" {
+		t.Fatalf("the new box: %+v", ra)
+	}
+}

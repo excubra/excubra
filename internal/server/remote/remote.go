@@ -722,6 +722,10 @@ func (s *Service) step(ctx context.Context, ra store.RemoteAccess) {
 			_, _ = s.failed(ctx, ra, "Peer der Box ist im Techniker-Stack verschwunden")
 			return
 		}
+		if box.RevokedAt != nil && !stored.Connected {
+			_, _ = s.failed(ctx, ra, "Die Box ist abgemeldet und nicht mehr verbunden. Eine neue Box übernimmt den Fernzugriff von selbst.")
+			return
+		}
 		detail := "Peer verbunden"
 		if !stored.Connected {
 			detail = "Peer nicht verbunden, zuletzt " + stored.LastSeen.Local().Format("02.01. 15:04")
