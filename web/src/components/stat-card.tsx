@@ -22,7 +22,7 @@ export function StatCard({ label, icon: I, sign, value, badge, line, bar, tone, 
       </span>
       <span className={cn("font-semibold tabular-nums", words ? "text-lg leading-8 @5xl/main:text-xl" : "text-2xl @5xl/main:text-3xl", tone === "bad" && "text-destructive", tone === "ok" && "text-primary")}>{value}</span>
       {bar && <Split parts={bar} className="my-1" />}
-      {line && <span className="mt-auto truncate text-xs text-muted-foreground sm:text-sm">{line}</span>}
+      {line && <span className="mt-auto line-clamp-2 text-xs wrap-anywhere text-muted-foreground sm:text-sm">{line}</span>}
     </>
   )
   if (to) return <Link to={to} className={cls}>{body}</Link>
