@@ -209,7 +209,7 @@ export function WebhooksPage() {
     ) },
   ]
   const create = (trigger: ReactNode) => (
-    <FormDialog trigger={trigger} title="Neues Ziel" submit="Anlegen" ready={!!v.name.trim() && /^https?:\/\/./.test(v.url)} hint="Jeder Zustandswechsel geht signiert an diese Adresse, bei Fehlern wiederholt bis zu 24 Stunden." onOpen={() => setV({ name: "", url: "" })}
+    <FormDialog trigger={trigger} title="Neues Ziel" submit="Anlegen" ready={!!v.name.trim() && !!v.url.trim()} hint="Jeder Zustandswechsel geht signiert an diese Adresse, bei Fehlern wiederholt bis zu 24 Stunden." onOpen={() => setV({ name: "", url: "" })}
       onSubmit={async () => { const r = await post<{ message: string; secret?: string }>("/api/webhooks", v); setFresh({ name: v.name, secret: r.secret ?? "" }); qc.invalidateQueries({ queryKey: ["webhooks"] }); return r }}>
       <Field id="w-name" label="Name"><Input id="w-name" autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="CRM" /></Field>
       <Field id="w-url" label="Adresse"><Input id="w-url" type="url" inputMode="url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="https://crm.example/hook" /></Field>
