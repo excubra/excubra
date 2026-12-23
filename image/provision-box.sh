@@ -344,6 +344,13 @@ if [ "$OPERATOR_PEER" = 1 ] || [ -f /etc/systemd/system/netbird-operator-netns.s
   install -m 0644 "$HERE/netbird-operator-netns.service" /etc/systemd/system/netbird-operator-netns.service
   systemctl daemon-reload
 fi
+PEER_LAST=0
+restart_peer() {
+  systemctl restart netbird-operator-netns || echo "   namespace did not come up; journalctl -u netbird-operator-netns"
+  sleep 3
+  "$LIB_DIR/netbird-operator-netns.sh" status || true
+  for u in netbird-operator netbird-operator-ssh; do printf '   %-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"; done
+}
 if [ "$OPERATOR_PEER" = 1 ]; then
   echo "== operator peer: netbird in its own namespace ($OPERATOR_LAN_MODE mode), waits for its key from EX0"
   install -d -m 0700 /var/lib/netbird-operator
@@ -363,10 +370,9 @@ if [ "$OPERATOR_PEER" = 1 ]; then
   fi
   systemctl daemon-reload
   systemctl enable netbird-operator-netns netbird-operator netbird-operator-ssh >/dev/null 2>&1 || true
-  systemctl restart netbird-operator-netns || echo "   namespace did not come up; journalctl -u netbird-operator-netns"
-  sleep 3
-  "$LIB_DIR/netbird-operator-netns.sh" status || true
-  for u in netbird-operator netbird-operator-ssh; do printf '   %-22s %s\n' "$u" "$(systemctl is-active "$u" 2>/dev/null || true)"; done
+  # Whoever runs this again on a box at a customer is connected through this very peer. One
+  # that runs is restarted at the end, when everything else is in place.
+  if systemctl is-active --quiet netbird-operator-netns 2>/dev/null; then PEER_LAST=1; else restart_peer; fi
 else
   echo "== operator peer: off (--no-operator-peer)"
   systemctl disable --now netbird-operator-ssh netbird-operator netbird-operator-netns >/dev/null 2>&1 || true
@@ -404,6 +410,11 @@ systemctl start excubra-agent-unit.path 2>/dev/null || true
 systemctl restart excubra-agent
 sleep 5
 systemctl --no-pager --lines=0 status excubra-agent | sed -n '1,3p' || true
+if [ "$PEER_LAST" = 1 ]; then
+  echo "== operator peer: restart"
+  echo "   (Eine SSH-Verbindung über diesen Zugang endet hier. Alles ist installiert, gleich geht es wieder.)"
+  restart_peer
+fi
 
 # ---- the truth at the end ---------------------------------------------------------------
 # A box is done when it has an identity, not when the script reached its last line

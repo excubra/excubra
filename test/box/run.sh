@@ -246,8 +246,12 @@ PY9
     docker exec ex0box-T1 sh -c "cp /usr/local/lib/excubra/netbird-operator-netns.sh $OLD && rm /usr/local/lib/excubra/netbird-operator-netns.sh && sed -i 's|/usr/local/lib/excubra/|/opt/excubra/bin/|' $UNIT && systemctl daemon-reload"
     BEFORE="$(docker exec ex0box-T1 systemctl is-active netbird-operator-netns || true)"
     docker exec ex0box-T1 ln -sfn /opt/excubra/bin/excubra /usr/local/bin/excubra   # so it was up to v0.21.6
+    docker exec ex0box-T1 ln -sfn /etc/apt/apt.conf.d /var/lib/excubra-agent/overlay-domains   # what an agent somebody took over could lay there
     if R="$(replaceable T1)"; [[ "$R" != *"$OLD"* ]]; then fail T8 "the check does not see the old layout: $R"
-    elif ! provision T1 --hostname ex0-test-buero; then fail T8 "exit $? — $(tail -1 "$W/T1.log")"
+    elif ! provision T1 --hostname ex0-test-buero --overlay-domain vpn.example.net; then fail T8 "exit $? — $(tail -1 "$W/T1.log")"
+    elif docker exec ex0box-T1 find /etc/apt/apt.conf.d -user excubra-agent | grep -q .; then fail T8 "root followed a link of the agent's into /etc/apt/apt.conf.d"
+    elif [ "$(docker exec ex0box-T1 stat -c '%F %U %a' /var/lib/excubra-agent/overlay-domains)" != "regular file excubra-agent 600" ]; then fail T8 "the record of the overlay domains is not a file of the agent's"
+    elif [ "$BEFORE" = active ] && ! awk '/^== systemd unit/{u=NR} /^== operator peer: restart/{p=NR} END{exit !(u && p > u)}' "$W/T1.log"; then fail T8 "the operator peer, and with it the technician's connection, went before the rest was in place"
     elif R="$(replaceable T1)"; [ -n "$R" ]; then fail T8 "root still runs what the agent can replace: $R"
     elif docker exec ex0box-T1 test -e "$OLD"; then fail T8 "the old script is still there"
     elif WHO="$(whoruns T1)"; [ "$WHO" != excubra-agent ]; then fail T8 "root typing excubra runs the agent's binary as: $WHO"

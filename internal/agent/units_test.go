@@ -167,6 +167,44 @@ func TestTheOutpostScriptFollowsNoLink(t *testing.T) {
 	}
 }
 
+// Whoever runs the installer again on a box at a customer is there over the operator peer:
+// a box lets nobody in from the LAN. Restarting that peer cuts the connection, and the
+// installer ends with it. Everything else has to be in place by then.
+func TestTheInstallerCutsItsOwnConnectionLast(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		dir := t.TempDir()
+		here := filepath.Join(dir, "here")
+		for _, d := range []string{here, filepath.Join(dir, "etc", "systemd", "system"), filepath.Join(dir, "lib"), filepath.Join(dir, "state")} {
+			must(t, os.MkdirAll(d, 0o755))
+		}
+		image, _ := filepath.Glob(filepath.Join("..", "..", "image", "*"))
+		for _, f := range append(image, filepath.Join("..", "..", "deploy", "systemd", "excubra-agent.service")) {
+			if b, err := os.ReadFile(f); err == nil {
+				must(t, os.WriteFile(filepath.Join(here, filepath.Base(f)), b, 0o755)) //nolint:gosec // scripts among them
+			}
+		}
+		calls := filepath.Join(dir, "calls")
+		vars := "HERE='" + here + "' LIB_DIR='" + dir + "/lib' BIN_DIR='" + dir + "/bin' STATE_DIR='" + dir + "/state' OPERATOR_PEER=1 OPERATOR_LAN_MODE=nat NETBIRD_SETUP_KEY= ENROLL_KEY=\n" +
+			"ufw_active() { return 1; }\nsleep() { :; }\nip() { :; }\n" +
+			"systemctl() {\n  echo \"$*\" >> '" + calls + "'\n  case \"$*\" in\n    'is-active --quiet netbird-operator'*) " + map[bool]string{true: "return 0", false: "return 3"}[running] + " ;;\n" +
+			"    'restart netbird-operator-netns') " + map[bool]string{true: "kill -HUP $$", false: ":"}[running] + " ;;\n  esac\n}\n"
+		if running { // an installation from before
+			must(t, os.WriteFile(filepath.Join(dir, "etc", "systemd", "system", "netbird-operator-netns.service"), []byte("[Service]\n"), 0o600))
+		}
+		out, _ := part(t, "image/provision-box.sh", "install -d -m 0755 /etc/default", "# ---- the truth at the end", vars, "/etc/", dir+"/etc/", "/var/lib/", dir+"/var/lib/")
+		b, _ := os.ReadFile(calls)
+		agent, peer := strings.Index(string(b), "restart excubra-agent\n"), strings.Index(string(b), "restart netbird-operator-netns\n")
+		if peer < 0 || agent < 0 || running != (agent < peer) {
+			t.Errorf("a box that runs: %v. In this order:\n%s\n%s", running, b, out)
+		}
+		got, _ := os.ReadFile(filepath.Join(dir, "etc", "systemd", "system", "excubra-agent.service"))
+		want, _ := os.ReadFile(filepath.Join(here, "excubra-agent.service"))
+		if len(want) == 0 || string(got) != string(want) {
+			t.Errorf("a box that runs: %v. The agent's unit is not the new one: %q", running, got)
+		}
+	}
+}
+
 // loginScreen runs the script behind the login screen of a box over a directory of the
 // test: the agent's files, and below run/ what it leaves for the screen.
 func loginScreen(t *testing.T, dir string) string {
