@@ -39,7 +39,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
         <CardContent className="grid gap-2">
           {(d.enabled || last) && <Fact k="Letzte Runde">{last ? <>{last.FinishedAt ? <Ago t={last.FinishedAt} /> : <>läuft seit <Ago t={last.StartedAt} bare /></>}{last.Errors ? <span className="text-destructive"> · {last.Errors} Fehler</span> : ""}</> : "beginnt in wenigen Minuten"}</Fact>}
           <Fact k="Dienste">{d.services ? `${d.services} auf ${count(d.devices, "Gerät", "Geräten")}` : "–"}</Fact>
-          <Fact k="Befunde"><FindingsLink n={d.findings} site={siteId} /></Fact>
+          <Fact k="Befunde"><FindingsLink n={d.findings} site={siteId} only="regel=scan." /></Fact>
         </CardContent>
       </Card>
       <Card>
@@ -52,7 +52,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
           {d.outside && wan && <Fact k="Umfang">{!wan.allPorts ? "übliche Ports" : !wan.lastFull ? "alle Ports, erste Runde läuft noch" : wan.lastFull.Blanket ? <span className="flex items-center gap-1.5">ohne Ergebnis<Hint>Die Adresse nimmt auf jedem Port Verbindungen an, vermutlich antwortet die Firewall selbst.</Hint></span> : <>alle Ports, <Ago t={wan.lastFull.StartedAt} /></>}</Fact>}
           <Fact k="Offene Ports">{!wan?.last ? "–" : wan.deviceId && wan.services ? <Link className="underline underline-offset-2" to={`/devices/${wan.deviceId}?tab=dienste`}>{wan.services}</Link> : wan.services || "keine"}</Fact>
           {own && <Fact k="Laut Firewall"><Link className="underline underline-offset-2" to={`/devices/${own.deviceId}?tab=konnektor`}>{own.internet ? `${count(own.internet, "Freigabe", "Freigaben")}${own.more ? " oder mehr" : ""}` : "keine Freigabe für alle"}</Link>{own.restricted > 0 && <span className="text-muted-foreground"> · {own.restricted} begrenzt</span>}{own.unknown > 0 && <span className="text-muted-foreground"> · {own.unknown} ungeklärt</span>}</Fact>}
-          <Fact k="Befunde"><FindingsLink n={(wan?.findings ?? 0) + (own?.findings ?? 0)} site={siteId} /></Fact>
+          <Fact k="Befunde"><FindingsLink n={(wan?.findings ?? 0) + (own?.findings ?? 0)} site={siteId} only="art=outside" /></Fact>
         </CardContent>
       </Card>
     </>
