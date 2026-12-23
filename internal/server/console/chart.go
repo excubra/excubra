@@ -33,26 +33,22 @@ type chartData struct {
 // every host) into hourly buckets for 24h or daily buckets for 7d.
 func (s *Server) buildChart(ctx context.Context, tenantIDs []string, only map[string]bool, rng string, now time.Time) (chartData, error) {
 	d := chartData{Range: "24h"}
-	n, step := 24, time.Hour
-	if rng == "7d" {
-		d.Range, n, step = "7d", 7, 24*time.Hour
-	}
-	var start time.Time
-	if step == time.Hour {
-		start = now.UTC().Truncate(time.Hour).Add(-time.Duration(n-1) * time.Hour)
-	} else {
-		y, m, dd := now.In(s.Loc).Date()
-		start = time.Date(y, m, dd, 0, 0, 0, 0, s.Loc).AddDate(0, 0, -(n - 1))
+	n, daily := 24, rng == "7d"
+	if daily {
+		d.Range, n = "7d", 7
 	}
 	d.Buckets = make([]chartBucket, n)
+	y, m, dd := now.In(s.Loc).Date()
 	for i := range d.Buckets {
-		at := start.Add(time.Duration(i) * step)
-		lbl := at.In(s.Loc).Format("15:04")
-		if step > time.Hour {
-			lbl = at.In(s.Loc).Format("02.01.")
+		if daily { // days of the calendar: two of them a year do not have 24 hours
+			at := time.Date(y, m, dd-(n-1)+i, 0, 0, 0, 0, s.Loc)
+			d.Buckets[i] = chartBucket{Label: at.Format("02.01."), At: at}
+			continue
 		}
-		d.Buckets[i] = chartBucket{Label: lbl, At: at}
+		at := now.UTC().Truncate(time.Hour).Add(-time.Duration(n-1-i) * time.Hour)
+		d.Buckets[i] = chartBucket{Label: at.In(s.Loc).Format("15:04"), At: at}
 	}
+	start := d.Buckets[0].At
 	hosts := map[string]bool{}
 	for _, tid := range tenantIDs {
 		rollups, err := s.Store.Rollups(ctx, tid, "", start, now.Add(time.Hour))
@@ -63,13 +59,11 @@ func (s *Server) buildChart(ctx context.Context, tenantIDs []string, only map[st
 			if only != nil && !only[ru.HostID] {
 				continue
 			}
-			var idx int
-			if step == time.Hour {
-				idx = int(ru.Hour.Sub(start) / time.Hour)
-			} else {
-				idx = int(ru.Hour.In(s.Loc).Sub(start).Hours() / 24)
+			idx := n - 1
+			for idx >= 0 && ru.Hour.Before(d.Buckets[idx].At) {
+				idx--
 			}
-			if idx < 0 || idx >= n {
+			if idx < 0 {
 				continue
 			}
 			d.Buckets[idx].OK += ru.Rounds - ru.Failed
