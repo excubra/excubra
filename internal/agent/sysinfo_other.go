@@ -37,6 +37,8 @@ func requestUnit(string) {}
 
 func bootID() string { return "" }
 
+func clockSynced() *bool { return nil }
+
 func hardwareID() string {
 	h := sha256.New()
 	name, _ := os.Hostname()

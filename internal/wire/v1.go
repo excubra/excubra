@@ -84,7 +84,58 @@ type Heartbeat struct {
 	Scan            *ScanReport       `json:"scan,omitempty"`         // a chunk of the last service scan round (ADR-0018)
 	Signals         []Signal          `json:"signals,omitempty"`      // live signs of an attack in the LAN since the last acknowledged heartbeat (ADR-0018 §7)
 	DNS             *DNSReport        `json:"dns,omitempty"`          // the DNS sensor's state and counters (ADR-0020)
+	System          *SystemInfo       `json:"system,omitempty"`       // the Linux below the agent, read once an hour (ADR-0031)
 }
+
+// SystemInfo is the Linux the agent runs on: what a technician would look up over
+// SSH to know whether the box is up to date (ADR-0031). The box only reads files
+// everybody on it may read; what of it needs attention the server judges. An agent
+// from before this field does not send it, and what a box could not find out is
+// left out: unknown is not the same as nothing to do.
+type SystemInfo struct {
+	CollectedAt time.Time `json:"collected_at"` // box time
+	OS          string    `json:"os"`           // ID of /etc/os-release: "debian"
+	OSVersion   string    `json:"os_version"`   // with the point release where there is one: "13.1"
+	OSName      string    `json:"os_name,omitempty"`
+	Container   string    `json:"container,omitempty"` // "lxc", "docker" …: kernel, clock and restart are the host's business
+	Kernel      string    `json:"kernel,omitempty"`    // the running one
+	// KernelInstalled is a newer kernel that waits for a restart, "" when the
+	// newest one runs.
+	KernelInstalled string `json:"kernel_installed,omitempty"`
+	RestartRequired bool   `json:"restart_required,omitempty"`
+
+	Updates      *PackageUpdates `json:"updates,omitempty"`       // nil: could not be determined
+	UpdatesError string          `json:"updates_error,omitempty"` // and why
+	ListsAt      *time.Time      `json:"lists_at,omitempty"`      // when the package lists were last fetched
+	// AutoUpdates is what installs the security updates at night: one of the
+	// AutoUpdates… words, "" when the box could not tell.
+	AutoUpdates   string     `json:"auto_updates,omitempty"`
+	AutoUpdatesAt *time.Time `json:"auto_updates_at,omitempty"` // its last run that went through
+
+	ClockSynced  *bool    `json:"clock_synced,omitempty"` // nil in a container and where the kernel does not say
+	TempC        *float64 `json:"temp_c,omitempty"`       // the processor's
+	UnderVoltage bool     `json:"under_voltage,omitempty"`
+
+	// Netbird is the installed client package; which version a daemon runs is in
+	// NetbirdInfo. NetbirdAvailable is a newer one in the package lists: the
+	// installer holds the package, so nothing installs it by itself.
+	Netbird          string `json:"netbird,omitempty"`
+	NetbirdAvailable string `json:"netbird_available,omitempty"`
+}
+
+// PackageUpdates counts the packages with a newer version in the box's lists.
+// Packages somebody holds back are not in it.
+type PackageUpdates struct {
+	Pending  int `json:"pending"`
+	Security int `json:"security"` // of those, the ones from a security archive
+}
+
+// SystemInfo.AutoUpdates values.
+const (
+	AutoUpdatesOn      = "on"
+	AutoUpdatesOff     = "off"     // installed and switched off
+	AutoUpdatesMissing = "missing" // not installed
+)
 
 // DNSReport is the DNS sensor's state and its counters since the last
 // acknowledged heartbeat (ADR-0020).

@@ -319,17 +319,6 @@ func TestTheUpdateThatClosesEverythingIsNamed(t *testing.T) {
 	}
 }
 
-func TestDebianVersionOrder(t *testing.T) {
-	inOrder := []string{"1.0~rc1-1", "1.0-1~bpo12+1", "1.0-1", "1.0-1+deb12u2", "1.0-1+deb12u10", "1.0-1.1", "1.0a-1", "1.0+dfsg-1", "1.2-1", "1.10-1", "1:0.9-1", "1:9.2p1-2+deb12u9", "1:9.2p1-2+deb12u10", "1:9.10p1-1"}
-	for i, a := range inOrder {
-		for j, b := range inOrder {
-			if got := newer(a, b); got != (i > j) {
-				t.Errorf("newer(%s, %s) = %v", a, b, got)
-			}
-		}
-	}
-}
-
 // An old web server has more holes than a finding lists. The title counts them all.
 func TestEveryVulnerabilityCounts(t *testing.T) {
 	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)

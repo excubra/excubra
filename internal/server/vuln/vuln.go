@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/excubra/excubra/internal/debver"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 )
@@ -840,7 +841,7 @@ func finding(sv rules.Service, q Query, r *Result) rules.Finding {
 	fmt.Fprintf(&b, "Die wichtigsten: %s. ", strings.Join(parts, " — "))
 	fixed := ""
 	for _, c := range r.CVEs {
-		if c.Fixed != "" && (fixed == "" || newer(c.Fixed, fixed)) {
+		if c.Fixed != "" && (fixed == "" || debver.Newer(c.Fixed, fixed)) {
 			fixed = c.Fixed
 		}
 	}

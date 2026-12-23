@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/wire"
@@ -22,6 +23,7 @@ const (
 	maxCanaryPorts  = 32
 	maxDNSNames     = 20
 	maxMetricsPerCo = 256
+	maxPackages     = 100_000 // waiting for an update: more than Debian has
 )
 
 // CleanHeartbeat bounds every text a box sent and makes it plain, before
@@ -140,6 +142,10 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 		}
 	}
 
+	if hb.System != nil {
+		cleanSystem(hb.System)
+	}
+
 	if d := hb.DNS; d != nil {
 		d.Listening, d.Error = observed.Text(d.Listening, 60), observed.Text(d.Error, observed.MaxLine)
 		d.ListVersion, d.Upstream = observed.Text(d.ListVersion, 64), observed.Text(d.Upstream, 100)
@@ -148,6 +154,37 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 				*n = 0
 			}
 		}
+	}
+}
+
+// cleanSystem bounds what the box says about its own Linux. The words come from files
+// of the box, which are the customer's network as much as everything else: a version
+// is a few characters, a count is a count, and a time is one the server can keep.
+func cleanSystem(s *wire.SystemInfo) {
+	s.OS, s.OSVersion = observed.Text(s.OS, 40), observed.Text(s.OSVersion, observed.MaxVersion)
+	s.OSName, s.Container = observed.Text(s.OSName, 80), observed.Text(s.Container, 20)
+	s.Kernel, s.KernelInstalled = observed.Text(s.Kernel, observed.MaxVersion), observed.Text(s.KernelInstalled, observed.MaxVersion)
+	s.Netbird, s.NetbirdAvailable = observed.Text(s.Netbird, 40), observed.Text(s.NetbirdAvailable, 40)
+	s.UpdatesError = observed.Text(s.UpdatesError, observed.MaxLine)
+	switch s.AutoUpdates {
+	case wire.AutoUpdatesOn, wire.AutoUpdatesOff, wire.AutoUpdatesMissing:
+	default:
+		s.AutoUpdates = ""
+	}
+	if u := s.Updates; u != nil {
+		u.Pending, u.Security = min(max(u.Pending, 0), maxPackages), min(max(u.Security, 0), maxPackages)
+	}
+	sane := func(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2200 }
+	if !sane(s.CollectedAt) {
+		s.CollectedAt = time.Time{}
+	}
+	for _, t := range []**time.Time{&s.ListsAt, &s.AutoUpdatesAt} {
+		if *t != nil && !sane(**t) {
+			*t = nil
+		}
+	}
+	if s.TempC != nil && (*s.TempC < -60 || *s.TempC > 200) {
+		s.TempC = nil
 	}
 }
 

@@ -103,7 +103,20 @@ export interface BoxRow {
   State: BoxState; SiteName: string; TenantName: string; Assigned: boolean
   /** Silent and not reported: "quiet" (its line may be cut now) or "maintenance", and until when. */
   HeldBy?: string; HeldUntil?: string
+  System?: BoxSystem | null; Health: BoxHealth
 }
+/** What the box last said about its own Linux, and since when it has been so. */
+export interface BoxSystem {
+  info?: SystemInfo; netbird_customer?: string; netbird_operator?: string; clock_offset_ms?: number
+  security_since?: string; restart_since?: string; clock_since?: string
+}
+export interface SystemInfo {
+  collected_at: string; os?: string; os_version?: string; os_name?: string; container?: string; kernel?: string; kernel_installed?: string; restart_required?: boolean
+  updates?: { pending: number; security: number }; updates_error?: string; lists_at?: string; auto_updates?: "on" | "off" | "missing"; auto_updates_at?: string
+  clock_synced?: boolean; temp_c?: number; under_voltage?: boolean; netbird?: string; netbird_available?: string
+}
+/** The server's verdict on it; `points` says what a person should look at. */
+export interface BoxHealth { state: "ok" | "attention" | "unknown"; points: { key: string; text: string; since?: string }[]; support_until?: string }
 export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string }
 export interface Site {
   ID: string; TenantID: string; Name: string; CreatedAt: string

@@ -23,6 +23,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/blocklist"
+	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/ingest"
@@ -585,6 +586,66 @@ func TestTheBoxesOwnDecoysAreNoFindings(t *testing.T) {
 	// and once it does, what stood there resolves
 	if own, _ = round("scan_3", 23, 445, 1433, 3389, 5900); own != "scan.db_open tcp/6379" {
 		t.Errorf("findings on the box after arming 5900: %q", own)
+	}
+}
+
+// What a box says about its own Linux (ADR-0031): kept from heartbeat to heartbeat,
+// judged when it is asked for, and never a finding, because a finding would stand on
+// the list the customer gets.
+func TestABoxThatNeedsCareIsNoFinding(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.eng.Feed = feed.New(f.st, nil)
+	f.eng.Feed.Put(&feed.Product{Slug: "debian", FetchedAt: t0, Cycles: []feed.Cycle{{Cycle: "13", EOL: "2099-08-09"}, {Cycle: "12", EOL: t0.AddDate(0, 0, 5).Format("2006-01-02")}}})
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	const boxIP, boxMAC = "192.168.1.9", "00:11:22:33:44:09"
+	beat := func(after time.Duration, sys *wire.SystemInfo) (store.Box, boxhealth.Verdict) {
+		t.Helper()
+		f.now = f.now.Add(after)
+		if sys != nil {
+			sys.CollectedAt = f.now.Add(-10 * time.Minute)
+		}
+		hb := wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.3.0", OS: "linux", Arch: "amd64", UptimeS: 900_000}, Netbird: wire.NetbirdInfo{Status: wire.NetbirdConnected, Version: "0.78.1"},
+			Box: wire.BoxInfo{LANIP: boxIP}, Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: boxMAC, IP: boxIP, LastSeen: f.now}}}, System: sys}
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+		b, err := f.st.Box(ctx, boxID)
+		must(t, err)
+		return b, f.eng.BoxHealth(b)
+	}
+	if b, v := beat(time.Minute, nil); v.State != boxhealth.Unknown || b.System == nil || b.System.Info != nil || b.System.NetbirdCustomer != "0.78.1" {
+		t.Fatalf("an agent that does not report: %+v %+v", v, b.System)
+	}
+	waits := func() *wire.SystemInfo {
+		return &wire.SystemInfo{OS: "debian", OSVersion: "12.9", Kernel: "6.1.0-28-amd64\u202e", Updates: &wire.PackageUpdates{Pending: 4, Security: 2}, AutoUpdates: wire.AutoUpdatesOn}
+	}
+	b, v := beat(time.Minute, waits())
+	if v.State != boxhealth.OK || b.System.Info.Kernel != "6.1.0-28-amd64" {
+		t.Fatalf("on the first day: %+v %+v", v, b.System.Info)
+	}
+	var last boxhealth.Verdict
+	for range 9 {
+		_, last = beat(24*time.Hour, waits())
+	}
+	if last.State != boxhealth.Attention || len(last.Points) != 2 || last.Points[0].Key != "os" || last.Points[1].Key != "updates" {
+		t.Fatalf("nine days later: %+v", last)
+	}
+	open, err := f.st.OpenFindings(ctx, "ten_a")
+	must(t, err)
+	if len(open) != 0 {
+		t.Fatalf("the customer has findings for our box: %+v", open)
+	}
+	done := waits()
+	done.OSVersion, done.Updates = "13.1", &wire.PackageUpdates{}
+	if _, v = beat(time.Hour, done); v.State != boxhealth.OK {
+		t.Fatalf("after the update: %+v", v)
+	}
+	pi := waits()
+	pi.OS, pi.Updates = "raspbian", &wire.PackageUpdates{}
+	if _, v = beat(time.Hour, pi); v.State != boxhealth.Attention || v.Points[0].Text != "Raspbian 12.9: reguläre Unterstützung beendet seit "+t0.AddDate(0, 0, 5).Format("02.01.2006") {
+		t.Fatalf("a Pi whose release is over: %+v", v)
 	}
 }
 

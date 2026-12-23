@@ -14,6 +14,7 @@ import (
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/version"
@@ -161,14 +162,14 @@ func (s *Store) SetSiteLocation(ctx context.Context, siteID, address string, lat
 // ---- boxes -----------------------------------------------------------------------
 
 const boxCols = `id, site_id, name, hw_id, agent_version, os, arch, cert_serial, cert_not_after, channel, discovery_mode, discovery_subnets,
-	netbird_status, netbird_ip, disk_total_bytes, disk_free_bytes, uptime_s, last_seen, enrolled_at, revoked_at, seal_key, netbird_op_status, netbird_op_ip, lan, public_ip, role, canary, dns, lan_ip, caps, lan_other, overlay_domains`
+	netbird_status, netbird_ip, disk_total_bytes, disk_free_bytes, uptime_s, last_seen, enrolled_at, revoked_at, seal_key, netbird_op_status, netbird_op_ip, lan, public_ip, role, canary, dns, lan_ip, caps, lan_other, overlay_domains, system`
 
 func scanBox(sc interface{ Scan(...any) error }) (Box, error) {
 	var b Box
 	var site, revoked sql.NullString
-	var notAfter, enrolled, subnets, lastSeen, lan, canary, dns, caps, lanOther, overlay string
+	var notAfter, enrolled, subnets, lastSeen, lan, canary, dns, caps, lanOther, overlay, system string
 	err := sc.Scan(&b.ID, &site, &b.Name, &b.HWID, &b.AgentVersion, &b.OS, &b.Arch, &b.CertSerial, &notAfter, &b.Channel, &b.DiscoveryMode, &subnets,
-		&b.NetbirdStatus, &b.NetbirdIP, &b.DiskTotalBytes, &b.DiskFreeBytes, &b.UptimeS, &lastSeen, &enrolled, &revoked, &b.SealKey, &b.NetbirdOpStatus, &b.NetbirdOpIP, &lan, &b.PublicIP, &b.Role, &canary, &dns, &b.LANIP, &caps, &lanOther, &overlay)
+		&b.NetbirdStatus, &b.NetbirdIP, &b.DiskTotalBytes, &b.DiskFreeBytes, &b.UptimeS, &lastSeen, &enrolled, &revoked, &b.SealKey, &b.NetbirdOpStatus, &b.NetbirdOpIP, &lan, &b.PublicIP, &b.Role, &canary, &dns, &b.LANIP, &caps, &lanOther, &overlay, &system)
 	_ = json.Unmarshal([]byte(lan), &b.LAN)
 	_ = json.Unmarshal([]byte(lanOther), &b.LANOther)
 	_ = json.Unmarshal([]byte(overlay), &b.OverlayDomains)
@@ -180,6 +181,7 @@ func scanBox(sc interface{ Scan(...any) error }) (Box, error) {
 			b.DNS = &r
 		}
 	}
+	b.System = boxSystem(system)
 	b.SiteID = site.String
 	b.CertNotAfter = parseTS(notAfter)
 	b.LastSeen = parseTS(lastSeen)
@@ -211,7 +213,7 @@ func createBox(ctx context.Context, db execer, b Box) error {
 		b.Role = RoleBox
 	}
 	lanJSON, _ := json.Marshal(nonNil(b.LAN))
-	_, err := db.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]')`,
+	_, err := db.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]', '')`,
 		b.ID, nullIfEmpty(b.SiteID), b.Name, b.HWID, b.AgentVersion, b.OS, b.Arch, b.CertSerial, ts(b.CertNotAfter), b.Channel, b.DiscoveryMode, string(subnets),
 		b.NetbirdStatus, b.NetbirdIP, b.DiskTotalBytes, b.DiskFreeBytes, b.UptimeS, ts(b.LastSeen), ts(b.EnrolledAt), tsp(b.RevokedAt), b.SealKey, b.NetbirdOpStatus, b.NetbirdOpIP, string(lanJSON), b.PublicIP, b.Role)
 	return wrap("create box", err)
@@ -241,6 +243,32 @@ func (s *Store) UpdateBoxHeartbeat(ctx context.Context, boxID string, hb wire.He
 	return s.exec1(ctx, "update box heartbeat", `UPDATE boxes SET agent_version = ?, os = ?, arch = ?, netbird_status = ?, netbird_ip = ?,
 		disk_total_bytes = ?, disk_free_bytes = ?, uptime_s = ?, last_seen = ?, netbird_op_status = ?, netbird_op_ip = ?, lan = ?, lan_other = ?, canary = ?, lan_ip = ?, caps = ?, overlay_domains = ? WHERE id = ?`,
 		hb.Agent.Version, hb.Agent.OS, hb.Agent.Arch, hb.Netbird.Status, hb.Netbird.IP, hb.Box.DiskTotalBytes, hb.Box.DiskFreeBytes, hb.Agent.UptimeS, ts(at), opStatus, opIP, string(lanJSON), string(lanOtherJSON), string(canaryJSON), hb.Box.LANIP, string(capsJSON), string(overlayJSON), boxID)
+}
+
+func boxSystem(js string) *boxhealth.State {
+	if js == "" {
+		return nil
+	}
+	var st boxhealth.State
+	if json.Unmarshal([]byte(js), &st) != nil {
+		return nil
+	}
+	return &st
+}
+
+// TakeBoxSystem merges what a heartbeat says about the box's Linux into what is
+// kept of it (ADR-0031). It reads the row itself: since when something has been so
+// must not come from a copy somebody loaded before.
+func (s *Store) TakeBoxSystem(ctx context.Context, boxID string, hb *wire.Heartbeat, at time.Time) error {
+	var js string
+	if err := s.main.QueryRowContext(ctx, `SELECT system FROM boxes WHERE id = ?`, boxID).Scan(&js); err != nil {
+		return wrap("box system", err)
+	}
+	next, err := json.Marshal(boxhealth.Take(boxSystem(js), hb, at))
+	if err != nil {
+		return wrap("box system", err)
+	}
+	return s.exec1(ctx, "box system", `UPDATE boxes SET system = ? WHERE id = ?`, string(next), boxID)
 }
 
 // SetBoxDiscovery sets the discovery mode and the additional subnets to sweep.

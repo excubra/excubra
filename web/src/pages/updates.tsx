@@ -5,6 +5,7 @@ import { ArrowRight, Bird, Boxes, Download, PackageCheck, RefreshCw, Server } fr
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { CardHead } from "@/components/card-head"
+import { BoxLinux, BoxNeeds } from "@/components/box-system"
 import { Confirm } from "@/components/confirm"
 import { Hint } from "@/components/hint"
 import { DataTable } from "@/components/data-table"
@@ -33,7 +34,8 @@ export default function UpdatesPage() {
   })
   const cols: ColumnDef<UpdateRow, unknown>[] = [
     { id: "box", header: "Box", accessorFn: (r) => (r.Assigned ? `${r.TenantName} ${r.SiteName}` : r.Name || r.ID), cell: ({ row }) => { const r = row.original; return <><span className="block font-medium">{r.Assigned ? r.TenantName : r.Name || r.ID}</span><span className="block text-xs text-muted-foreground">{r.Assigned ? r.SiteName : "ohne Standort"}</span></> } },
-    { id: "version", header: "Version", accessorFn: (r) => (r.Behind ? 0 : r.Target ? 2 : 1), cell: ({ row }) => { const r = row.original; return <span className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm">{r.AgentVersion || "–"}</span>{r.Target === "" ? <Badge variant="secondary">kein Ziel</Badge> : r.Behind ? <Badge variant="outline" className="border-destructive/40 text-destructive"><ArrowRight />{r.Target}</Badge> : <StateBadge cls="ok" label="aktuell" />}</span> } },
+    { id: "version", header: "Version", accessorFn: (r) => (r.Behind ? 0 : r.Target ? 2 : 1), cell: ({ row }) => { const r = row.original; return <span className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm">{r.AgentVersion || "–"}</span>{r.Target === "" ? <Badge variant="secondary">kein Ziel</Badge> : r.Behind ? <Badge variant="outline" className="border-destructive/40 text-destructive"><ArrowRight />{r.Target}</Badge> : <StateBadge cls="ok" label="aktuell" />}<BoxNeeds h={r.Health} className="md:hidden" /></span> } },
+    { id: "linux", header: "Linux", accessorFn: (r) => ({ attention: 0, unknown: 1, ok: 2 })[r.Health.state], meta: quiet, cell: ({ row }) => <BoxLinux b={row.original} /> },
     { id: "channel", header: "Kanal", accessorFn: (r) => r.Channel, meta: quiet, cell: ({ row }) => <ChannelSelect value={row.original.Channel || "stable"} onChange={(c) => act.mutate({ path: `/api/boxes/${row.original.ID}/channel`, form: { channel: c } })} /> },
     { id: "seen", header: "Gemeldet", accessorFn: (r) => r.LastSeen, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.LastSeen} /></span> },
     { id: "note", header: "Letzte Meldung", accessorFn: (r) => r.LastNote?.Text ?? "", meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => row.original.LastNote ? <span className="line-clamp-2 max-w-md text-sm whitespace-normal text-muted-foreground" title={`${fmtShort(row.original.LastNote.At)} ${row.original.LastNote.Text}`}>{row.original.LastNote.Text}</span> : null },

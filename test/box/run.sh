@@ -8,6 +8,7 @@
 #
 # What it covers:
 #   T…  provision-box.sh on a machine of its own, with a build of the working tree
+#       (T2, T3, T8 and T9 go on with the machine of T1 and need it)
 #   P…  ex0-box-pct.sh end to end on a pretend Proxmox (pve-stubs: the "container"
 #       is the machine itself), with ex0-box.sh downloading the latest signed
 #       release and the scripts of this checkout (EX0_RAW_BASE)
@@ -201,6 +202,33 @@ PY2
       if [ "$ok" = 1 ]; then pass T1; else fail T1 "ex0_rollout_status does not show the box with its LAN: $(tr -d '\n' < "$W/T1.status" | cut -c1-300)"; fi
     fi
   else fail T1 "exit $? — $(tail -1 "$W/T1.log")"; fi
+
+  # Its own Linux (ADR-0031): the agent reads it without root, the server keeps it, and
+  # the login screen says it. Not one of the S cases, because these install the latest
+  # release and not this tree. In a container the kernel and the restart are the host's,
+  # and Debian's image keeps its package lists compressed: "unknown" is right there, a
+  # number would do as well, "up to date" without having counted would not.
+  if wanted T9; then
+    echo "== T9: the box says how its Linux is — to the server and on the login screen"
+    docker cp -q image/stick/status.sh ex0box-T1:/usr/local/sbin/ex0-status
+    says() { docker exec -e EX0_STATUS_ISSUE=/run/ex0-t9.issue ex0box-T1 sh -c 'sh /usr/local/sbin/ex0-status; cat /run/ex0-t9.issue' 2>/dev/null; }
+    ok=0
+    for _ in $(seq 1 60); do says > "$W/T9.screen" || true; if grep -qE '^  system +Debian 13' "$W/T9.screen"; then ok=1; break; fi; sleep 3; done
+    kept="$(python3 - "$W/data/main.db" "$(boxid T1)" <<'PY9'
+import json, sqlite3, sys
+row = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("SELECT system FROM boxes WHERE id = ?", (sys.argv[2],)).fetchone()
+i = json.loads(row[0] or "{}").get("info", {}) if row else {}
+print("ok" if i.get("os") == "debian" and i.get("os_version", "").startswith("13") and i.get("container") and i.get("netbird") and ("updates" in i or i.get("updates_error")) else json.dumps(i))
+PY9
+)"
+    if [ "$ok" != 1 ]; then fail T9 "no system row on the screen: $(tr '\n' '|' < "$W/T9.screen")"
+    elif ! grep -qE '^  server +connected$' "$W/T9.screen"; then fail T9 "the screen does not show the server: $(tr '\n' '|' < "$W/T9.screen")"
+    elif ! grep -qE '^  VPN +technicians [a-zA-Z ]+, customer not set up$' "$W/T9.screen"; then fail T9 "the screen does not show the VPN connections: $(tr '\n' '|' < "$W/T9.screen")"
+    elif grep -q 'RESTART NEEDED' "$W/T9.screen"; then fail T9 "a container is told to restart"
+    elif [ "$(docker exec ex0box-T1 stat -c '%U %a' /run/excubra-agent /run/excubra-agent/status | tr '\n' ' ')" != "excubra-agent 700 excubra-agent 600 " ]; then fail T9 "who may read what the agent left for the screen"
+    elif [ "$kept" != ok ]; then fail T9 "the server has no report, or half of one: $kept"
+    else pass T9; fi
+  fi
 
   if wanted T2; then
     echo "== T2: the same command again — nothing breaks, nothing doubles"

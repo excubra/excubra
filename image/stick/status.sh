@@ -1,8 +1,10 @@
 #!/bin/sh
 # EX0 box: its state on the login screen, for whoever plugs in a monitor: the
-# network ports with their addresses, the gateway, EX0, and the first start with its
-# last error. No SSH, no network needed. 19.12.2026: a box that did not come up
-# showed a blinking cursor, and the reason was in a log file nobody could reach.
+# network ports with their addresses, the gateway, EX0 with its version, the last
+# contact with the server, the two VPN connections, the updates of the system, and the
+# first start with its last error. No SSH, no network needed. 19.12.2026: a box that
+# did not come up showed a blinking cursor, and the reason was in a log file nobody
+# could reach.
 #
 # ex0-status.timer runs it every minute, the first-boot step after every try. It
 # writes /etc/issue.d/ex0.issue only when something changed and then asks the
@@ -16,6 +18,7 @@ OUT=${EX0_STATUS_ISSUE:-/etc/issue.d/ex0.issue}
 STATE=${EX0_FIRST_BOOT_STATE:-/var/lib/ex0-first-boot/state}
 AGENT_DIR=${EX0_AGENT_DIR:-/var/lib/excubra-agent}
 AGENT_BIN=${EX0_AGENT_BIN:-/opt/excubra/bin/excubra}
+SAYS=${EX0_AGENT_STATUS:-/run/excubra-agent/status}
 NET=${EX0_SYS_NET:-/sys/class/net}
 PAD="              "
 
@@ -34,6 +37,72 @@ box_id() {
 	box_*[!a-z0-9]*) ;;
 	box_?*) printf '%s' "$id" ;;
 	esac
+}
+
+# What the agent left after its last heartbeat (ADR-0031): "key value" per line. It is
+# the agent's file and this is root, so the same care as above: a file and no link, a
+# bounded piece of it, and of that only values made of the few characters ours have.
+# What does not look like that is as good as not there.
+agent_says() {
+	[ -f "$SAYS" ] && [ ! -L "$SAYS" ] || return 0
+	head -c 1024 "$SAYS" 2>/dev/null | grep -E '^[a-z]{1,16} [a-zA-Z0-9._:+-]{1,40}$'
+}
+said() { printf '%s\n' "$SAID" | sed -n "s/^$1 //p" | head -1; }
+number() { case "$1" in "" | *[!0-9]* | ??????????*) ;; *) printf '%s' "$1" ;; esac; }
+
+# A word of the agent's as a person says it.
+vpn() {
+	case "$1" in
+	connected) printf 'connected' ;;
+	disconnected) printf 'NOT CONNECTED' ;;
+	not_configured) printf 'not set up' ;;
+	error) printf 'no answer' ;;
+	*) printf 'unknown' ;;
+	esac
+}
+plural() { if [ "$1" = 1 ]; then printf '1 %s' "$2"; else printf '%s %ss' "$1" "$2"; fi; }
+
+# The rows made of what the agent said. They say nothing that changes every minute:
+# whoever is typing at the prompt below would see it drawn anew each time.
+agent_rows() {
+	at=$(said at | cut -c1-12)
+	case "$at" in [1-9]*) ;; *) at=0 ;; esac
+	case "$at" in *[!0-9]*) at=0 ;; esac
+	age=$(($(date +%s) - at))
+	if [ "$age" -gt 900 ] || [ "$age" -lt -900 ]; then
+		row server "unknown, the agent has said nothing for a while"
+		return
+	fi
+	since=$(said contact | tr '_' ' ')
+	since=${since:+since $since}
+	case "$(said server)" in
+	ok) row server "connected" ;;
+	unreachable) row server "NO CONTACT ${since:-since the agent started}" ;;
+	upgrade_required) row server "refuses this version of EX0, the box is updating itself" ;;
+	revoked) row server "REFUSES THIS BOX: it was revoked in the console" ;;
+	*) row server "answers with an error${since:+ $since}" ;;
+	esac
+	technicians=$(said technicians)
+	if [ -n "$technicians" ]; then technicians=$(vpn "$technicians"); else technicians="not on this box"; fi
+	row VPN "technicians $technicians, customer $(vpn "$(said customer)")"
+
+	linux=$(said linux)
+	[ -n "$linux" ] || return 0
+	os=${linux%%_*}
+	case "$os" in debian) os=Debian ;; raspbian) os=Raspbian ;; ubuntu) os=Ubuntu ;; esac
+	updates=$(number "$(said updates)")
+	security=$(number "$(said security)")
+	if [ -z "$updates" ]; then
+		todo="updates unknown"
+	elif [ "${security:-0}" -gt 0 ]; then
+		todo="$(plural "$security" "security update") waiting"
+	elif [ "$updates" -gt 0 ]; then
+		todo="$(plural "$updates" update) waiting"
+	else
+		todo="up to date"
+	fi
+	[ "$(said restart)" = yes ] && todo="$todo, RESTART NEEDED"
+	row system "$os ${linux#*_}, $todo"
 }
 
 render() {
@@ -61,8 +130,11 @@ render() {
 
 	agent=$(systemctl is-active excubra-agent 2>/dev/null)
 	id=$(box_id)
+	SAID=$(agent_says)
 	if [ -n "$id" ]; then
-		row EX0 "enrolled as $id, agent ${agent:-unknown}"
+		version=$(said version)
+		row EX0 "enrolled as $id, agent ${version:+$version }${agent:-unknown}"
+		[ -z "$SAID" ] || agent_rows
 	elif [ -x "$AGENT_BIN" ]; then
 		row EX0 "installed, not enrolled yet, agent ${agent:-unknown}"
 	else

@@ -15,6 +15,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/overlay"
 	"github.com/excubra/excubra/internal/server/api"
+	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/state"
@@ -41,6 +42,8 @@ type boxRow struct {
 	// cut, "maintenance" during one (ADR-0004).
 	HeldBy    string
 	HeldUntil time.Time
+	// Health says whether the box's own Linux needs a person (ADR-0031).
+	Health boxhealth.Verdict
 }
 
 type siteBlock struct {
@@ -266,7 +269,7 @@ func (s *Server) hostRow(v core.HostView) hostRow {
 }
 
 func (s *Server) boxRow(b store.Box, sites map[string]store.Site, tenants map[string]store.Tenant) boxRow {
-	r := boxRow{Box: b}
+	r := boxRow{Box: b, Health: s.Engine.BoxHealth(b)}
 	if st, ok := s.Engine.BoxState(b.ID); ok {
 		r.State = st
 		r.HeldBy, r.HeldUntil = s.Engine.BoxHeld(b.ID)

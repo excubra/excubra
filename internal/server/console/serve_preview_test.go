@@ -198,9 +198,26 @@ func seedPreview(t *testing.T) *fixture {
 	post("/api/sites/site_buero/location", url.Values{"address": {"Musterstraße 1, Berlin"}, "lat": {"52.52"}, "lon": {"13.40"}})
 	kbox, err = f.st.Box(ctx, kbox.ID)
 	must(t, err)
-	if _, err := f.eng.Heartbeat(ctx, kbox, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.20.0", UptimeS: 3000},
+	// Its Linux has waited for somebody for sixteen days (ADR-0031); the first box is
+	// well, and the third has an agent that does not say.
+	linux := func(at time.Time) *wire.SystemInfo {
+		night, on := at.Add(-8*time.Hour), true
+		return &wire.SystemInfo{CollectedAt: at.Add(-20 * time.Minute), OS: "debian", OSVersion: "13.1", OSName: "Debian GNU/Linux 13 (trixie)", Kernel: "6.12.48+deb13-amd64",
+			Updates: &wire.PackageUpdates{}, ListsAt: &night, AutoUpdates: wire.AutoUpdatesOn, AutoUpdatesAt: &night, ClockSynced: &on, Netbird: "0.78.1", NetbirdAvailable: "0.80.2"}
+	}
+	stuck := func(at time.Time) *wire.SystemInfo {
+		i, last := linux(at), now.Add(-17*24*time.Hour)
+		i.Updates, i.RestartRequired, i.KernelInstalled, i.AutoUpdatesAt = &wire.PackageUpdates{Pending: 14, Security: 3}, true, "6.12.57+deb13-amd64", &last
+		return i
+	}
+	f.eng.Now = func() time.Time { return now.Add(-16 * 24 * time.Hour) }
+	if _, err := f.eng.Heartbeat(ctx, kbox, wire.Heartbeat{SentAt: now.Add(-16 * 24 * time.Hour), Agent: wire.AgentInfo{Version: "v0.20.0", UptimeS: 3000}, System: stuck(now.Add(-16 * 24 * time.Hour))}); err != nil {
+		t.Fatal(err)
+	}
+	f.eng.Now = time.Now
+	if _, err := f.eng.Heartbeat(ctx, kbox, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.20.0", UptimeS: 1_600_000}, System: stuck(now),
 		Box:             wire.BoxInfo{DiskTotalBytes: 8_000_000_000, DiskFreeBytes: 6_500_000_000, LANOther: []string{"192.0.2.0/24"}, LANIP: "192.0.2.79"},
-		NetbirdOperator: &wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.90.0.9"},
+		NetbirdOperator: &wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.90.0.9", Version: "0.78.1"},
 		OverlayDomains:  []string{"vpn.example.net"}, // this box says where it belongs (ADR-0026); the first one has no record yet
 		Discovery:       wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: "02:00:00:11:11:6f", IP: "192.0.2.111", Vendor: "Fortinet, Inc.", LastSeen: now.Add(-30 * time.Second)}}}}); err != nil {
 		t.Fatal(err)
@@ -240,7 +257,10 @@ func seedPreview(t *testing.T) *fixture {
 		}
 		off = append(off, wire.HostReport{HostID: id, Rounds: rounds})
 	}
-	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-5 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25060},
+	well, warm := linux(now), 47.6
+	well.Updates.Pending, well.TempC, well.Kernel = 2, &warm, "6.12.57+deb13-amd64"
+	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-5 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25060}, System: well,
+		Netbird: wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.91.0.4", Version: "0.78.1"}, NetbirdOperator: &wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.90.0.7", Version: "0.78.1"},
 		Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: self.IP}, Hosts: off}); err != nil {
 		t.Fatal(err)
 	}
