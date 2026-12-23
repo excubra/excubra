@@ -19,6 +19,7 @@ import (
 	"github.com/excubra/excubra/internal/agent/dnswatch"
 	"github.com/excubra/excubra/internal/agent/scan"
 	"github.com/excubra/excubra/internal/agent/sentinel"
+	"github.com/excubra/excubra/internal/agent/syslogd"
 	"github.com/excubra/excubra/internal/agent/update"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/seal"
@@ -61,6 +62,7 @@ type Agent struct {
 	scan      *scan.Scanner      // the service scan of the LAN (ADR-0018)
 	sent      *sentinel.Sentinel // decoy ports and live signals (ADR-0018 §7)
 	dns       *dnswatch.Watch    // the DNS sensor (ADR-0020)
+	syslog    *syslogd.Collector // the devices' logs (ADR-0030)
 	sealKey   *ecdh.PrivateKey
 
 	cfgMu        sync.RWMutex
@@ -79,6 +81,8 @@ type Agent struct {
 	notes   []string
 
 	clockOffset *int64
+	clock       atomic.Pointer[serverClock] // the server's time at the last heartbeat
+	hbOK        atomic.Bool                 // the last heartbeat got through
 	updateNow   chan struct{}
 	restartNow  chan struct{}
 
@@ -202,6 +206,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	}
 	a.dns.Signals = a.sent.Record
 	a.dns.Note = a.note
+	a.syslog = a.newSyslog()
 	a.hbInterval, a.checkEvery, a.configMaxAge = 60*time.Second, 30*time.Second, 15*time.Minute
 	a.doneTasks, a.taskResults = st.LoadTasks()
 	for _, id := range a.doneTasks {
@@ -216,10 +221,15 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 
 func (a *Agent) run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
+	logsKept := make(chan struct{})
 	defer func() {
 		cancel()
 		if a.updDone != nil {
 			<-a.updDone // a download breaks off, nothing is left writing the candidate
+		}
+		select {
+		case <-logsKept: // the lines that were not sent yet are on the disk
+		case <-time.After(5 * time.Second):
 		}
 	}()
 	a.baseCtx = ctx
@@ -228,6 +238,10 @@ func (a *Agent) run(ctx context.Context) error {
 	go a.scan.Run(ctx)
 	go a.sent.Run(ctx)
 	go a.dns.Run(ctx)
+	go func() {
+		defer close(logsKept)
+		a.syslog.Run(ctx)
+	}()
 	go a.checkLoop(ctx)
 
 	hb := time.NewTimer(5 * time.Second)
@@ -424,18 +438,21 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		Scan:            a.scan.Drain(),
 		Signals:         a.sent.Drain(),
 		DNS:             a.dns.Drain(),
+		Syslog:          a.syslog.Drain(),
 	}
 	hb.Box.ClockOffsetMS = a.clockOffset
 
 	cctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	resp, err := a.client.Load().Heartbeat(cctx, hb)
 	cancel()
+	a.hbOK.Store(err == nil)
 	if err != nil {
 		a.putRounds(reports)
 		a.disc.Table.Nack()
 		a.scan.Nack()
 		a.sent.Nack()
 		a.dns.Nack()
+		a.syslog.Nack()
 		if a.conn != nil {
 			a.conn.Nack()
 		}
@@ -472,6 +489,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.scan.Ack()
 	a.sent.Ack()
 	a.dns.Ack()
+	a.syslog.Ack()
 	if a.conn != nil {
 		a.conn.Ack()
 	}
@@ -482,6 +500,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	}
 	off := hb.SentAt.Sub(resp.ServerTime).Milliseconds()
 	a.clockOffset = &off
+	a.clock.Store(&serverClock{server: resp.ServerTime, local: a.now()})
 	a.log.Debug("heartbeat ok", "hosts", len(reports), "sightings", len(sightings), "assigned", resp.Assigned)
 
 	a.cfgMu.RLock()
@@ -557,6 +576,9 @@ func (a *Agent) applyConfig(cfg wire.Config) {
 	dcfg2, derrs2 := dnswatch.ParseConfig(cfg.DNS)
 	errs = append(errs, derrs2...)
 	a.dns.Apply(dcfg2)
+	lcfg, lerrs := syslogd.ParseConfig(cfg.Syslog)
+	errs = append(errs, lerrs...)
+	a.syslog.Apply(lcfg)
 
 	a.cfgMu.Lock()
 	a.cfg = cfg

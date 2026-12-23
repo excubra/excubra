@@ -299,11 +299,6 @@ func TestOutsideSourcesAreNotServed(t *testing.T) {
 	if s := got.signals(); len(s) != 0 {
 		t.Fatalf("signals: %+v", s)
 	}
-	for src, want := range map[string]bool{"127.0.0.1": true, "169.254.10.4": true, "100.64.0.9": false, "8.8.8.8": false, "fd00::1": true, "2001:db8::1": false, "": false} {
-		if got := servedAddress(src, nil); got != want {
-			t.Errorf("servedAddress(%s) = %v", src, got)
-		}
-	}
 }
 
 // A LAN that was numbered with public addresses is still that customer's LAN
@@ -324,13 +319,6 @@ func TestADeclaredLANIsServed(t *testing.T) {
 	}
 	if rep := w.Drain(); rep.Queries != 1 || rep.Refused != 1 {
 		t.Fatalf("report: %+v", rep)
-	}
-	many := make([]string, maxLocal+3)
-	for i := range many {
-		many[i] = "192.0.2.0/24"
-	}
-	if cfg, errs := ParseConfig(wire.DNSConfig{Local: many}); len(cfg.Local) != maxLocal || len(errs) != 1 {
-		t.Fatalf("bounded: %d %v", len(cfg.Local), errs)
 	}
 }
 

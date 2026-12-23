@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/discovery"
 	"github.com/excubra/excubra/internal/agent/durable"
 	"github.com/excubra/excubra/internal/agent/guard"
 	"github.com/excubra/excubra/internal/wire"
@@ -64,9 +65,6 @@ type Config struct {
 	Local []netip.Prefix
 }
 
-// maxLocal bounds the declared networks; a site has one LAN, rarely two.
-const maxLocal = 8
-
 // ParseConfig validates the pulled configuration and returns what the box will do
 // plus the reasons for what it refuses (for config_errors).
 func ParseConfig(c wire.DNSConfig) (Config, []string) {
@@ -93,19 +91,10 @@ func ParseConfig(c wire.DNSConfig) (Config, []string) {
 		}
 		cfg.Upstreams = append(cfg.Upstreams, net.JoinHostPort(a.String(), port))
 	}
-	for i, l := range c.Local {
-		if i >= maxLocal {
-			errs = append(errs, fmt.Sprintf("dns: more than %d local networks, ignoring the rest", maxLocal))
-			break
-		}
-		// a network of hosts, nothing wider: the sensor must stay a resolver for
-		// one LAN, whatever the server says
-		p, err := netip.ParsePrefix(strings.TrimSpace(l))
-		if err != nil || !p.Addr().Is4() || p.Bits() < 8 || p.Bits() > 30 {
-			errs = append(errs, fmt.Sprintf("dns: local network %q is not an IPv4 network of hosts", l))
-			continue
-		}
-		cfg.Local = append(cfg.Local, p.Masked())
+	nets, refused := discovery.DeclaredLAN(c.Local)
+	cfg.Local = nets
+	for _, r := range refused {
+		errs = append(errs, "dns: "+r)
 	}
 	return cfg, errs
 }
@@ -161,7 +150,7 @@ func New(log *slog.Logger, dir string) *Watch {
 	if log == nil {
 		log = slog.Default()
 	}
-	w := &Watch{Log: log, Now: time.Now, Dir: dir, LAN: platformLAN, System: systemResolvers, Own: interfaceAddrs(),
+	w := &Watch{Log: log, Now: time.Now, Dir: dir, LAN: discovery.LANAddress, System: systemResolvers, Own: interfaceAddrs(),
 		clients: map[string]*client{}, seen: map[string]bool{}, noted: map[string]bool{}, conns: map[string]int{},
 		sem: make(chan struct{}, maxInflight), again: make(chan struct{}, 1)}
 	w.ListenPacket = func(ctx context.Context, network, addr string) (net.PacketConn, error) {
@@ -515,7 +504,7 @@ func writeTCP(wr io.Writer, msg []byte) error {
 // be an open resolver (a query from outside gets no answer at all, so there is
 // nothing to amplify).
 func (w *Watch) handle(ctx context.Context, msg []byte, src, network string) []byte {
-	if !servedAddress(src, w.config().Local) {
+	if !discovery.LocalSource(src, w.config().Local) {
 		w.mu.Lock()
 		w.pending.Refused++
 		w.mu.Unlock()
@@ -570,26 +559,6 @@ func (w *Watch) handle(ctx context.Context, msg []byte, src, network string) []b
 		w.tunnel(src, q.Name, now)
 	}
 	return resp
-}
-
-// servedAddress reports whether a client is one the sensor answers: private,
-// loopback or link-local addresses, and the networks the site's operator
-// declared to be its LAN although they are not RFC 1918.
-func servedAddress(src string, local []netip.Prefix) bool {
-	a, err := netip.ParseAddr(src)
-	if err != nil {
-		return false
-	}
-	a = a.Unmap()
-	if a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
-		return true
-	}
-	for _, p := range local {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
 }
 
 // upstreams picks the resolvers: the config's, else the box's own that are not
