@@ -146,7 +146,7 @@ export function TokensPage() {
   const nameOf = (id: string) => tenants.find((t) => t.ID === id)?.Name ?? id
   const made = (r: { token?: string; message: string }, n: string) => { setFresh({ name: n, token: r.token ?? "" }); qc.invalidateQueries({ queryKey: ["tokens"] }); return r }
   const cols: ColumnDef<TokenRow, unknown>[] = [
-    { id: "name", header: "Name", accessorFn: (r) => r.name, cell: ({ row }) => <span className="flex items-center gap-2 font-medium">{row.original.name}{row.original.deviceId && <Link to={`/devices/${row.original.deviceId}?tab=logs`}><Badge variant="outline">Quelle</Badge></Link>}</span> },
+    { id: "name", header: "Name", accessorFn: (r) => r.name, cell: ({ row }) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium wrap-anywhere whitespace-normal">{row.original.name}{row.original.deviceId && <Link to={`/devices/${row.original.deviceId}?tab=logs`}><Badge variant="outline">Quelle</Badge></Link>}</span> },
     { id: "state", header: "Zustand", accessorFn: (r) => (r.revokedAt ? "widerrufen" : "aktiv"), cell: ({ getValue }) => String(getValue()) === "aktiv" ? <StateBadge cls="ok" label="aktiv" /> : <Badge variant="secondary">widerrufen</Badge> },
     { id: "tenants", header: "Darf", accessorFn: (r) => r.deviceId ? "nur melden" : r.tenants.includes("*") ? "alle Kunden lesen" : r.tenants.map(nameOf).join(", ") + " lesen", meta: quiet, cell: ({ getValue }) => <Quiet>{String(getValue())}</Quiet> },
     { id: "used", header: "Zuletzt benutzt", accessorFn: (r) => r.lastUsed ?? "", meta: quiet, cell: ({ getValue }) => <Quiet>{getValue() ? <Ago t={String(getValue())} /> : "nie"}</Quiet> },
