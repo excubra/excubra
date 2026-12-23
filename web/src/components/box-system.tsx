@@ -7,7 +7,7 @@ import { Split } from "@/components/sign"
 import { StateBadge } from "@/components/status"
 import { Card, CardContent } from "@/components/ui/card"
 import type { BoxHealth, BoxRow, SystemInfo } from "@/lib/api"
-import { fmtDate } from "@/lib/format"
+import { count, fmtDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 const NAMES: Record<string, string> = { debian: "Debian", raspbian: "Raspbian", ubuntu: "Ubuntu" }
@@ -33,7 +33,7 @@ export function BoxLinux({ b }: { b: BoxRow }) {
   return (
     <span className="flex flex-col">
       <span className="flex items-center gap-1.5">{linux(i)}<BoxNeeds h={b.Health} /></span>
-      <span className="text-xs text-muted-foreground">{b.Health.state === "unknown" ? <>Stand <Ago t={i.collected_at} /></> : !i.updates ? "Updates unbekannt" : n ? `${n} ${n === 1 ? "Sicherheitsupdate" : "Sicherheitsupdates"}` : i.updates.pending ? `${i.updates.pending} Updates` : "aktuell"}{i.restart_required && !i.container && ", Neustart nötig"}</span>
+      <span className="text-xs text-muted-foreground">{b.Health.state === "unknown" ? <>Stand <Ago t={i.collected_at} /></> : !i.updates ? "Updates unbekannt" : n ? `${n} ${n === 1 ? "Sicherheitsupdate" : "Sicherheitsupdates"}` : i.updates.pending ? count(i.updates.pending, "Update", "Updates") : "aktuell"}{i.restart_required && !i.container && ", Neustart nötig"}</span>
     </span>
   )
 }
