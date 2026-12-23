@@ -299,7 +299,8 @@ type deviceDetail struct {
 	Events   []recentEvent `json:"events"`
 	Services []serviceView `json:"services"` // what the scan saw listening (ADR-0018)
 	LogsNote string        `json:"logsNote"`
-	Source   *sourceCard   `json:"source"` // set when the device is an application that reports itself
+	Source   *sourceCard   `json:"source"`  // set when the device is an application that reports itself
+	HasLogs  bool          `json:"hasLogs"` // lines the device sent to the box are kept (ADR-0030)
 }
 
 // sourceCard is what the device page shows of a source (ADR-0023): no box
@@ -340,7 +341,7 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := deviceDetail{Tenant: sd.Tenant, Site: sd.Site, Services: s.deviceServices(ctx, dev.ID),
-		LogsNote: "Logs schicken Quellen, die sich selbst melden — eine Anwendung wie das CRM (ADR-0023). Syslog über die Box kommt mit V5."}
+		LogsNote: "Logs schicken Quellen, die sich selbst melden — eine Anwendung wie das CRM (ADR-0023)."}
 	for _, c := range sd.Devices {
 		if c.ID == dev.ID {
 			out.Device = c
@@ -371,6 +372,10 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Source = sc
+	}
+	if out.HasLogs, err = s.Store.HasSyslog(ctx, dev.TenantID, dev.SiteID, dev.ID); err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
 	}
 	writeJSON(w, http.StatusOK, out)
 }

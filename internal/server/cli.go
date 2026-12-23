@@ -425,7 +425,7 @@ func siteCmd(args []string) error {
 			return err
 		}
 		for _, s := range ss {
-			scan, outside, canary, dns := "scan=off", "outside=off", "canary=off", "dns=off"
+			scan, outside, canary, dns, logs := "scan=off", "outside=off", "canary=off", "dns=off", "logs=off"
 			if s.ScanEnabled {
 				scan = "scan=on"
 			}
@@ -441,7 +441,10 @@ func siteCmd(args []string) error {
 			case s.DNSEnabled:
 				dns = "dns=report"
 			}
-			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.TenantID, s.Name, scan, outside, canary, dns)
+			if s.SyslogEnabled {
+				logs = "logs=on"
+			}
+			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.TenantID, s.Name, scan, outside, canary, dns, logs)
 		}
 		return nil
 	case len(rest) == 3 && rest[0] == "scan" && (rest[2] == "on" || rest[2] == "off"):
@@ -493,8 +496,31 @@ func siteCmd(args []string) error {
 		_ = st.Audit(ctx, time.Now(), "cli", "site.canary", rest[1], rest[2])
 		fmt.Printf("canary %s for %s; the box picks it up with its next config pull\n", rest[2], rest[1])
 		return nil
+	case len(rest) == 3 && rest[0] == "logs" && (rest[2] == "on" || rest[2] == "off"):
+		// the devices' logs (ADR-0030); deleting what is there is for the console only,
+		// because the running server holds the files open
+		site, err := st.Site(ctx, rest[1])
+		if err != nil {
+			return err
+		}
+		on, now := rest[2] == "on", time.Now()
+		if on != site.SyslogEnabled {
+			since := site.SyslogSince
+			if on {
+				since = now
+			}
+			if err := st.SetSiteSyslog(ctx, rest[1], on, since); err != nil {
+				return err
+			}
+			_ = st.Audit(ctx, now, "cli", "site.syslog", rest[1], rest[2])
+		}
+		fmt.Printf("logs %s for %s; the box picks it up with its next config pull\n", rest[2], rest[1])
+		if on {
+			fmt.Println("log lines contain personal data: the customer must have agreed")
+		}
+		return nil
 	}
-	return fmt.Errorf("usage: excubra server site add <tenant_id> <slug> <name> | list | scan <site_id> on|off | outside <site_id> on|off | canary <site_id> on|off | dns <site_id> on|off|block|report")
+	return fmt.Errorf("usage: excubra server site add <tenant_id> <slug> <name> | list | scan <site_id> on|off | outside <site_id> on|off | canary <site_id> on|off | dns <site_id> on|off|block|report | logs <site_id> on|off")
 }
 
 // boxCmd: excubra server box list | assign <box_id> <site_id> | unassign <box_id>
@@ -666,6 +692,15 @@ func pruneCmd(args []string) error {
 		fmt.Println("removed", p)
 	}
 	fmt.Printf("%d day file(s) removed\n", len(removed))
+	// the devices' logs have a time of their own, per customer (ADR-0030)
+	logs, err := st.PruneSyslog(context.Background(), time.Now())
+	if err != nil {
+		return err
+	}
+	for _, p := range logs {
+		fmt.Println("removed", p)
+	}
+	fmt.Printf("%d file(s) of device logs removed\n", len(logs))
 	// The map's tile cache ages out on the same run: a cache nobody empties is a
 	// disk that fills up.
 	if n, err := maptiles.New(filepath.Join(cfg.DataDir, "tiles")).Prune(); err != nil {
