@@ -5,3 +5,8 @@ Description=EX0: monthly restore test — a backup without a rehearsed restore i
 Type=oneshot
 User=excubra
 ExecStart=/usr/local/bin/excubra-restore-test /var/backups/excubra
+# The restored server is a full copy, with the real keys: it must reach nobody. Otherwise it
+# would send alarms and webhooks a second time and give the sign of life for a server that
+# may be down.
+IPAddressDeny=any
+IPAddressAllow=localhost
