@@ -5,8 +5,8 @@
 #   deploy/outpost.sh --enroll-key 'EX0:1:…' [--binary /opt/excubra/bin/excubra]
 #
 # Then in the console: Boxen → the new box → make it an outpost (or
-# `excubra server box role <box_id> outpost`). From then on it scans every site
-# with the scan switched on, hourly, from outside.
+# `excubra server box role <box_id> outpost`). From then on it looks at every site
+# with the outside view switched on, hourly, from outside.
 set -euo pipefail
 KEY=""
 BINARY=/opt/excubra/bin/excubra

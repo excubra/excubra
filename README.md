@@ -32,6 +32,15 @@ excubra server  — runs in the centre (one container, SQLite, no other services
 
 See [docs/adr](docs/adr/README.md) for the architecture decisions; they are binding.
 
+## Running it
+
+From the server to the first box, monitoring, a CRM, updates and backups, and what a box
+does and does not do in a customer's network: [in English](docs/en/README.md),
+[auf Deutsch](docs/de/README.md). Remote access for technicians needs a NetBird
+management server, which EX0 does not bring; monitoring works without one.
+
+Vulnerabilities: [SECURITY.md](SECURITY.md). Changes: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Build
 
 Requires the Go version in `go.mod` and, for the console, Node 22 with npm.
