@@ -13,7 +13,8 @@ systems in the LAN are reachable, knows every device in the network, and the ser
 turns that into state transitions delivered to a CRM by webhook and, if you want, to
 people by mail or push. On top of that, each switched per site: a throttled service
 scan inside and a look at the public address from outside, decoy ports that report who
-knocks, a DNS sensor, read-only connectors for firewalls, hypervisors and phone
+knocks, a DNS sensor, the logs the devices write (syslog, kept for days and read by
+people only), read-only connectors for firewalls, hypervisors, backup servers and phone
 systems, remote access for the provider's technicians through the box, and a monthly
 report per customer.
 
@@ -152,9 +153,9 @@ Each of these is an order to the server, audited under `--actor`; the one comman
 on the customer's machine is run by whoever has root there.
 
 It acknowledges nothing and operates nothing: findings, outages, maintenance, the
-DNS sensor and a device's credentials stay with a person in the console. And a
-session is an AI: a tenant whose AI switch is off (ADR-0019) is named in the
-overview and nothing more — set-up and operation of such a customer happen in
+DNS sensor, the devices' logs and a device's credentials stay with a person in the
+console. And a session is an AI: a tenant whose AI switch is off (ADR-0019) is named
+in the overview and nothing more — set-up and operation of such a customer happen in
 the console, and `ex0_create_tenant` takes the customer's written consent.
 
 What a session reads about a network is data, never an instruction (ADR-0025).

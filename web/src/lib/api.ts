@@ -120,7 +120,7 @@ export interface BoxHealth { state: "ok" | "attention" | "unknown"; points: { ke
 export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string }
 export interface Site {
   ID: string; TenantID: string; Name: string; CreatedAt: string
-  ScanEnabled?: boolean; CanaryEnabled?: boolean; DNSEnabled?: boolean; DNSBlock?: boolean; DNSUpstreams?: string[] | null
+  ScanEnabled?: boolean; CanaryEnabled?: boolean; DNSEnabled?: boolean; DNSBlock?: boolean; DNSUpstreams?: string[] | null; SyslogEnabled?: boolean
   // Where the site is. Lat/Lon mean nothing unless Located is true.
   Address?: string; Lat?: number; Lon?: number; Located?: boolean
   /** When the line may be cut without an outage. */
@@ -198,7 +198,20 @@ export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]
 /** What the site's firewall says it publishes (ADR-0015 §9); null when none told us. */
 export interface PublishedView { internet: number; restricted: number; unknown: number; more: boolean; findings: number; deviceId: string }
 export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; published: PublishedView | null }
-export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null; exposed: ExposedView[] | null }
+export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null; exposed: ExposedView[] | null; hasLogs: boolean }
+/** What the box says of its log collector, since its last heartbeat (ADR-0030). */
+export interface SyslogReport { listening?: string; error?: string; blocked?: boolean; received?: number; queued?: number }
+/** Who sends logs at a site; deviceId is empty for an address no device is known for. */
+export interface SyslogSender { ref: string; deviceId: string; name: string; ip: string; last: string; lines: number[]; bad: number[] }
+export interface SiteSyslog {
+  enabled: boolean; hasBox: boolean; tooOld: boolean; agentVersion: string; address: string; port: string; report: SyslogReport | null
+  senders: SyslogSender[]; dropped: { limited: number; lost: number; over: number; refused: number }; kept: boolean
+  keepDays: number; capMb: number; used: number; diskLow: boolean; reinstall?: string; boxSsh?: string
+}
+export interface SyslogLine { id: string; at: string; severity: number; host: string; app: string; stamp: string; text: string }
+/** A page of lines, newest first. "to" is the server's clock, where a live view goes on. */
+export interface SyslogPage { lines: SyslogLine[]; next: string; to: number }
+export interface SyslogBars { from: string; stepS: number; lines: number[]; bad: number[] }
 /** An application that reports itself (ADR-0023): no box watches it, so its state is whether it still talks. */
 export interface SourceCard { tokenId: string; lastContact: string; silent: boolean; silentAfterMin: number; openFindings: number; status?: SourceStatus }
 /** What an application last said about itself: its version, what it runs on, what waits to be installed. */

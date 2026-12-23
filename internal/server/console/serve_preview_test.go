@@ -61,7 +61,9 @@ func TestPreviewServe(t *testing.T) {
 	}
 	t.Logf("PREVIEW_URL=%s/", f.srv.URL)
 	t.Logf("PREVIEW_COOKIE=excubra_session=%s", raw)
-	time.Sleep(d)
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(2 * time.Second) {
+		seedSyslog(t, f, time.Now(), 2*time.Second)
+	}
 }
 
 // seedPreview builds a logged-in fixture with a customer whose box sees a few
@@ -333,6 +335,13 @@ func seedPreview(t *testing.T) *fixture {
 		}}})
 	must(t, err)
 	seedAlarms(t, f, now)
+
+	// The devices of the first site send their logs to the box (ADR-0030): a day of
+	// them, and TestPreviewServe goes on with new ones.
+	post("/api/sites/site_geschaeftsstelle/syslog", url.Values{"enabled": {"1"}, "consent": {"1"}})
+	for ago := 24 * time.Hour; ago > 0; ago -= 10 * time.Minute {
+		seedSyslog(t, f, now.Add(-ago), 10*time.Minute)
+	}
 	return f
 }
 
@@ -367,6 +376,60 @@ func seedAlarms(t *testing.T, f *fixture, now time.Time) {
 	must(t, f.eng.Tick(ctx))
 	go f.con.Alarm.Run(ctx, alarm.Every)
 	go f.con.Alarm.RunLife(ctx)
+}
+
+var previewSeq int64
+
+// seedSyslog has three devices and a stranger send what they had to say in a while.
+func seedSyslog(t *testing.T, f *fixture, from time.Time, span time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	box, err := f.st.Box(ctx, "box_x4m7q2n9c5td")
+	must(t, err)
+	site, err := f.st.Site(ctx, box.SiteID)
+	must(t, err)
+	if !site.SyslogEnabled { // somebody switched it off in the preview
+		return
+	}
+	previewSeq++
+	if previewSeq%15 == 1 {
+		report := &wire.SyslogReport{Listening: "192.168.20.5:514", Received: 120}
+		if previewSeq == 1 {
+			report.Limited, report.Lost = 340, 12
+		}
+		_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: time.Now(), Agent: wire.AgentInfo{Version: "v0.22.0", UptimeS: 25060},
+			Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: "192.168.20.5"}, Syslog: report})
+		must(t, err)
+	}
+	b := wire.SyslogBatch{Key: core.SyslogKey(site), Epoch: "abcdef0123456789", Seq: previewSeq, Senders: wire.SyslogSenders{
+		{IP: "192.168.20.254", MAC: "02:00:00:da:1c:4b"}, {IP: "192.168.20.36", MAC: "02:00:00:e7:38:66"}, {IP: "192.168.20.25", MAC: "02:00:00:de:1e:2f"}, {IP: "192.168.20.199"}}}
+	what := []wire.SyslogLine{
+		{From: 0, Severity: 5, Host: "FW-MUSTER", App: "traffic", Text: `devname="FW-MUSTER" devid="FG0000000000000" logid="0000000013" type="traffic" subtype="forward" level="notice" vd="root" srcip=192.168.20.19 srcport=52044 srcintf="lan" dstip=198.51.100.80 dstport=443 dstintf="wan1" policyid=4 action="close" service="HTTPS" sentbyte=5120 rcvdbyte=88211`},
+		{From: 0, Severity: 6, Host: "FW-MUSTER", App: "utm", Text: `type="utm" subtype="webfilter" level="information" srcip=192.168.20.41 hostname="www.example.net" action="passthrough" catdesc="Information Technology"`},
+		{From: 2, Severity: 6, Host: "pve", App: "pvedaemon", Text: "<root@pam> successful auth for user 'root@pam'"},
+		{From: 0, Severity: 4, Host: "FW-MUSTER", App: "event", Text: `type="event" subtype="vpn" level="warning" logdesc="SSL VPN login fail" user="erika.muster" remip=203.0.113.45 reason="sslvpn_login_permission_denied"`},
+		{From: 1, Severity: 6, Host: "IP411", App: "SIP", Text: "REGISTER 21@pbx.muster.example from 192.168.20.61 expires 120"},
+		{From: 0, Severity: 5, Host: "FW-MUSTER", App: "traffic", Text: `type="traffic" subtype="forward" srcip=192.168.20.42 dstip=192.0.2.12 dstport=123 action="accept" service="NTP"`},
+		{From: 0, Severity: 3, Host: "FW-MUSTER", App: "event", Text: `type="event" subtype="system" level="error" logdesc="Interface status changed" msg="Link monitor: Interface wan2 was turned down"`},
+		{From: 3, Severity: 7, App: "dhcpd", Text: "DHCPREQUEST for 192.168.20.61 from 02:00:00:41:00:61 via eth0"},
+		{From: 2, Severity: 2, Host: "pve", App: "kernel", Text: "nvme nvme0: I/O 611 QID 7 timeout, aborting"},
+	}
+	n := max(1, int(span/(20*time.Second)))
+	for i := range n {
+		k := int(previewSeq)*7 + i*5
+		if hour := from.Hour(); hour < 6 && k%3 > 0 {
+			continue // the night is quiet
+		}
+		l := what[(k*k/3+i)%len(what)]
+		if l.Severity <= 3 && k%4 > 0 {
+			l = what[k%3]
+		}
+		l.At = from.Add(time.Duration(i) * span / time.Duration(n)).UnixMilli()
+		b.Lines = append(b.Lines, l)
+	}
+	if _, err := f.eng.AbsorbSyslog(ctx, box, b); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // seedProxmox hangs a Proxmox connector on the device with the given MAC and

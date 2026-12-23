@@ -30,6 +30,7 @@ import { DoorSign, ExposedBy, doorTo } from "@/components/forwards"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
 import { SourceStatusCard } from "@/components/source-card"
+import { DeviceLogs } from "@/components/syslog-view"
 import { Waiting } from "@/components/waiting"
 import { fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
 
@@ -110,7 +111,7 @@ export default function DevicePage() {
           <TabsTrigger value="praevention"><ShieldAlert />Prävention</TabsTrigger>
           {!src && <TabsTrigger value="dienste"><Network />Dienste</TabsTrigger>}
           <TabsTrigger value="ereignisse"><Activity />Ereignisse</TabsTrigger>
-          {(src || tab === "logs") && <TabsTrigger value="logs"><ScrollText />Logs</TabsTrigger>}
+          {(src || d.hasLogs || d.site.SyslogEnabled || tab === "logs") && <TabsTrigger value="logs"><ScrollText />Logs</TabsTrigger>}
           {!src && <TabsTrigger value="konnektor"><Cable />Konnektor</TabsTrigger>}
           {!src && (hasPatch || tab === "patch") && <TabsTrigger value="patch"><PackageCheck />Patchstand</TabsTrigger>}
         </TabsList>
@@ -156,7 +157,7 @@ export default function DevicePage() {
             : <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Network /></EmptyMedia><EmptyTitle>Noch kein Scan</EmptyTitle></EmptyHeader><Button size="sm" variant="outline" asChild><Link to={`/sites/${d.site.ID}?tab=technik`}>Scan am Standort einschalten</Link></Button></Empty>}
         </TabsContent>
         <TabsContent value="logs" className="mt-4">
-          <SourceLogs deviceId={id} note={d.logsNote} />
+          {src ? <SourceLogs deviceId={id} note={d.logsNote} /> : <DeviceLogs siteId={d.site.ID} refId={id} on={!!d.site.SyslogEnabled} has={d.hasLogs} />}
         </TabsContent>
         <TabsContent value="konnektor" className="mt-4">
           <ConnectorPanel deviceId={id} />

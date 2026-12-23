@@ -148,37 +148,35 @@ func (e *Engine) SyslogDiskLow() bool {
 func (e *Engine) SetSiteSyslog(ctx context.Context, siteID string, enabled, drop bool, actor string) error {
 	e.syslogMu.Lock()
 	defer e.syslogMu.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	site, err := e.Store.Site(ctx, siteID)
-	if err != nil {
+	site, err := e.switchSyslog(ctx, siteID, enabled, actor)
+	if err != nil || enabled || !drop {
 		return err
 	}
-	if site.SyslogEnabled != enabled { // on while on would only throw away what the box holds
-		since := site.SyslogSince
-		if enabled {
-			since = e.Now()
-		}
-		if err := e.Store.SetSiteSyslog(ctx, siteID, enabled, since); err != nil {
-			return err
-		}
-		site.SyslogEnabled, site.SyslogSince = enabled, since
-		e.sites[siteID] = site
-		state := "off"
-		if enabled {
-			state = "on"
-		}
-		if err := e.audit(ctx, actor, "site.syslog", siteID, state); err != nil {
-			return err
-		}
-	}
-	if enabled || !drop {
-		return nil
-	}
+	// not under the engine's lock: days of a loud firewall take a while to delete, and
+	// a heartbeat that waits for it is a box that looks silent
 	if err := e.Store.DeleteSyslog(ctx, site.TenantID, siteID); err != nil {
 		return err
 	}
 	return e.audit(ctx, actor, "site.syslog.delete", siteID, "")
+}
+
+func (e *Engine) switchSyslog(ctx context.Context, siteID string, enabled bool, actor string) (store.Site, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	site, err := e.Store.Site(ctx, siteID)
+	if err != nil || site.SyslogEnabled == enabled { // on while on would only throw away what the box holds
+		return site, err
+	}
+	state, since := "off", site.SyslogSince
+	if enabled {
+		state, since = "on", e.Now()
+	}
+	if err := e.Store.SetSiteSyslog(ctx, siteID, enabled, since); err != nil {
+		return site, err
+	}
+	site.SyslogEnabled, site.SyslogSince = enabled, since
+	e.sites[siteID] = site
+	return site, e.audit(ctx, actor, "site.syslog", siteID, state)
 }
 
 // SetTenantSyslog sets how long a customer's device logs are kept and how much of them
