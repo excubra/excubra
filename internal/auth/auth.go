@@ -69,6 +69,12 @@ func VerifyPassword(stored, password string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
+// WastePassword costs what VerifyPassword costs and says nothing. A sign-in that fails
+// for another reason than the password must not be faster for it.
+func WastePassword(password string) {
+	_, _ = pbkdf2.Key(sha256.New, password, make([]byte, saltBytes), pbkdf2Iterations, keyBytes)
+}
+
 // RandomPassword returns a 20-character password from an unambiguous alphabet.
 func RandomPassword() string {
 	const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -133,10 +139,11 @@ func TOTPCode(secret string, counter int64) (string, error) {
 func Counter(t time.Time) int64 { return t.Unix() / int64(totpStep/time.Second) }
 
 // VerifyTOTP checks a code around now (±1 step) and refuses codes at or below
-// lastCounter (replay protection). On success it returns the counter to store.
+// lastCounter (replay protection). On success it returns the counter to store. Without
+// a secret no code is right: an empty key would have codes anybody can compute.
 func VerifyTOTP(secret, code string, now time.Time, lastCounter int64) (int64, bool) {
 	code = strings.TrimSpace(code)
-	if len(code) != totpDigits {
+	if len(code) != totpDigits || strings.TrimSpace(secret) == "" {
 		return 0, false
 	}
 	base := Counter(now)

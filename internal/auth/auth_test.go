@@ -70,8 +70,30 @@ func TestVerifyTOTP(t *testing.T) {
 	if _, ok := VerifyTOTP(secret, "12345", now, 0); ok {
 		t.Fatal("short code accepted")
 	}
+	// an account that is not set up has no secret, and the codes of an empty one are public
+	empty, err := TOTPCode("", Counter(now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := VerifyTOTP("", empty, now, 0); ok {
+		t.Fatal("a code without a secret accepted")
+	}
 	uri := TOTPURI("EX0", "jeremia", secret)
 	if !strings.HasPrefix(uri, "otpauth://totp/EX0:jeremia?") || !strings.Contains(uri, "secret="+secret) {
 		t.Fatalf("uri: %s", uri)
+	}
+}
+
+func TestSetupCode(t *testing.T) {
+	code, hash := NewSetupCode()
+	other, _ := NewSetupCode()
+	if len(code) != 32 || code == other || hash != HashSetupCode(code) || strings.Contains(hash, code) {
+		t.Fatalf("code %q, hash %q", code, hash)
+	}
+	if HashSetupCode(" "+strings.ToUpper(code[:8])+" "+code[8:]+"\n") != hash {
+		t.Error("a code typed with spaces and capitals is another one")
+	}
+	if HashSetupCode(" ") != "" {
+		t.Error("no code has a hash")
 	}
 }
