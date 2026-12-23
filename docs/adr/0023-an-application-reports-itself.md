@@ -129,3 +129,10 @@ its own.
 - The design preview (`go test -tags preview -run TestPreviewServe`, see
   `web/README.md`) seeds a source with a day of events.
 - VIIDOC's side of the contract is its ADR-0082.
+
+## Amendment 2026-12-23: the devices' syslog did not land here
+
+V5 is built (ADR-0030), and its lines have files of their own instead of the table
+`logs`: they are kept for days, not months, are written by the thousand, and have none
+of an event's columns. The Logs tab of a device shows them; a source keeps the tab it
+has.

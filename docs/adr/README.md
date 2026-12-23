@@ -42,3 +42,4 @@ Rules:
 | [0026](0026-a-box-joins-the-stacks-of-its-domain.md) | A box joins the NetBird stacks of its domain, and no other: a record on the box (installer, first stack, or upgrade), checked before every join; the server checks first; a claimed key makes the box pull its config again |
 | [0027](0027-proxmox-is-read-through-the-box.md) | Proxmox VE is read through the box with a token that can change nothing (PVEAuditor): nodes, guests, storages, backups, disks; what the token cannot see is said, not guessed; guests name devices and never make them |
 | [0028](0028-the-monthly-report-is-read-from-what-ex0-keeps.md) | The monthly report is read from what EX0 keeps: per customer and month, from transitions, findings and hosts, printed in the console or as Markdown |
+| [0030](0030-device-logs.md) | Device logs: the box takes the LAN's syslog where a person switched it on, files of their own per customer and day, read by people in the console and by no model |

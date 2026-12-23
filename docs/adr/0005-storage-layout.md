@@ -65,6 +65,10 @@ fraction, because the queries compare them as text: with trailing zeros dropped,
 missed what happened in it. Rows from before keep their shorter form and compare correctly
 against the new bounds.
 
+*Amendment 2026-12-23.* Beside the day files lie the devices' logs,
+`tenants/<tenant>/syslog-<day>.db` (ADR-0030). `prune` deletes them after the
+customer's own number of days, whatever `--keep` says, and `backup` leaves them out.
+
 **Schema migrations** are numbered SQL files embedded in the binary, applied at start,
 tracked in `schema_version`. Only additive migrations are allowed inside a MAJOR
 version.

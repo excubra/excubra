@@ -34,6 +34,7 @@ the box. Identity fields in a payload are never trusted.
 | `GET /v1/config` | the box's current configuration; `If-None-Match` supported |
 | `POST /v1/netbird/claim` | one-time hand-over of the NetBird setup key after assignment |
 | `GET /v1/update` | update metadata for the box's channel (never a binary) |
+| `POST /v1/syslog` | a packed batch of the devices' logs, where the site's switch is on (ADR-0030) |
 
 **Cadence.** Heartbeat every 60 s. The heartbeat response carries `config_version`; the
 agent fetches `/v1/config` when that differs from the version it runs, and at least every
