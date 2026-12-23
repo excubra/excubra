@@ -262,7 +262,20 @@ echo "== binary"
 # -T: a link to a directory that lies in the way is replaced, not followed
 install -T -m 0755 -o excubra-agent -g excubra-agent "$BINARY" "$BIN_DIR/excubra.new"
 mv -T "$BIN_DIR/excubra.new" "$BIN_DIR/excubra"
-ln -sf "$BIN_DIR/excubra" /usr/local/bin/excubra
+# The command for people. It belongs to root and starts the agent's binary as the agent:
+# whoever took the agent over could have replaced that file, and would otherwise have the
+# box the next time somebody types "excubra" as root (ADR-0006, amendment of 2026-12-23).
+rm -f /usr/local/bin/excubra.new
+cat > /usr/local/bin/excubra.new <<EOF
+#!/bin/sh
+if [ "\$(id -u)" = 0 ]; then
+  cd / && exec runuser -u excubra-agent -- $BIN_DIR/excubra "\$@"
+fi
+exec $BIN_DIR/excubra "\$@"
+EOF
+chown root:root /usr/local/bin/excubra.new
+chmod 0755 /usr/local/bin/excubra.new
+mv -T /usr/local/bin/excubra.new /usr/local/bin/excubra
 as_agent "$BIN_DIR/excubra" version
 
 # ---- NetBird: one client binary, two daemons -------------------------------------------

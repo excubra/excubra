@@ -155,6 +155,17 @@ done | sort -u | tr '\n' ' '
 SH
 }
 
+# whoruns <name>: as whom the binary starts when root types "excubra" on the box. The
+# binary is exchanged for a moment, as somebody who took the agent over could.
+whoruns() {
+  docker exec -i "ex0box-$1" sh -s <<'SH'
+B=/opt/excubra/bin/excubra
+mv "$B" "$B.aside" && printf '#!/bin/sh\nid -un\n' > "$B" && chmod 0755 "$B"
+excubra version
+mv "$B.aside" "$B"
+SH
+}
+
 # ---- provision-box.sh ---------------------------------------------------------------------
 if wanted T1; then
   echo "== T1: a key, a technician's key — the box enrolls and says so"
@@ -206,10 +217,13 @@ PY2
     OLD=/opt/excubra/bin/netbird-operator-netns.sh UNIT=/etc/systemd/system/netbird-operator-netns.service
     docker exec ex0box-T1 sh -c "cp /usr/local/lib/excubra/netbird-operator-netns.sh $OLD && rm /usr/local/lib/excubra/netbird-operator-netns.sh && sed -i 's|/usr/local/lib/excubra/|/opt/excubra/bin/|' $UNIT && systemctl daemon-reload"
     BEFORE="$(docker exec ex0box-T1 systemctl is-active netbird-operator-netns || true)"
+    docker exec ex0box-T1 ln -sfn /opt/excubra/bin/excubra /usr/local/bin/excubra   # so it was up to v0.21.6
     if R="$(replaceable T1)"; [[ "$R" != *"$OLD"* ]]; then fail T8 "the check does not see the old layout: $R"
     elif ! provision T1 --hostname ex0-test-buero; then fail T8 "exit $? — $(tail -1 "$W/T1.log")"
     elif R="$(replaceable T1)"; [ -n "$R" ]; then fail T8 "root still runs what the agent can replace: $R"
     elif docker exec ex0box-T1 test -e "$OLD"; then fail T8 "the old script is still there"
+    elif WHO="$(whoruns T1)"; [ "$WHO" != excubra-agent ]; then fail T8 "root typing excubra runs the agent's binary as: $WHO"
+    elif ! docker exec -w /root ex0box-T1 excubra version | grep -q excubra; then fail T8 "the command does not work from /root"
     elif [ "$(docker exec ex0box-T1 systemctl is-active netbird-operator-netns || true)" != "$BEFORE" ]; then fail T8 "the namespace was $BEFORE before and is not now"
     elif ! provision T1 --hostname ex0-test-buero --no-operator-peer; then fail T8 "without the operator peer: exit $? — $(tail -1 "$W/T1.log")"
     elif docker exec ex0box-T1 sh -c "ls $UNIT /usr/local/lib/excubra/netbird-operator-netns.sh 2>/dev/null" | grep -q .; then fail T8 "--no-operator-peer left something behind"

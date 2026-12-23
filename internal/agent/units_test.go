@@ -38,6 +38,14 @@ func TestRootRunsNothingFromTheAgentsDirectory(t *testing.T) {
 			}
 		}
 	}
+	// what a person types as root is a script of root's that changes to the agent first
+	command := regexp.MustCompile(`(?s)cat > /usr/local/bin/excubra\.new <<EOF\n(.*?)\nEOF\n`).FindSubmatch(prov)
+	if command == nil || !strings.Contains(string(command[1]), "exec runuser -u excubra-agent -- $BIN_DIR/excubra") {
+		t.Error("/usr/local/bin/excubra no longer starts the agent's binary as the agent")
+	}
+	if regexp.MustCompile(`(?m)^\s*ln -s\S* .*usr/local/bin/excubra`).Match(prov) {
+		t.Error("/usr/local/bin/excubra is a link to a file the agent may replace")
+	}
 	// and the installer, which is root too, starts the agent's binary as the agent
 	for i, line := range strings.Split(string(prov), "\n") {
 		if strings.Contains(line, `"$BIN_DIR/excubra" version`) && !strings.Contains(line, `as_agent "$BIN_DIR/excubra" version`) {

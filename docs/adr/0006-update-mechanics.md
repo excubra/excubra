@@ -262,5 +262,7 @@ Rejected: giving the binary directory to root and letting a root helper swap the
 binary — the agent would then need a way to make root install a file, which is the
 same hole with more steps unless the helper checks the signature itself.
 
-What remains: `/usr/local/bin/excubra` leads to the agent's binary, so a person who
-types `excubra` as root runs it as root.
+*Amended 2026-12-23:* `/usr/local/bin/excubra` was a link to the agent's binary, so a
+person who typed `excubra` as root ran it as root. On a box it is a small script now that
+belongs to root and starts the binary as `excubra-agent`. A box that is installed already
+gets it with the next run of the installer.
