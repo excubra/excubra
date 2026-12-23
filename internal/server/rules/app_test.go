@@ -30,6 +30,9 @@ func TestEvaluateAppEvent(t *testing.T) {
 	}{
 		{AppEvent{Kind: AppEmergency, Actor: "chef@viico.test", IP: "198.51.100.7"}, "app.emergency", "chef@viico.test", High, "Notzugang", true},
 		{AppEvent{Kind: AppNewDevice, Actor: "anna@viico.test", IP: "198.51.100.7", Summary: "Safari auf einem iPhone"}, "app.new_device", "anna@viico.test", Medium, "neuen Gerät", true},
+		{AppEvent{Kind: AppConnected, Actor: "anna@example.test", Target: "Schreibhilfe", Summary: "darf ändern"}, "app.connected", "anna@example.test/Schreibhilfe", Medium, "verbunden", true},
+		{AppEvent{Kind: AppConnReused, Actor: "anna@example.test", Target: "Schreibhilfe", IP: "203.0.113.9"}, "app.connection_reused", "anna@example.test/Schreibhilfe", High, "noch einmal", true},
+		{AppEvent{Kind: "auth.verbindung.getrennt", Actor: "anna@example.test", Target: "Schreibhilfe"}, "", "", "", "", false},
 		{AppEvent{Kind: AppAdminGranted, Actor: "chef@viico.test", Target: "tim@viico.test", Summary: "Technik → Verwaltung"}, "app.admin", "tim@viico.test", High, "Adminrechte", true},
 		{AppEvent{Kind: AppBankChanged, Actor: "chef@viico.test", Target: "company.bank1_iban", Summary: "DE02… → DE89…"}, "app.bank", "company.bank1_iban", High, "Bankverbindung", true},
 		{AppEvent{Kind: AppSecretChanged, Actor: "chef@viico.test", Target: "ex0.base_url"}, "app.secret", "ex0.base_url", Medium, "anderen Dienst", true},

@@ -28,8 +28,8 @@ const families: { value: string; label: string }[] = [
 
 // What the rules (rules/app.go) always call urgent, and what they judge at all.
 // Everything else is kept and shown, judged by nobody.
-const urgent = new Set(["auth.emergency", "user.admin", "settings.bank"])
-const judged = new Set(["auth.refused", "auth.device.new", "user.closed", "settings.secret", "hr.viewed", "access.denied", "download", "link.brake"])
+const urgent = new Set(["auth.emergency", "auth.verbindung.wiederholt", "user.admin", "settings.bank"])
+const judged = new Set(["auth.refused", "auth.device.new", "auth.verbindung", "user.closed", "settings.secret", "hr.viewed", "access.denied", "download", "link.brake"])
 
 function kindVariant(kind: string): "destructive" | "secondary" | "outline" {
   if (urgent.has(kind)) return "destructive"

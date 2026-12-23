@@ -27,6 +27,8 @@ const (
 	AppSignInRefused = "auth.refused"
 	AppEmergency     = "auth.emergency"
 	AppNewDevice     = "auth.device.new"
+	AppConnected     = "auth.verbindung"            // a person let a program act with their account
+	AppConnReused    = "auth.verbindung.wiederholt" // a refresh secret that was already used came again
 	AppAdminGranted  = "user.admin"
 	AppAccountClosed = "user.closed"
 	AppBankChanged   = "settings.bank"
@@ -69,6 +71,14 @@ func EvaluateAppEvent(ev AppEvent, loc *time.Location) (Finding, bool) {
 		return Finding{Rule: "app.new_device", Key: ev.Actor, Severity: Medium, Title: "Anmeldung von einem neuen Gerät",
 			Detail:   fmt.Sprintf("%s hat sich von einem Gerät angemeldet, das die Anwendung noch nicht kannte (%s, Adresse %s). Die Person hat dazu eine Mail bekommen; war sie es nicht, ist das Konto in fremder Hand.", who, ev.Summary, ev.IP),
 			Evidence: evidence}, true
+	case AppConnected:
+		return Finding{Rule: "app.connected", Key: ev.Actor + "/" + ev.Target, Severity: Medium, Title: "Neues Programm mit einem Konto verbunden",
+			Detail:   fmt.Sprintf("%s hat %s erlaubt, mit dem eigenen Konto zu arbeiten (%s, Adresse %s). War es die Person selbst, genügt Quittieren; sonst arbeitet ein fremdes Programm mit ihrem Konto.", who, orSomething(ev.Target), ev.Summary, ev.IP),
+			Evidence: evidence}, true
+	case AppConnReused:
+		return Finding{Rule: "app.connection_reused", Key: ev.Actor + "/" + ev.Target, Severity: High, Title: "Verbrauchtes Geheimnis einer Verbindung noch einmal benutzt",
+			Detail:   fmt.Sprintf("Die Verbindung von %s mit dem Konto von %s wollte sich mit einem Geheimnis erneuern, das schon eingelöst war, von %s. Die Anwendung hat sie getrennt. Entweder hat jemand das Geheimnis kopiert, oder das Programm hat eine Antwort verloren: klären, bevor sie neu verbunden wird.", orSomething(ev.Target), who, ev.IP),
+			Evidence: evidence}, true
 	case AppAdminGranted:
 		return Finding{Rule: "app.admin", Key: ev.Target, Severity: High, Title: "Adminrechte vergeben",
 			Detail:   fmt.Sprintf("%s hat %s Adminrechte gegeben (%s). Wer Admin ist, kann alles — auch Spuren verwischen.", who, ev.Target, ev.Summary),
@@ -100,6 +110,13 @@ func EvaluateAppEvent(ev AppEvent, loc *time.Location) (Finding, bool) {
 			Evidence: evidence}, true
 	}
 	return Finding{}, false
+}
+
+func orSomething(s string) string {
+	if s == "" {
+		return "einem Programm"
+	}
+	return "„" + s + "“"
 }
 
 // offHours is outside Monday to Friday, 07:00 to 20:00.
