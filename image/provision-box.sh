@@ -204,18 +204,24 @@ elif [ ! -s /root/.ssh/authorized_keys ]; then
 fi
 
 echo "== firewall: no inbound port$([ "$SSH_LAN" = 1 ] && echo ' except ssh (pilot)')"
+OPEN_PORTS='*'   # what the box's firewall lets in, for the agent, which cannot read the rules; * = not ours to know
+open_port() { ufw allow "$1" comment "$2" >/dev/null; OPEN_PORTS="$OPEN_PORTS$1"$'\n'; }
 if [ "$NETBIRD_GUEST" = 1 ]; then
   echo "   (übersprungen: NetBird lief hier schon — die Maschine ist z. B. Routing-Peer, ihre Firewall gehört nicht uns; ufw würde das Forwarding kappen)"
 elif ufw --force reset >/dev/null 2>&1; then
+  OPEN_PORTS=""
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
-  if [ "$SSH_LAN" = 1 ]; then ufw allow 22/tcp comment 'ssh (pilot, LAN)' >/dev/null; fi
+  if [ "$SSH_LAN" = 1 ]; then open_port 22/tcp 'ssh (pilot, LAN)'; fi
   # the decoy ports of the live detection (ADR-0018 §7): they must look open; the agent
   # behind them accepts, waits and closes — no service, no answer
-  for p in 445 3389 23 1433 5900; do ufw allow "$p/tcp" comment 'EX0 decoy port' >/dev/null; done
+  for p in 445 3389 23 1433 5900; do open_port "$p/tcp" 'EX0 decoy port'; done
   # the DNS sensor (ADR-0020): only answers once a site switches it on and the router points here
-  ufw allow 53/udp comment 'EX0 DNS sensor' >/dev/null
-  ufw allow 53/tcp comment 'EX0 DNS sensor' >/dev/null
+  open_port 53/udp 'EX0 DNS sensor'
+  open_port 53/tcp 'EX0 DNS sensor'
+  # the devices' logs (ADR-0030): nobody listens here until a site switches it on
+  open_port 514/udp 'EX0 device logs'
+  open_port 514/tcp 'EX0 device logs'
   ufw --force enable >/dev/null || echo "   (ufw konnte nicht aktiviert werden — Container ohne Netfilter-Rechte; die Box hat ohnehin keinen offenen Port)"
 else
   echo "   (ufw nicht verfügbar — Container; die Box hat ohnehin keinen offenen Port)"
@@ -245,6 +251,8 @@ install -d -m 0700 -o excubra-agent -g excubra-agent "$STATE_DIR"
 install -d -m 0755 /opt/excubra
 install -d -m 0755 -o excubra-agent -g excubra-agent "$BIN_DIR"   # the agent swaps its own binary here (ADR-0006)
 install -d -m 0755 -o root -g root "$LIB_DIR"
+printf '%s' "$OPEN_PORTS" > "$LIB_DIR/open-ports"
+chmod 0644 "$LIB_DIR/open-ports"
 as_agent() { runuser -u excubra-agent -- "$@"; }   # what the agent can replace, root does not start
 
 # Which NetBird stacks this box joins is recorded on the box, by whoever has root

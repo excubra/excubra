@@ -40,8 +40,8 @@ type syslogView struct {
 	CapMB    int   `json:"capMb"`
 	Used     int64 `json:"used"`    // bytes of today's volume
 	DiskLow  bool  `json:"diskLow"` // the server stores nothing at the moment
-	// Reinstall is set when the box's own firewall keeps port 514 shut: the installer
-	// one-liner that opens it, to run once on the box.
+	// Reinstall is set when the box's installation is older than this feature and its
+	// firewall keeps port 514 shut: the installer one-liner, to run once on the box.
 	Reinstall string `json:"reinstall,omitempty"`
 	BoxSSH    string `json:"boxSsh,omitempty"`
 }
@@ -90,7 +90,7 @@ func (s *Server) apiSiteSyslog(w http.ResponseWriter, r *http.Request) {
 			if h, p, err := net.SplitHostPort(box.Syslog.Listening); err == nil {
 				v.Address, v.Port = h, p
 			}
-			if box.Syslog.Blocked {
+			if box.Syslog.Blocked || len(box.Caps) > 0 && !hasCap(box.Caps, "CAP_NET_BIND_SERVICE") {
 				v.Reinstall = installer.Reinstall()
 				if box.NetbirdOpIP != "" {
 					v.BoxSSH = "ssh root@" + box.NetbirdOpIP

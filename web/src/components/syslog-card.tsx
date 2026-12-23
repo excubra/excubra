@@ -41,7 +41,7 @@ export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: str
   const d = q.data
   if (!d) return <Waiting q={q} className="h-36" />
   const r = d.report
-  const wrong = !!r?.error || !!r?.blocked || d.diskLow
+  const wrong = !!r?.error || !!d.reinstall || d.diskLow
   const state = d.tooOld ? "Box zu alt" : wrong ? "Fehler" : r?.listening ? "an" : "wartet auf die Box"
   const cls = d.tooOld || wrong ? "border-destructive/40 text-destructive" : r?.listening ? "border-primary/40 text-primary" : "border-foreground/40"
   const dropped = [
@@ -78,7 +78,7 @@ export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: str
         {d.tooOld && <p className="rounded-lg border p-3 text-sm">Die Box kann das noch nicht{d.agentVersion && ` (${d.agentVersion})`}. Zuerst <Link className="underline underline-offset-2" to="/updates">aktualisieren</Link>.</p>}
         {d.enabled && d.reinstall && (
           <div className="grid gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
-            <p className="text-sm">Die Firewall der Box lässt Port {d.port} nicht durch. Einmal auf der Box ausführen:</p>
+            <p className="text-sm">Die Installation der Box ist zu alt für Geräte-Logs. Einmal auf der Box ausführen:</p>
             <CopyBlock label={d.boxSsh || "Auf der Box"} value={d.reinstall} />
           </div>
         )}

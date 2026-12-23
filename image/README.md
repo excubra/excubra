@@ -228,8 +228,11 @@ written yet); until then a Pi is provisioned like a mini PC over SSH.
 - chrony, Europe/Berlin, persistent journald capped at 256 MB (SSD-friendly)
 - sshd keys-only; ufw: inbound nothing but the five decoy ports of the live detection
   (445, 3389, 23, 1433, 5900 — the agent accepts, waits and closes; ADR-0018 §7) and
-  port 53 for the DNS sensor (answers only where a site switched it on; ADR-0020), or
-  22 too with `--ssh-lan`, plus the two rules for the operator namespace's veth pair
+  port 53 for the DNS sensor and port 514 for the devices' logs (a listener only where a
+  site switched it on; ADR-0020, ADR-0030), or 22 too with `--ssh-lan`, plus the two rules
+  for the operator namespace's veth pair. What it opened stands in
+  `/usr/local/lib/excubra/open-ports`: the agent cannot read the firewall, and a box that
+  was set up before a port was needed can say so in the console
 - `net.ipv4.ping_group_range` open so the agent pings without raw-socket rights
   (it falls back to a raw socket via CAP_NET_RAW if that sysctl is missing)
 - user `excubra-agent`, state in `/var/lib/excubra-agent` (0700), binary in

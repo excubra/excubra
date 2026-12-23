@@ -5,8 +5,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/excubra/excubra/internal/agent/syslogd"
 )
 
 // A compromised agent gains at most the right to bind low ports (ADR-0006): no unit runs
@@ -108,5 +111,55 @@ func TestEveryDeployerBringsWhatTheInstallerInstalls(t *testing.T) {
 				t.Errorf("%s does not bring %s (%s)", hop.script, f, hop.lines)
 			}
 		}
+	}
+}
+
+// What the installer opens it also writes down (ADR-0030), and every port an agent
+// listens on in the LAN is among it. The firewall part of the script runs here with a
+// ufw that only notes what it is asked.
+func TestTheInstallerSaysWhatItOpened(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", "image", "provision-box.sh"))
+	must(t, err)
+	script := string(b)
+	if !strings.Contains(script, `"$LIB_DIR/open-ports"`) || !strings.Contains(script, "LIB_DIR="+filepath.Dir(syslogd.OpenPorts)) || filepath.Base(syslogd.OpenPorts) != "open-ports" {
+		t.Errorf("the installer does not write %s", syslogd.OpenPorts)
+	}
+	from, to := strings.Index(script, `echo "== firewall`), strings.Index(script, "ufw_active() {")
+	if from < 0 || to < from {
+		t.Fatal("the firewall part is not where it was")
+	}
+	run := func(vars, ufw string) []string {
+		out, err := exec.Command(bash, "-c", "set -euo pipefail\n"+vars+"\nufw() { "+ufw+"; }\n{ "+script[from:to]+"\n} >/dev/null\nprintf '%s' \"$OPEN_PORTS\"").CombinedOutput() //nolint:gosec // the repo's own script
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return strings.Fields(string(out))
+	}
+	got := run("SSH_LAN=0 NETBIRD_GUEST=0", `[ "$1" != allow ] || echo "$2" >&2`)
+	opened, noted := got[:len(got)/2], got[len(got)/2:]
+	if !slices.Equal(opened, noted) {
+		t.Errorf("opened %v, wrote down %v", opened, noted)
+	}
+	for _, p := range []string{"514/udp", "514/tcp", "53/udp", "53/tcp", "445/tcp", "3389/tcp", "23/tcp", "1433/tcp", "5900/tcp"} {
+		if !slices.Contains(noted, p) {
+			t.Errorf("%s is not open", p)
+		}
+	}
+	if slices.Contains(noted, "22/tcp") {
+		t.Error("ssh is open in the LAN")
+	}
+	if got := run("SSH_LAN=1 NETBIRD_GUEST=0", ":"); !slices.Contains(got, "22/tcp") {
+		t.Errorf("with --ssh-lan: %v", got)
+	}
+	// a machine whose firewall is not ours, and one without any
+	if got := run("SSH_LAN=0 NETBIRD_GUEST=1", "exit 9"); !slices.Equal(got, []string{"*"}) {
+		t.Errorf("a NetBird guest: %v", got)
+	}
+	if got := run("SSH_LAN=0 NETBIRD_GUEST=0", "return 1"); !slices.Equal(got, []string{"*"}) {
+		t.Errorf("without ufw: %v", got)
 	}
 }
