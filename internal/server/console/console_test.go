@@ -2,7 +2,11 @@ package console_test
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +15,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,6 +51,19 @@ type fixture struct {
 	con    *console.Server
 }
 
+// quickHash is the fixture's password at the least cost VerifyPassword takes. Under the
+// race detector a real hash takes a second, and nearly every test here signs in; the
+// tests that are about the cost make their own.
+var quickHash = sync.OnceValue(func() string {
+	const iterations = 1000
+	salt := make([]byte, 16)
+	key, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
+})
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -71,11 +89,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(f.srv.Close)
 	jar, _ := cookiejar.New(nil)
 	f.client = &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.CreateUser(context.Background(), store.User{ID: "usr_1", Name: userName, Role: store.UserAdmin, PasswordHash: hash, TOTPSecret: f.secret, CreatedAt: time.Now()}); err != nil {
+	if err := st.CreateUser(context.Background(), store.User{ID: "usr_1", Name: userName, Role: store.UserAdmin, PasswordHash: quickHash(), TOTPSecret: f.secret, CreatedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	return f
