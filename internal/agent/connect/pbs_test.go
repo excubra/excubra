@@ -78,7 +78,6 @@ func (f *fakePBS) refuse(path string, code int) {
 	f.status[path] = code
 	f.mu.Unlock()
 }
-func (f *fakePBS) allow(path string) { f.mu.Lock(); delete(f.status, path); f.mu.Unlock() }
 func (f *fakePBS) calledLike(part string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -192,7 +191,7 @@ func ago(hours float64) time.Time {
 func archiv(t *testing.T) *fakePBS {
 	t.Helper()
 	f := newFakePBS(t)
-	f.set("/version", map[string]any{"version": "3.4", "release": "8", "repoid": "0123456789abcdef"})
+	f.set("/version", map[string]any{"version": "3.4", "release": "2", "repoid": "0123456789abcdef"})
 	f.set("/access/permissions", map[string]any{"/datastore": map[string]any{"Datastore.Audit": true}, "/remote": map[string]any{"Remote.Audit": true}})
 	f.set("/admin/datastore", []map[string]any{{"store": "main", "comment": "RAID im Keller"}, {"store": "extern"}})
 	f.set("/status/datastore-usage", []map[string]any{
@@ -242,7 +241,7 @@ func TestPBSReadsAServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if facts["version"] != "3.4.8" || facts["sees_all"] != true || facts["_unread"] != nil || facts["problems"] != nil || facts["groups_total"] != 6.0 || facts["groups_cut"] != nil || facts["sync_hidden"] != nil {
+	if facts["version"] != "3.4.2" || facts["sees_all"] != true || facts["_unread"] != nil || facts["problems"] != nil || facts["groups_total"] != 6.0 || facts["groups_cut"] != nil || facts["sync_hidden"] != nil {
 		t.Fatalf("the whole: %v", facts)
 	}
 	main := rowBy(t, facts["datastores"], "name", "main")
@@ -721,7 +720,7 @@ func TestPBSSmallParts(t *testing.T) {
 			t.Errorf("%+v: %+v, want %s", tc.row, got, tc.want)
 		}
 	}
-	if pbsVersion("3.4", "8") != "3.4.8" || pbsVersion("4.0", "") != "4.0" || pbsVersion("", "") != "" {
+	if pbsVersion("3.4", "2") != "3.4.2" || pbsVersion("4.0", "") != "4.0" || pbsVersion("", "") != "" {
 		t.Error("pbsVersion")
 	}
 }

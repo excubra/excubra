@@ -137,7 +137,7 @@
     ],
     "jobs_total": 3,
     "sees_all": true,
-    "version": "3.4.8"
+    "version": "3.4.2"
   },
   "metrics": {
     "backup_groups": 6,

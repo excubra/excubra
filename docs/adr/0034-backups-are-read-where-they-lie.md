@@ -105,7 +105,7 @@ Deterministic, in `internal/server/rules/pbs.go`, each tested by table:
 | --- | --- | --- |
 | `pbs.verify_failed` | high; medium when a newer one is not checked yet | a machine's newest checked backup is damaged |
 | `pbs.backup_late` | medium | the next backup of a machine is overdue |
-| `pbs.backups_stopped` | high | most machines stopped at once |
+| `pbs.backups_stopped` | high | nothing arrives any more, or most machines stopped at once |
 | `pbs.guest_missing`, `pbs.guests_missing` | medium | a guest in use has no backup here (§6) |
 | `pbs.unverified` | low | backups nobody checked, or not for 30 days |
 | `pbs.store_full` | medium ≥ 85 %, high ≥ 95 % | a datastore is filling up, with the day it is full |
@@ -128,9 +128,8 @@ acknowledging is per finding: "this one is switched off" must not silence the ne
 same holds here for a late or damaged backup. Two things are different. Whether backups
 are checked is settled by one job for a whole datastore, so it is one finding per
 datastore with the machines in it. And when an evening passes on which nothing arrived,
-forty findings describe one matter: if all machines that were on time stopped together
-(two or more), or five and more than half of them, that is `pbs.backups_stopped` with the
-list. A machine that was late before keeps its own finding, with what somebody wrote on
+forty findings describe one matter: if two or more are late and nothing at all came since,
+or five and more than half of them are late, that is `pbs.backups_stopped` with the list. A machine that was late before keeps its own finding, with what somebody wrote on
 it. A failed verify job is not reported next to the damaged machine that made it fail.
 
 The release goes to the device as software; the end-of-life feed and the CVE match know

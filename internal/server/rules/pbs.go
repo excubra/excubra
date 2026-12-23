@@ -293,10 +293,13 @@ func pbsJob(in Input, j map[string]any, damaged map[string]bool) (Finding, bool)
 func pbsLate(in Input, machines []PBSMachine) []Finding {
 	active := 0
 	var late []PBSMachine
-	var latest time.Time // the last backup any of the late ones got through
+	var latest, newest time.Time // the last backup of any late one, and of any at all
 	for _, m := range machines {
 		if m.State != PBSRests {
 			active++
+			if m.last.After(newest) {
+				newest = m.last
+			}
 		}
 		if m.State == PBSLate {
 			late = append(late, m)
@@ -315,13 +318,14 @@ func pbsLate(in Input, machines []PBSMachine) []Finding {
 		}
 	}
 	n := len(together)
-	if n < 2 || n < active-len(alone) && (n < pbsMany || n*2 <= active) {
+	silent := !newest.After(latest) // since then nothing came, also of those that are not due yet
+	if n < 2 || !silent && (n < pbsMany || n*2 <= active) {
 		together, alone = nil, late
 	}
 	var out []Finding
 	if len(together) > 0 {
 		title := fmt.Sprintf("Für %d von %d Maschinen fehlt die neue Sicherung", n, active)
-		if n == active-len(alone) {
+		if silent {
 			title = "Seit " + since(in.Now, latest) + " kommt keine Sicherung mehr an"
 		}
 		out = append(out, Finding{Rule: "pbs.backups_stopped", Severity: High, Title: title,

@@ -150,6 +150,7 @@ func TestPBSMachineRules(t *testing.T) {
 
 		// an evening on which nothing arrived is one matter
 		{"both of two", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}}, "pbs.backups_stopped"},
+		{"both of two, and the weekly one that is not due yet came before them", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 90, 168, ""}}, "pbs.backups_stopped"},
 		{"two of three are two", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 2, 24, ""}}, "pbs.backup_late[main/vm/1] pbs.backup_late[main/vm/2]"},
 		{"five of nine are one", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 42, 24, ""}, {"vm/4", 40, 24, ""}, {"vm/5", 43, 24, ""}, {"vm/6", 2, 24, ""}, {"vm/7", 2, 24, ""}, {"vm/8", 2, 24, ""}, {"vm/9", 2, 24, ""}}, "pbs.backups_stopped"},
 		{"five of ten are five", "", []machine{{"vm/1", 40, 24, ""}, {"vm/2", 41, 24, ""}, {"vm/3", 42, 24, ""}, {"vm/4", 40, 24, ""}, {"vm/5", 43, 24, ""}, {"vm/6", 2, 24, ""}, {"vm/7", 2, 24, ""}, {"vm/8", 2, 24, ""}, {"vm/9", 2, 24, ""}, {"vm/0", 2, 24, ""}},
