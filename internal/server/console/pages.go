@@ -401,7 +401,7 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 
 	nameOf := map[string]string{}
 	for _, dev := range devices {
-		nameOf[dev.ID] = deviceName(dev)
+		nameOf[dev.ID] = firstNonEmpty(byHostID[byDevice[dev.ID]].Name, deviceName(dev))
 	}
 	counts := map[string]int{}
 	for _, dev := range devices {

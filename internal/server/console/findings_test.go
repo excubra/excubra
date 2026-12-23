@@ -236,3 +236,27 @@ func TestAFindingThatGotWorseIsOpenAgain(t *testing.T) {
 		t.Fatalf("still away: %+v", v)
 	}
 }
+
+// A device nobody named, that announces no name, is called what it is on every page: by
+// its maker. Its address stands beside it.
+func TestAFindingNamesItsDeviceLikeEveryOtherPage(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := context.Background()
+	now := time.Now()
+	seedDownHost(t, f)
+	for i, ip := range []string{"192.0.2.40", "192.0.2.41"} {
+		dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:80:77:00:00:0" + string(rune('1'+i)), IP: ip, Vendor: "Brother Industries, LTD.", LastSeen: now}, now)
+		must(t, err)
+		must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_" + ip, TenantID: "ten_x", SiteID: "site_x", DeviceID: dev.ID, ConnectorID: "scan", Rule: "scan.telnet", Key: "tcp/23", Severity: "high", Title: "Telnet offen", Detail: "x"}, now))
+	}
+	status, _, body := f.getJSON("/api/findings")
+	if status != 200 || strings.Count(body, `"device":"Brother"`) != 2 || !strings.Contains(body, `192.0.2.40`) {
+		t.Fatalf("%d %s", status, body)
+	}
+	// on paper two devices of one maker are told apart by their address
+	status, _, body = f.getJSON("/api/tenants/ten_x/prevention")
+	if status != 200 || !strings.Contains(body, "Brother (192.0.2.40)") || !strings.Contains(body, "Brother (192.0.2.41)") {
+		t.Fatalf("%d %s", status, body)
+	}
+}

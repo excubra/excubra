@@ -127,10 +127,7 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 		if n, ok := names[f.DeviceID]; ok {
 			v.DeviceName = n
 		} else if dev, err := s.Store.Device(ctx, f.DeviceID); err == nil {
-			v.DeviceName = firstNonEmpty(called[dev.ID], cleanHostname(dev.Hostname), dev.GuestName, dev.IP, dev.MAC)
-			if dev.External {
-				v.DeviceName = deviceName(dev)
-			}
+			v.DeviceName = firstNonEmpty(called[dev.ID], deviceName(dev))
 			names[f.DeviceID], addrs[f.DeviceID] = v.DeviceName, firstNonEmpty(dev.IP, dev.MAC)
 			isBox[f.DeviceID] = !dev.External && own[boxAddr{dev.SiteID, dev.IP}]
 			if !dev.External && now.Sub(dev.LastSeen) > deviceAway {
