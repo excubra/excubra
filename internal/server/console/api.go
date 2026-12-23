@@ -882,6 +882,10 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 	if err != nil {
 		return nil, err
 	}
+	told, err := s.Store.AlarmRecipients(ctx)
+	if err != nil {
+		return nil, err
+	}
 	type target struct{ name, href string }
 	known := map[string]target{}
 	for id, t := range tm {
@@ -908,6 +912,9 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 	}
 	for _, t := range tokens {
 		known[t.ID] = target{t.Name, "/tokens"}
+	}
+	for _, r := range told {
+		known[r.ID] = target{r.Name, "/settings"}
 	}
 	for _, c := range conns {
 		known[c.ID] = target{ConnectorLabel(c.Kind), "/devices/" + c.DeviceID + "?tab=konnektor"}

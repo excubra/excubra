@@ -241,9 +241,10 @@ func TestTheAuditLogNamesWhatItPointsAt(t *testing.T) {
 	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:66", IP: "10.0.0.66", Hostname: "PC-6", LastSeen: now}, now)
 	must(t, err)
 	must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_1", TenantID: "ten_x", SiteID: "site_x", DeviceID: dev.ID, ConnectorID: "scan", Rule: "r", Key: "k", Severity: "high", Title: "Telnet erreichbar"}, now))
+	must(t, f.st.SaveAlarmRecipient(ctx, store.AlarmRecipient{ID: "rcp_1", Name: "Anna", Channel: store.AlarmMail, Address: "anna@muster.example", CreatedAt: now, ActiveFrom: now}, nil))
 	site, err := f.st.Site(ctx, "site_x")
 	must(t, err)
-	for _, a := range [][3]string{{"ack", "finding/fnd_1", "bleibt"}, {"device.ignore", dev.ID, "true"}, {"box.assign", "box_gone", "site_x"},
+	for _, a := range [][3]string{{"ack", "finding/fnd_1", "bleibt"}, {"alarm.recipient.test", "rcp_1", "Anna (Mail)"}, {"device.ignore", dev.ID, "true"}, {"box.assign", "box_gone", "site_x"},
 		{"maintenance.start", "mnt_1", "site site_x until 2026-12-22T21:00:00Z"}, {"maintenance.end", "mnt_1", ""}, {"maintenance.end", "mnt_2", "host host_x"}} {
 		must(t, f.st.Audit(ctx, now, "console:u", a[0], a[1], a[2]))
 	}
@@ -262,6 +263,7 @@ func TestTheAuditLogNamesWhatItPointsAt(t *testing.T) {
 		"finding/fnd_1": "Telnet erreichbar | /devices/" + dev.ID + "?tab=praevention | bleibt",
 		dev.ID:          "PC-6 | /devices/" + dev.ID + " | true",
 		"box_gone":      " |  | " + site.Name,
+		"rcp_1":         "Anna | /settings | Anna (Mail)",
 		"start":         "Werk | /sites/site_x | bis " + time.Date(2026, 12, 22, 21, 0, 0, 0, time.UTC).In(f.con.Loc).Format("02.01.2006 15:04"),
 		"mnt_1":         "Werk | /sites/site_x | ", // ended by a server that did not note what for
 		"mnt_2":         "Firewall | /hosts/host_x | ",

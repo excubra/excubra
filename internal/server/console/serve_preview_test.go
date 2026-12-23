@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
@@ -26,10 +27,12 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/seal"
+	"github.com/excubra/excubra/internal/server/alarm"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/feed"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -329,7 +332,41 @@ func seedPreview(t *testing.T) *fixture {
 			{IP: "203.0.113.20", SiteID: "site_geschaeftsstelle", Services: []wire.ScanService{{Port: 443, Proto: "tcp", Name: "https"}}},
 		}}})
 	must(t, err)
+	seedAlarms(t, f, now)
 	return f
+}
+
+// seedAlarms sets up who hears about an outage (ADR-0029): one whose messages arrive,
+// one whose mail server refuses, one who is switched off; and a sign of life. What goes
+// out ends at a server of this test.
+func seedAlarms(t *testing.T, f *fixture, now time.Time) {
+	t.Helper()
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	out := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) }))
+	t.Cleanup(out.Close)
+	f.con.Alarm = alarm.New(f.st, "https://ex0.example", nil)
+	f.con.Alarm.Engine = f.eng
+	must(t, f.con.Alarm.SaveSettings(ctx, alarm.Settings{Box: true, Host: true, Security: true, Delay: 5}))
+	must(t, f.con.Alarm.SaveMailServer(ctx, alarm.MailServer{Host: "smtp.muster.example", Port: 587, TLS: "starttls", User: "ex0", From: "ex0@muster.example"}, "preview"))
+	token := "preview"
+	rs := []store.AlarmRecipient{
+		{ID: "rcp_1", Name: "Bereitschaft", Channel: store.AlarmNtfy, Address: out.URL + "/ex0-k7f3q9", Enabled: true},
+		{ID: "rcp_2", Name: "Erika Muster", Channel: store.AlarmMail, Address: "erika@muster.example", Enabled: true, Hours: hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "07:00", To: "18:00"}}},
+		{ID: "rcp_3", Name: "Max Beispiel", Channel: store.AlarmNtfy, Address: "https://ntfy.example/ex0-p2v8d4"},
+	}
+	for i, r := range rs {
+		r.CreatedAt, r.ActiveFrom = now.Add(time.Duration(i-100)*time.Hour), now.Add(-100*time.Hour)
+		must(t, f.st.SaveAlarmRecipient(ctx, r, map[string]*string{"rcp_3": &token}[r.ID]))
+	}
+	must(t, f.st.SetAlarmResult(ctx, "rcp_1", now.Add(-26*time.Hour), "", false))
+	must(t, f.st.SetAlarmResult(ctx, "rcp_2", now.Add(-50*time.Hour), "", false))
+	must(t, f.st.SetAlarmResult(ctx, "rcp_2", now.Add(-70*time.Minute), "Der Mailserver lehnt die Anmeldung ab.", false))
+	must(t, f.st.SetAlarmResult(ctx, "rcp_2", now.Add(-10*time.Minute), "Der Mailserver lehnt die Anmeldung ab.", true))
+	must(t, f.con.Alarm.SaveLife(ctx, out.URL+"/ping/preview"))
+	must(t, f.eng.Tick(ctx))
+	go f.con.Alarm.Run(ctx, alarm.Every)
+	go f.con.Alarm.RunLife(ctx)
 }
 
 // seedProxmox hangs a Proxmox connector on the device with the given MAC and

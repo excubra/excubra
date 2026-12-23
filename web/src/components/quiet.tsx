@@ -12,14 +12,17 @@ import { post, type Site, type Week } from "@/lib/api"
 import { DAYS, weekLines, weekPieces, weekText } from "@/lib/week"
 import { cn } from "@/lib/utils"
 
-/** "run" is when a device is meant to run, "cut" when a site's line may be cut. */
-export type QuietKind = "run" | "cut"
+/** "run" is when a device is meant to run, "cut" when a site's line may be cut, "reach"
+ *  when a person wants to be told. */
+export type QuietKind = "run" | "cut" | "reach"
 
 const KIND = {
   run: { title: "Betriebszeit", off: "Läuft immer", on: "Zu festen Zeiten", row: "Eingeschaltet", start: { days: [1, 2, 3, 4, 5], from: "07:00", to: "18:00" },
     hint: "Außerhalb dieser Zeit darf das Gerät aus sein: keine Störung, kein Ticket. Ist es zu Beginn noch aus, meldet EX0 es sofort. Schaltet es morgens jemand ein, plane ein paar Minuten Luft ein." },
   cut: { title: "Zwangstrennung", off: "Keine", on: "Zu festen Zeiten", row: "Darf getrennt sein", start: { days: [1, 2, 3, 4, 5, 6, 7], from: "03:00", to: "05:00" },
     hint: "Trennt der Anbieter nachts die Leitung, ist die Box kurz weg. In dieser Zeit meldet EX0 das nicht. Ist sie danach noch weg, kommt die Meldung sofort." },
+  reach: { title: "Alarmzeiten", off: "Rund um die Uhr", on: "Zu festen Zeiten", row: "Bekommt Alarme", start: { days: [1, 2, 3, 4, 5], from: "07:00", to: "18:00" },
+    hint: "Außerhalb dieser Zeit geht nichts hinaus. Was zu Beginn noch kaputt ist, kommt dann in einer Nachricht." },
 } as const
 
 /** The week as seven days of 24 hours: green where EX0 reports, dark where it is quiet. */
@@ -31,13 +34,13 @@ export function WeekPicture({ week, kind, className }: { week: Week; kind: Quiet
         <div key={DAYS[i]} className="flex items-center gap-2">
           <span className="w-5 text-xs text-muted-foreground">{DAYS[i]}</span>
           <span className="relative flex h-3 flex-1 overflow-hidden rounded-[3px]">
-            {day.map((p) => <span key={p.from} className={p.inside === (kind === "run") ? "bg-primary" : "bg-muted-foreground/25"} style={{ flexGrow: p.to - p.from, flexBasis: 0 }} />)}
+            {day.map((p) => <span key={p.from} className={p.inside === (kind !== "cut") ? "bg-primary" : "bg-muted-foreground/25"} style={{ flexGrow: p.to - p.from, flexBasis: 0 }} />)}
           </span>
         </div>
       ))}
       <div className="ml-7 flex justify-between font-mono text-[11px] text-muted-foreground" aria-hidden="true">{[0, 6, 12, 18, 24].map((h) => <span key={h} className="w-0 text-center"><span className={cn("inline-block", h === 0 ? "" : h === 24 ? "-translate-x-full" : "-translate-x-1/2")}>{h}</span></span>)}</div>
       <div className="ml-7 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-hidden="true">
-        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-primary" />meldet Ausfälle</span>
+        <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-primary" />{kind === "reach" ? "bekommt Alarme" : "meldet Ausfälle"}</span>
         <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[2px] bg-muted-foreground/25" /><MoonStar className="size-3" />Ruhezeit</span>
       </div>
     </div>
@@ -61,15 +64,15 @@ const nextLine = (ls: Line[]): Line => {
 }
 
 /** Sets a timetable. `save` gets it as the server wants it; empty takes it away. */
-export function HoursDialog({ kind, name, week, trigger, save }: { kind: QuietKind; name?: string; week?: Week | null; trigger: ReactNode; save: (hours: string) => Promise<{ message?: string } | void> }) {
+export function HoursDialog({ kind, name, week, trigger, open, onOpenChange, save }: { kind: QuietKind; name?: string; week?: Week | null; trigger?: ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void; save: (hours: string) => Promise<{ message?: string } | void> }) {
   const k = KIND[kind]
   const fresh = (): Line[] => (week?.length ? week.map((r) => ({ ...r })) : [{ ...k.start, days: [...k.start.days] }])
   const [on, setOn] = useState(true)
   const [lines, setLines] = useState<Line[]>(fresh)
   const set = (i: number, v: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...v } : l)))
-  const whole = lines.every((l) => l.days.length > 0 && l.from && l.to && (kind === "run" || l.from !== l.to))
+  const whole = lines.every((l) => l.days.length > 0 && l.from && l.to && (kind !== "cut" || l.from !== l.to))
   return (
-    <FormDialog trigger={trigger} title={name ? `${k.title}: ${name}` : k.title} hint={k.hint} submit="Speichern" ready={!on || whole}
+    <FormDialog trigger={trigger} open={open} onOpenChange={onOpenChange} title={name ? `${k.title}: ${name}` : k.title} hint={k.hint} submit="Speichern" ready={!on || whole}
       onOpen={() => { setOn(true); setLines(fresh()) }} onSubmit={() => save(on ? JSON.stringify(lines) : "")}>
       <ToggleGroup type="single" variant="outline" size="sm" value={on ? "on" : "off"} onValueChange={(v) => v && setOn(v === "on")} aria-label={k.title}>
         <ToggleGroupItem value="on">{k.on}</ToggleGroupItem>
