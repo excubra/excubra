@@ -59,6 +59,84 @@ func TestRootRunsNothingFromTheAgentsDirectory(t *testing.T) {
 	}
 }
 
+// part runs a piece of an installer with bash, without root: vars come first, users are
+// whoever runs the test, and paths of the system lie below dir.
+func part(t *testing.T, script, from, to, vars string, replace ...string) (string, error) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", script))
+	must(t, err)
+	a := strings.Index(string(b), from)
+	if a < 0 {
+		t.Fatalf("%s: %q is not there any more", script, from)
+	}
+	n := len(b) - a
+	if to != "" {
+		if n = strings.Index(string(b[a:]), to); n < 0 {
+			t.Fatalf("%s: %q is not there any more", script, to)
+		}
+	}
+	who, group := fmt.Sprint(os.Getuid()), fmt.Sprint(os.Getgid())
+	own := []string{"-o excubra-agent -g excubra-agent", "-o " + who + " -g " + group, "-o excubra-outpost -g excubra-outpost", "-o " + who + " -g " + group, "-o root -g root", "-o " + who + " -g " + group}
+	cmd := exec.Command(bash, "-c", "set -euo pipefail\numask 022\n"+vars+"\n"+strings.NewReplacer(append(replace, own...)...).Replace(string(b[a:a+n]))) //nolint:gosec // the repo's own script
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// The installer writes two files into the agent's directory. Whoever took the agent over
+// can lay a link there first; root following it would put a file that belongs to the
+// agent into a directory of root's, /etc/apt/apt.conf.d for one.
+func TestTheInstallerFollowsNoLinkOfTheAgents(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "image", "provision-box.sh"))
+	must(t, err)
+	helpers := "runuser() { shift 3; \"$@\"; }\n" + strings.Join(regexp.MustCompile(`(?m)^\w+\(\) \{ (runuser|as_agent) .*$`).FindAllString(string(b), -1), "\n") + "\n"
+	for file, piece := range map[string]struct{ from, to, vars string }{
+		"overlay-domains": {`if [ "${#OVERLAY_DOMAINS[@]}" -gt 0 ]; then`, `echo "== binary"`, "OVERLAY_DOMAINS=(vpn.example.net kunden.example.org)"},
+		"enroll":          {`if [ -n "$ENROLL_KEY" ] && [ -s "$STATE_DIR/box.id" ]; then`, `echo "== systemd unit"`, "ENROLL_KEY=EX0:1:muster"},
+	} {
+		want := map[string]string{"overlay-domains": "vpn.example.net\nkunden.example.org\n", "enroll": "EX0:1:muster\n"}[file]
+		for _, there := range []string{"nothing", "an old file", "a link to a directory", "a link to a file"} {
+			dir := t.TempDir()
+			state, roots := filepath.Join(dir, "state"), filepath.Join(dir, "roots")
+			must(t, os.Mkdir(state, 0o700))
+			must(t, os.Mkdir(roots, 0o755))
+			must(t, os.WriteFile(filepath.Join(roots, "conf"), []byte("root's\n"), 0o600))
+			switch there {
+			case "an old file":
+				must(t, os.WriteFile(filepath.Join(state, file), []byte("an old and much longer line than the new one is.example.net\n"), 0o644)) //nolint:gosec // the mode is what is tested
+			case "a link to a directory":
+				must(t, os.Symlink(roots, filepath.Join(state, file)))
+			case "a link to a file":
+				must(t, os.Symlink(filepath.Join(roots, "conf"), filepath.Join(state, file)))
+			}
+			out, err := part(t, "image/provision-box.sh", piece.from, piece.to, "STATE_DIR='"+state+"'\n"+helpers+piece.vars)
+			if err != nil {
+				t.Errorf("%s, %s: %v: %s", file, there, err, out)
+			}
+			if l, _ := os.ReadDir(roots); len(l) != 1 {
+				t.Errorf("%s, %s: the installer put %v into a directory of root's", file, there, l)
+			}
+			if b, _ := os.ReadFile(filepath.Join(roots, "conf")); string(b) != "root's\n" {
+				t.Errorf("%s, %s: a file of root's now says %q", file, there, b)
+			}
+			fi, err := os.Lstat(filepath.Join(state, file))
+			b, _ := os.ReadFile(filepath.Join(state, file))
+			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || string(b) != want {
+				t.Errorf("%s, %s: %v %v %q", file, there, fi, err, b)
+			}
+		}
+	}
+	// a link laid between two commands of root's is as good as one laid before
+	for i, line := range strings.Split(string(b), "\n") {
+		if regexp.MustCompile(`(>|install .*) *"\$STATE_DIR/`).MatchString(line) {
+			t.Errorf("provision-box.sh:%d: root writes in the agent's directory: %s", i+1, strings.TrimSpace(line))
+		}
+	}
+}
+
 // loginScreen runs the script behind the login screen of a box over a directory of the
 // test: the agent's files, and below run/ what it leaves for the screen.
 func loginScreen(t *testing.T, dir string) string {

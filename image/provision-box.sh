@@ -254,6 +254,9 @@ install -d -m 0755 -o root -g root "$LIB_DIR"
 printf '%s' "$OPEN_PORTS" > "$LIB_DIR/open-ports"
 chmod 0644 "$LIB_DIR/open-ports"
 as_agent() { runuser -u excubra-agent -- "$@"; }   # what the agent can replace, root does not start
+# agent_file NAME: what comes in becomes this file of the agent's. The agent writes it, not
+# root: in its own directory it can lay a link under any name, and root would follow it
+agent_file() { as_agent sh -c 'umask 077 && rm -f "$1" && cat > "$1"' sh "$STATE_DIR/$1"; }
 
 # Which NetBird stacks this box joins is recorded on the box, by whoever has root
 # here — never by the server, which only names a stack and hands a key over
@@ -262,8 +265,7 @@ as_agent() { runuser -u excubra-agent -- "$@"; }   # what the agent can replace,
 # flag leaves an existing record alone.
 if [ "${#OVERLAY_DOMAINS[@]}" -gt 0 ]; then
   echo "== overlay domains: ${OVERLAY_DOMAINS[*]}"
-  install -m 0600 -o excubra-agent -g excubra-agent /dev/null "$STATE_DIR/overlay-domains"
-  printf '%s\n' "${OVERLAY_DOMAINS[@]}" > "$STATE_DIR/overlay-domains"
+  printf '%s\n' "${OVERLAY_DOMAINS[@]}" | agent_file overlay-domains
 fi
 
 echo "== binary"
@@ -387,8 +389,7 @@ if [ -n "$ENROLL_KEY" ] && [ -s "$STATE_DIR/box.id" ]; then
   ENROLL_KEY=""
 elif [ -n "$ENROLL_KEY" ]; then
   echo "== enrollment key"
-  install -m 0600 -o excubra-agent -g excubra-agent /dev/null "$STATE_DIR/enroll"
-  printf '%s\n' "$ENROLL_KEY" > "$STATE_DIR/enroll"
+  printf '%s\n' "$ENROLL_KEY" | agent_file enroll
 fi
 
 echo "== systemd unit"
