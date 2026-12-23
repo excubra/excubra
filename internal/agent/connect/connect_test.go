@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -116,6 +117,39 @@ func TestFortiGateNamesWhatItDidNotAnswer(t *testing.T) {
 		}
 		if got := fmt.Sprint(facts["_unread"]); got != want {
 			t.Errorf("%q does not answer: unread %s, want %s", path, got, want)
+		}
+	}
+}
+
+// A firewall with so many tunnels that its facts pass the bound: the runner sends a
+// note that they are missing, and from that note no finding may be taken for settled.
+func TestFactsAboveTheBoundSettleNothing(t *testing.T) {
+	srv := fakeFortiGate(t, 812)
+	defer srv.Close()
+	whole := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, rq *http.Request) {
+		if rq.URL.Path != "/api/v2/monitor/vpn/ipsec" {
+			whole.ServeHTTP(w, rq)
+			return
+		}
+		var tunnels []map[string]any
+		for i := range 160 {
+			name := fmt.Sprintf("filiale-%03d", i)
+			tunnels = append(tunnels, map[string]any{"name": name, "comments": "VPN: " + name + " (Muster GmbH)", "rgwy": fmt.Sprintf("198.51.100.%d", i), "proxyid": []map[string]any{{"p2name": name + "-lan", "status": "up", "incoming_bytes": 1234567890, "outgoing_bytes": 1234567890}}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": tunnels})
+	})
+	r := testRunner()
+	r.ReadOnce(context.Background(), wire.ConnectorConfig{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-1"}`, Version: "v1"})
+	rep, _ := r.Latest("con_1")
+	var facts map[string]any
+	if err := json.Unmarshal(rep.Facts, &facts); err != nil || !rep.OK || facts["_truncated"] != true {
+		t.Fatalf("this firewall is meant to be too much: %v %v", facts, err)
+	}
+	in := rules.Input{Kind: wire.ConnectorFortiGate, Facts: facts, Metrics: rep.Metrics}
+	for _, f := range []rules.Finding{{Rule: "fgt.admin_on_wan", Key: "wan1"}, {Rule: "fgt.license_expired", Key: "antivirus"}, {Rule: "fgt.forward_rdp", Key: "tcp/3389 wan1>192.0.2.10:3389"}} {
+		if !rules.Unread(in, f) {
+			t.Errorf("%s would close although nobody looked", f.Rule)
 		}
 	}
 }
@@ -293,6 +327,48 @@ func TestRunnerApplyStartsStopsAndForgets(t *testing.T) {
 	}
 }
 
+// Many connectors, each with as many facts as one may have: after a start all of them
+// are new at once. They go over several heartbeats, because one that is larger than the
+// server takes is refused whole, every minute again.
+func TestTheFactsOfManyConnectorsShareTheHeartbeat(t *testing.T) {
+	r := testRunner()
+	big, _ := json.Marshal(map[string]string{"x": strings.Repeat("a", 28<<10)})
+	for i := range wire.MaxConnectors {
+		id := fmt.Sprintf("con_%02d", i)
+		r.latest[id] = wire.ConnectorReport{ID: id, OK: true, Facts: big, Metrics: map[string]float64{"cpu_pct": 1}}
+	}
+	got := map[string]int{}
+	for beat := 0; len(got) < wire.MaxConnectors; beat++ {
+		if beat > 20 {
+			t.Fatalf("only %d of %d connectors sent their facts", len(got), wire.MaxConnectors)
+		}
+		reps := r.Reports()
+		if b, _ := json.Marshal(reps); len(reps) != wire.MaxConnectors || len(b) > 512<<10 {
+			t.Fatalf("%d reports, %d bytes in one heartbeat", len(reps), len(b))
+		}
+		if beat == 1 {
+			r.Nack() // this one is lost, and so nothing of it counts as sent
+			continue
+		}
+		for _, rep := range reps {
+			if rep.Facts != nil {
+				got[rep.ID]++
+			}
+		}
+		r.Ack()
+	}
+	for id, n := range got {
+		if n != 1 {
+			t.Errorf("%s sent its facts %d times", id, n)
+		}
+	}
+	for _, rep := range r.Reports() {
+		if rep.Facts != nil {
+			t.Errorf("%s sends its facts again", rep.ID)
+		}
+	}
+}
+
 // The box never logs in to a FortiGate as an administrator (ADR-0015 §6): a
 // credential document with an admin login is refused before any request leaves
 // the box, and so is one without a token.
@@ -320,5 +396,34 @@ func TestFortiGateRefusesAnAdministratorsLogin(t *testing.T) {
 	}
 	if calls != 0 {
 		t.Fatalf("the box talked to the device %d times", calls)
+	}
+}
+
+// A connector that is changed or removed while its device answers: the reading that is
+// broken off is not the device's fault, and nobody is told that the device failed.
+func TestABrokenOffReadingIsNoFailure(t *testing.T) {
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		select {
+		case <-answer:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(answer)
+	r := testRunner()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	cfg := wire.ConnectorConfig{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-1"}`, Version: "v1", IntervalS: 60}
+	for _, next := range [][]wire.ConnectorConfig{{{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-2"}`, Version: "v2", IntervalS: 60}}, nil} {
+		r.Apply([]wire.ConnectorConfig{cfg})
+		<-asked
+		r.Apply(next)
+		time.Sleep(300 * time.Millisecond) // less than the first reading of the next loop needs
+		if rep, ok := r.Latest("con_1"); ok {
+			t.Errorf("then %d connectors: reported %q", len(next), rep.Error)
+		}
 	}
 }

@@ -59,6 +59,152 @@ func TestRootRunsNothingFromTheAgentsDirectory(t *testing.T) {
 	}
 }
 
+// part runs a piece of an installer with bash, without root: vars come first, users are
+// whoever runs the test, and paths of the system lie below dir.
+func part(t *testing.T, script, from, to, vars string, replace ...string) (string, error) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	b, err := os.ReadFile(filepath.Join("..", "..", script))
+	must(t, err)
+	a := strings.Index(string(b), from)
+	if a < 0 {
+		t.Fatalf("%s: %q is not there any more", script, from)
+	}
+	n := len(b) - a
+	if to != "" {
+		if n = strings.Index(string(b[a:]), to); n < 0 {
+			t.Fatalf("%s: %q is not there any more", script, to)
+		}
+	}
+	who, group := fmt.Sprint(os.Getuid()), fmt.Sprint(os.Getgid())
+	own := []string{"-o excubra-agent -g excubra-agent", "-o " + who + " -g " + group, "-o excubra-outpost -g excubra-outpost", "-o " + who + " -g " + group, "-o root -g root", "-o " + who + " -g " + group}
+	cmd := exec.Command(bash, "-c", "set -euo pipefail\numask 022\n"+vars+"\n"+strings.NewReplacer(append(replace, own...)...).Replace(string(b[a:a+n]))) //nolint:gosec // the repo's own script
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// The installer writes two files into the agent's directory. Whoever took the agent over
+// can lay a link there first; root following it would put a file that belongs to the
+// agent into a directory of root's, /etc/apt/apt.conf.d for one.
+func TestTheInstallerFollowsNoLinkOfTheAgents(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "image", "provision-box.sh"))
+	must(t, err)
+	helpers := "runuser() { shift 3; \"$@\"; }\n" + strings.Join(regexp.MustCompile(`(?m)^\w+\(\) \{ (runuser|as_agent) .*$`).FindAllString(string(b), -1), "\n") + "\n"
+	for file, piece := range map[string]struct{ from, to, vars string }{
+		"overlay-domains": {`if [ "${#OVERLAY_DOMAINS[@]}" -gt 0 ]; then`, `echo "== binary"`, "OVERLAY_DOMAINS=(vpn.example.net kunden.example.org)"},
+		"enroll":          {`if [ -n "$ENROLL_KEY" ] && [ -s "$STATE_DIR/box.id" ]; then`, `echo "== systemd unit"`, "ENROLL_KEY=EX0:1:muster"},
+	} {
+		want := map[string]string{"overlay-domains": "vpn.example.net\nkunden.example.org\n", "enroll": "EX0:1:muster\n"}[file]
+		for _, there := range []string{"nothing", "an old file", "a link to a directory", "a link to a file"} {
+			dir := t.TempDir()
+			state, roots := filepath.Join(dir, "state"), filepath.Join(dir, "roots")
+			must(t, os.Mkdir(state, 0o700))
+			must(t, os.Mkdir(roots, 0o755))
+			must(t, os.WriteFile(filepath.Join(roots, "conf"), []byte("root's\n"), 0o600))
+			switch there {
+			case "an old file":
+				must(t, os.WriteFile(filepath.Join(state, file), []byte("an old and much longer line than the new one is.example.net\n"), 0o644)) //nolint:gosec // the mode is what is tested
+			case "a link to a directory":
+				must(t, os.Symlink(roots, filepath.Join(state, file)))
+			case "a link to a file":
+				must(t, os.Symlink(filepath.Join(roots, "conf"), filepath.Join(state, file)))
+			}
+			out, err := part(t, "image/provision-box.sh", piece.from, piece.to, "STATE_DIR='"+state+"'\n"+helpers+piece.vars)
+			if err != nil {
+				t.Errorf("%s, %s: %v: %s", file, there, err, out)
+			}
+			if l, _ := os.ReadDir(roots); len(l) != 1 {
+				t.Errorf("%s, %s: the installer put %v into a directory of root's", file, there, l)
+			}
+			if b, _ := os.ReadFile(filepath.Join(roots, "conf")); string(b) != "root's\n" {
+				t.Errorf("%s, %s: a file of root's now says %q", file, there, b)
+			}
+			fi, err := os.Lstat(filepath.Join(state, file))
+			b, _ := os.ReadFile(filepath.Join(state, file))
+			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 || string(b) != want {
+				t.Errorf("%s, %s: %v %v %q", file, there, fi, err, b)
+			}
+		}
+	}
+	// a link laid between two commands of root's is as good as one laid before
+	for i, line := range strings.Split(string(b), "\n") {
+		if regexp.MustCompile(`(>|install .*) *"\$STATE_DIR/`).MatchString(line) {
+			t.Errorf("provision-box.sh:%d: root writes in the agent's directory: %s", i+1, strings.TrimSpace(line))
+		}
+	}
+}
+
+// The outpost often stands on the EX0 server itself, and its directories belong to it as
+// the box's do to the agent: setting it up again must not follow what lies there, and must
+// not start its binary as root.
+func TestTheOutpostScriptFollowsNoLink(t *testing.T) {
+	dir := t.TempDir()
+	bin, state, roots := filepath.Join(dir, "opt", "bin"), filepath.Join(dir, "state"), filepath.Join(dir, "roots")
+	for _, d := range []string{bin, state, roots} {
+		must(t, os.MkdirAll(d, 0o755))
+	}
+	must(t, os.Symlink(roots, filepath.Join(bin, "excubra.new")))
+	must(t, os.Symlink(roots, filepath.Join(state, "enroll")))
+	program := filepath.Join(dir, "excubra")
+	must(t, os.WriteFile(program, []byte("#!/bin/sh\necho \"started as ${AS:-root}\"\n"), 0o755)) //nolint:gosec // a program
+	out, err := part(t, "deploy/outpost.sh", "# Both directories belong to the outpost", `echo "== unit"`,
+		"KEY=EX0:1:muster BINARY='"+program+"' STATE='"+state+"' BIN='"+bin+"'\nrunuser() { local u=$2; shift 3; AS=$u \"$@\"; }\nid() { :; }",
+		"/opt/excubra-outpost", filepath.Join(dir, "opt"))
+	if err != nil || !strings.Contains(out, "started as excubra-outpost") || strings.Contains(out, "started as root") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if l, _ := os.ReadDir(roots); len(l) != 0 {
+		t.Errorf("the script put %v into a directory of root's", l)
+	}
+	if fi, err := os.Lstat(filepath.Join(bin, "excubra")); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the binary: %v %v", fi, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(state, "enroll")); err != nil || string(b) != "EX0:1:muster\n" {
+		t.Errorf("the key: %q %v", b, err)
+	}
+}
+
+// Whoever runs the installer again on a box at a customer is there over the operator peer:
+// a box lets nobody in from the LAN. Restarting that peer cuts the connection, and the
+// installer ends with it. Everything else has to be in place by then.
+func TestTheInstallerCutsItsOwnConnectionLast(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		dir := t.TempDir()
+		here := filepath.Join(dir, "here")
+		for _, d := range []string{here, filepath.Join(dir, "etc", "systemd", "system"), filepath.Join(dir, "lib"), filepath.Join(dir, "state")} {
+			must(t, os.MkdirAll(d, 0o755))
+		}
+		image, _ := filepath.Glob(filepath.Join("..", "..", "image", "*"))
+		for _, f := range append(image, filepath.Join("..", "..", "deploy", "systemd", "excubra-agent.service")) {
+			if b, err := os.ReadFile(f); err == nil {
+				must(t, os.WriteFile(filepath.Join(here, filepath.Base(f)), b, 0o755)) //nolint:gosec // scripts among them
+			}
+		}
+		calls := filepath.Join(dir, "calls")
+		vars := "HERE='" + here + "' LIB_DIR='" + dir + "/lib' BIN_DIR='" + dir + "/bin' STATE_DIR='" + dir + "/state' OPERATOR_PEER=1 OPERATOR_LAN_MODE=nat NETBIRD_SETUP_KEY= ENROLL_KEY=\n" +
+			"ufw_active() { return 1; }\nsleep() { :; }\nip() { :; }\n" +
+			"systemctl() {\n  echo \"$*\" >> '" + calls + "'\n  case \"$*\" in\n    'is-active --quiet netbird-operator'*) " + map[bool]string{true: "return 0", false: "return 3"}[running] + " ;;\n" +
+			"    'restart netbird-operator-netns') " + map[bool]string{true: "kill -HUP $$", false: ":"}[running] + " ;;\n  esac\n}\n"
+		if running { // an installation from before
+			must(t, os.WriteFile(filepath.Join(dir, "etc", "systemd", "system", "netbird-operator-netns.service"), []byte("[Service]\n"), 0o600))
+		}
+		out, _ := part(t, "image/provision-box.sh", "install -d -m 0755 /etc/default", "# ---- the truth at the end", vars, "/etc/", dir+"/etc/", "/var/lib/", dir+"/var/lib/")
+		b, _ := os.ReadFile(calls)
+		agent, peer := strings.Index(string(b), "restart excubra-agent\n"), strings.Index(string(b), "restart netbird-operator-netns\n")
+		if peer < 0 || agent < 0 || running != (agent < peer) {
+			t.Errorf("a box that runs: %v. In this order:\n%s\n%s", running, b, out)
+		}
+		got, _ := os.ReadFile(filepath.Join(dir, "etc", "systemd", "system", "excubra-agent.service"))
+		want, _ := os.ReadFile(filepath.Join(here, "excubra-agent.service"))
+		if len(want) == 0 || string(got) != string(want) {
+			t.Errorf("a box that runs: %v. The agent's unit is not the new one: %q", running, got)
+		}
+	}
+}
+
 // loginScreen runs the script behind the login screen of a box over a directory of the
 // test: the agent's files, and below run/ what it leaves for the screen.
 func loginScreen(t *testing.T, dir string) string {

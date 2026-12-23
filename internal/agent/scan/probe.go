@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -100,11 +101,11 @@ func handshake(ctx context.Context, conn net.Conn) (net.Conn, *wire.TLSInfo) {
 	info := &wire.TLSInfo{Version: tlsVersion(st.Version)}
 	if len(st.PeerCertificates) > 0 {
 		c := st.PeerCertificates[0]
-		info.Subject, info.Issuer, info.NotAfter, info.DNSNames = c.Subject.String(), c.Issuer.String(), c.NotAfter.UTC(), c.DNSNames
-		info.SelfSigned = len(st.PeerCertificates) == 1 && c.Subject.String() == c.Issuer.String()
-		if len(info.DNSNames) > 8 {
-			info.DNSNames = info.DNSNames[:8]
-		}
+		subject, issuer := c.Subject.String(), c.Issuer.String()
+		info.SelfSigned = len(st.PeerCertificates) == 1 && subject == issuer
+		// whoever runs the device wrote these, at any length; a heartbeat has a size limit
+		info.Subject, info.Issuer, info.NotAfter = observed.Text(subject, observed.MaxLine), observed.Text(issuer, observed.MaxLine), c.NotAfter.UTC()
+		info.DNSNames = observed.Lines(c.DNSNames, 8, observed.MaxName)
 	}
 	return tc, info
 }

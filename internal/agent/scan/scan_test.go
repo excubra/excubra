@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -210,6 +212,33 @@ func TestAnOldTLSServerIsRead(t *testing.T) {
 		if err != nil || svc == nil || svc.TLS == nil || svc.TLS.Version != "1.0" || svc.TLS.Subject != "CN=drucker.example.test" {
 			t.Errorf("%s: %+v %v", name, svc, err)
 		}
+	}
+}
+
+// A certificate is written by whoever runs the device. One with a name of a hundred
+// thousand characters must not make the heartbeat larger than the server takes: the
+// same chunk would go again every minute, and the box would be silent for good.
+func TestAHugeCertificateStaysSmall(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := pkix.Name{CommonName: "kamera.example.test", Organization: []string{strings.Repeat("<muster>", 12_000)}}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: name, NotAfter: time.Now().Add(time.Hour), DNSNames: []string{"kamera.example.test", strings.Repeat("a.", 10_000) + "example.test"}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	svc, err := probe(context.Background(), playing(func(c net.Conn) {
+		_ = tls.Server(c, cfg).Handshake()
+		_ = c.Close()
+	}), "192.0.2.12", 443)
+	if err != nil || svc == nil || svc.TLS == nil || !svc.TLS.SelfSigned || len(svc.TLS.DNSNames) != 2 || svc.TLS.DNSNames[0] != "kamera.example.test" {
+		t.Fatalf("%+v %v", svc, err)
+	}
+	if b, _ := json.Marshal(svc); len(b) > 8<<10 {
+		t.Fatalf("one service takes %d bytes of the heartbeat", len(b))
 	}
 }
 
