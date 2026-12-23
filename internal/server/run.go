@@ -35,6 +35,7 @@ import (
 	"github.com/excubra/excubra/internal/server/ingest"
 	"github.com/excubra/excubra/internal/server/maptiles"
 	"github.com/excubra/excubra/internal/server/mcp"
+	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/patches"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/selfupdate"
@@ -117,6 +118,12 @@ func run(envFile string) error {
 	if wasRolledBack {
 		log.Warn("self-update rolled back", "failed_version", rolledBack.To, "restored", rolledBack.From)
 		_ = st.Audit(context.Background(), time.Now(), "server", "server.update.rolled_back", rolledBack.To, "restored "+rolledBack.From+": the new build did not confirm within 5 minutes")
+	}
+
+	if took, err := operator.Seed(context.Background(), st, cfg.Operator); err != nil {
+		return err
+	} else if took {
+		_ = st.Audit(context.Background(), time.Now(), "server", "settings.operator", "name", "from EXCUBRA_OPERATOR")
 	}
 
 	caDir := filepath.Join(cfg.DataDir, "ca")

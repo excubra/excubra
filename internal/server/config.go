@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/excubra/excubra/internal/server/operator"
 )
 
 // Config is everything the server reads from the environment (ADR-0009). All other
@@ -43,6 +45,7 @@ type Config struct {
 	LogLevel        string
 	LogFormat       string
 	Timezone        string // IANA name used by the console for display; storage stays UTC
+	Operator        string // whose installation this is; only until the console holds a name (ADR-0032)
 }
 
 // DefaultEnvFile is read when it exists and no --env-file was given.
@@ -99,6 +102,7 @@ func LoadConfig(envFile string, getenv func(string) string) (Config, error) {
 		LogLevel:         get("EXCUBRA_LOG_LEVEL", "info"),
 		LogFormat:        get("EXCUBRA_LOG_FORMAT", "text"),
 		Timezone:         get("EXCUBRA_TIMEZONE", "Europe/Berlin"),
+		Operator:         get("EXCUBRA_OPERATOR", ""),
 	}
 	return c, c.Validate()
 }
@@ -212,6 +216,9 @@ func (c Config) Validate() error {
 	}
 	if _, err := time.LoadLocation(c.Timezone); err != nil {
 		errs = append(errs, fmt.Errorf("EXCUBRA_TIMEZONE %q is not a known IANA zone", c.Timezone))
+	}
+	if _, err := operator.Clean(c.Operator); err != nil {
+		errs = append(errs, fmt.Errorf("EXCUBRA_OPERATOR is one line of at most %d characters", operator.MaxName))
 	}
 	return errors.Join(errs...)
 }

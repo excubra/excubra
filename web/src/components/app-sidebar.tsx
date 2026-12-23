@@ -111,7 +111,7 @@ export function AppSidebar({ me, onSearch }: { me: Me; onSearch: () => void }) {
                 {/* important: the menu button sizes every svg in it like an icon */}
                 <Wordmark className="h-[22px]! w-auto! group-data-[collapsible=icon]:hidden" />
                 <Mark className="hidden size-7! group-data-[collapsible=icon]:block" />
-                <div className="grid flex-1 group-data-[collapsible=icon]:hidden text-left text-xs leading-tight text-muted-foreground"><span className="truncate">Konsole</span><span className="truncate">VIICO GmbH</span></div>
+                <div className="grid flex-1 group-data-[collapsible=icon]:hidden text-left text-xs leading-tight text-muted-foreground"><span className="truncate">Konsole</span>{me.operator && <span className="truncate" title={me.operator}>{me.operator}</span>}</div>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

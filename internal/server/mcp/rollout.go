@@ -415,7 +415,7 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 
 	switch box.NetbirdOpStatus {
 	case wire.NetbirdConnected:
-		add("operator_vpn", "ok", "im Techniker-Stack, Overlay-Adresse "+ip(box.NetbirdOpIP)+" — ssh root@"+ip(box.NetbirdOpIP)+" aus dem VIICO-Tunnel", "")
+		add("operator_vpn", "ok", "im Techniker-Stack, Overlay-Adresse "+ip(box.NetbirdOpIP)+" — ssh root@"+ip(box.NetbirdOpIP)+" aus dem Techniker-Tunnel", "")
 	case "":
 		add("operator_vpn", "open", "die Box meldet keinen Operator-Peer", "Box mit dem Installer eingerichtet? (provision-box.sh bringt ihn mit)")
 	default:
@@ -428,7 +428,7 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 		add("lan", "waiting", "die Box hat noch kein Netz gemeldet", "kommt mit dem nächsten Heartbeat")
 	case len(box.LAN) == 0 && !declaredAny(site, box.LANOther):
 		add("lan", "open", strings.Join(cidrs(box.LANOther), ", ")+" — kein privater Adressbereich (RFC 1918), nicht als LAN erklärt",
-			"Ist das wirklich das LAN dieses Kunden: von Jeremia bestätigen lassen, dann ex0_site_lan mit confirm_public: true")
+			"Ist das wirklich das LAN dieses Kunden: vom Betreiber bestätigen lassen, dann ex0_site_lan mit confirm_public: true")
 	case len(box.LAN) > 0:
 		add("lan", "ok", strings.Join(cidrs(box.LAN), ", "), "")
 	default:

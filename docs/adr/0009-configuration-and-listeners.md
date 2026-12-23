@@ -31,6 +31,7 @@ edited in the console.
 | `EXCUBRA_LOG_LEVEL` | `info` | `debug` · `info` · `warn` |
 | `EXCUBRA_LOG_FORMAT` | `text` | `text` · `json` |
 | `EXCUBRA_TIMEZONE` | `Europe/Berlin` | IANA zone the console displays times in; storage and API stay UTC |
+| `EXCUBRA_OPERATOR` | unset | whose installation this is; read only while the console holds no name (ADR-0032) |
 
 Startup validation refuses to run with an unsafe overlay address and prints exactly
 what is wrong. Secrets never live in variables: the CA key is a file, webhook secrets

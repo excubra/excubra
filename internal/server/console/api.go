@@ -18,6 +18,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/installer"
+	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/state"
@@ -56,11 +57,13 @@ type meData struct {
 	// because the sidebar is on every page.
 	Pins []store.Pin `json:"pins"`
 	Nav  navCounts
+	// Whose installation this is, "" when nobody gave it a name (ADR-0032).
+	Operator string `json:"operator"`
 }
 
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
-	d := meData{CSRF: sess.CSRF, Version: version.Version, Now: s.Now().In(s.Loc).Format(time.RFC3339), Secure: s.Secure, Map: s.mapConfig(r), Pins: s.pinsFor(r), Nav: s.navCounts(r.Context())}
+	d := meData{CSRF: sess.CSRF, Version: version.Version, Now: s.Now().In(s.Loc).Format(time.RFC3339), Secure: s.Secure, Map: s.mapConfig(r), Pins: s.pinsFor(r), Nav: s.navCounts(r.Context()), Operator: operator.Name(r.Context(), s.Store)}
 	if u := userFrom(r); u != nil {
 		d.User = u.Name
 	}

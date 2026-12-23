@@ -30,6 +30,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/server/ai"
+	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/version"
 )
@@ -124,7 +125,7 @@ func (s *Server) handle(ctx context.Context, req request) response {
 	case "initialize":
 		return response{Result: map[string]any{"protocolVersion": Protocol, "capabilities": map[string]any{"tools": map[string]any{}},
 			"serverInfo":   map[string]any{"name": "ex0", "version": version.Version},
-			"instructions": instructions}}
+			"instructions": instructions(operator.Name(ctx, s.Store))}}
 	case "ping":
 		return response{Result: map[string]any{}}
 	case "tools/list":
@@ -152,9 +153,16 @@ func (s *Server) handle(ctx context.Context, req request) response {
 	return response{Error: &rpcError{Code: -32601, Message: "method not found: " + req.Method}}
 }
 
-// instructions is what a session reads first.
-const instructions = "EX0 (excubra) ist das Monitoring- und Präventionssystem von VIICO für Kundennetze. " +
-	"Lesen: Standorte, Geräte, Dienste, Findings, Ereignisse, Lagebild; eine Einschätzung speichern (ex0_save_assessment). " +
+// instructions is what a session reads first: what this is, and whose, when the
+// installation carries a name (ADR-0032).
+func instructions(operatorName string) string {
+	if operatorName != "" {
+		operatorName = " von " + operatorName
+	}
+	return "EX0 (excubra) ist das Monitoring- und Präventionssystem" + operatorName + " für Kundennetze. " + guide
+}
+
+const guide = "Lesen: Standorte, Geräte, Dienste, Findings, Ereignisse, Lagebild; eine Einschätzung speichern (ex0_save_assessment). " +
 	"Einrichten — ein Kunde in einer Sitzung, in dieser Reihenfolge: ex0_create_tenant, ex0_create_site, ex0_new_box (mit allen Container-Werten und den SSH-Schlüsseln der Techniker; liefert den vollständigen Befehl), " +
 	"dann ex0_rollout_status, bis die Box da ist; ex0_site_lan nur, wenn der Status es verlangt (LAN außerhalb RFC 1918, überlappendes Netz); ex0_customer_vpn, wenn der Kunde ein eigenes VPN bekommt; " +
 	"ex0_watch_suggestion und ex0_watch für die Überwachung; ex0_site_scan nur mit festgehaltener Einwilligung. ex0_rollout_status sagt zu jedem Schritt, was fehlt. " +

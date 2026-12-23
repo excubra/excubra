@@ -43,9 +43,11 @@ const (
 	PolicyBoxName = "ex0: Techniker → Kunden-Boxen"
 )
 
-// Defaults match the stack the NetBird runbook creates.
+// Defaults are the group names a new installation starts with; each is a setting.
+// An installation from before 0037 has its technicians' group stored, because the
+// default it relied on is gone (ADR-0032).
 const (
-	DefaultTechGroup = "viico"
+	DefaultTechGroup = "techniker"
 	DefaultLANGroup  = "kunden-lan"
 	DefaultBoxGroup  = "kunden-box"
 	keyTTL           = time.Hour
@@ -515,18 +517,37 @@ func (s *Service) mintKey(ctx context.Context, c *netbird.Client, box store.Box)
 	return nil
 }
 
+// ensureGroup makes sure the group a setting names exists on the management
+// server. A setting that cannot be read is an error here and not the default:
+// the default would be a group of another name, created next to the one the
+// technicians are in.
+func (s *Service) ensureGroup(ctx context.Context, c *netbird.Client, key, def string) (netbird.Group, error) {
+	name, err := s.Store.Setting(ctx, key)
+	if err != nil {
+		return netbird.Group{}, fmt.Errorf("Gruppe: %w", err)
+	}
+	if name == "" {
+		name = def
+	}
+	g, err := c.EnsureGroup(ctx, name)
+	if err != nil {
+		return netbird.Group{}, fmt.Errorf("Gruppe: %w", err)
+	}
+	return g, nil
+}
+
 // ensurePolicies makes sure the three groups and the two policies exist —
 // technicians → LANs, technicians → boxes — and returns the LAN and box groups.
 func (s *Service) ensurePolicies(ctx context.Context, c *netbird.Client) (lan, box netbird.Group, err error) {
-	tech, err := c.EnsureGroup(ctx, s.setting(ctx, SettingTechGroup, DefaultTechGroup))
+	tech, err := s.ensureGroup(ctx, c, SettingTechGroup, DefaultTechGroup)
 	if err != nil {
-		return lan, box, fmt.Errorf("Gruppe: %w", err)
+		return lan, box, err
 	}
-	if lan, err = c.EnsureGroup(ctx, s.setting(ctx, SettingLANGroup, DefaultLANGroup)); err != nil {
-		return lan, box, fmt.Errorf("Gruppe: %w", err)
+	if lan, err = s.ensureGroup(ctx, c, SettingLANGroup, DefaultLANGroup); err != nil {
+		return lan, box, err
 	}
-	if box, err = c.EnsureGroup(ctx, s.setting(ctx, SettingBoxGroup, DefaultBoxGroup)); err != nil {
-		return lan, box, fmt.Errorf("Gruppe: %w", err)
+	if box, err = s.ensureGroup(ctx, c, SettingBoxGroup, DefaultBoxGroup); err != nil {
+		return lan, box, err
 	}
 	if _, err = c.EnsurePolicy(ctx, PolicyName, []string{tech.ID}, []string{lan.ID}); err != nil {
 		return lan, box, fmt.Errorf("Richtlinie: %w", err)

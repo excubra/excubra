@@ -30,7 +30,7 @@ EMPTY=
 func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "server.env")
-	if err := os.WriteFile(envFile, []byte("EXCUBRA_INGEST_PUBLIC_HOST=ingest.example.test\nEXCUBRA_OVERLAY_LISTEN=100.64.0.5:8080\nEXCUBRA_DATA_DIR=/from-file\n"), 0o600); err != nil {
+	if err := os.WriteFile(envFile, []byte("EXCUBRA_INGEST_PUBLIC_HOST=ingest.example.test\nEXCUBRA_OVERLAY_LISTEN=100.64.0.5:8080\nEXCUBRA_DATA_DIR=/from-file\nEXCUBRA_OPERATOR=Muster IT GmbH\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{"EXCUBRA_DATA_DIR": "/from-env"}
@@ -40,6 +40,9 @@ func TestLoadConfig(t *testing.T) {
 	}
 	if c.DataDir != "/from-env" || c.IngestPublicHost != "ingest.example.test" || c.OverlayListen != "100.64.0.5:8080" {
 		t.Fatalf("config: %+v", c)
+	}
+	if c.Operator != "Muster IT GmbH" {
+		t.Fatalf("operator: %q", c.Operator)
 	}
 	h, p := c.IngestHostPort()
 	if h != "ingest.example.test" || p != "443" {
@@ -75,6 +78,15 @@ func TestValidateRefusesWildcardOverlay(t *testing.T) {
 	c.OverlayListen, c.IngestPublicHost = "127.0.0.1:8080", ""
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "EXCUBRA_INGEST_PUBLIC_HOST") {
 		t.Fatalf("missing public host: %v", err)
+	}
+	c = base
+	c.OverlayListen, c.Operator = "127.0.0.1:8080", "Muster IT GmbH"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("operator refused: %v", err)
+	}
+	c.Operator = strings.Repeat("x", 65)
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "EXCUBRA_OPERATOR") {
+		t.Fatalf("operator of 65 characters: %v", err)
 	}
 	c = base
 	c.OverlayListen, c.IngestPublicHost = "127.0.0.1:8080", "ingest.example.test:8443"

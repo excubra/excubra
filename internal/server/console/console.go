@@ -239,6 +239,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/settings/ai", s.auth(s.apiAISettings))
 	mux.Handle("POST /api/settings/ai", s.auth(s.aiSettingsSave))
 	mux.Handle("POST /api/settings/ai/test", s.auth(s.aiSettingsTest))
+	mux.Handle("GET /api/settings/operator", s.auth(s.apiOperatorSettings))
+	mux.Handle("POST /api/settings/operator", s.auth(s.operatorSettingsSave))
 	mux.Handle("GET /api/settings/vuln", s.auth(s.apiVulnSettings))
 	mux.Handle("POST /api/settings/vuln", s.auth(s.vulnSettingsSave))
 	mux.Handle("GET /api/sites/{id}/ai", s.auth(s.apiSiteAI))

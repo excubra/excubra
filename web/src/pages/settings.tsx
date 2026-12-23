@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Bot, Bug, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
+import { Bot, Bug, Building2, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { CardHead } from "@/components/card-head"
@@ -30,9 +30,10 @@ export default function SettingsPage() {
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
+  const qo = useQuery({ queryKey: ["settings-operator"], queryFn: () => get<{ name: string; max: number }>("/api/settings/operator") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
-  const d = q.data, a = qa.data, v = qv.data, dn = qd.data
-  if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
+  const d = q.data, a = qa.data, v = qv.data, dn = qd.data, o = qo.data
+  if (!d || !a || !v || !dn || !o) return <Waiting q={[q, qa, qv, qd, qo].find((x) => !x.data && x.error) ?? q} className="h-64" />
   return (
     <>
       <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" />
@@ -42,6 +43,7 @@ export default function SettingsPage() {
         {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
         {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
+        <OperatorCard name={o.name} max={o.max} onSaved={() => { saved("settings-operator")(); saved("me")() }} />
       </div>
     </>
   )
@@ -68,6 +70,23 @@ const TestButton = ({ run, path, disabled }: { run: ReturnType<typeof useRun>; p
   <Button size="sm" variant="outline" onClick={() => run.mutate({ path })} disabled={run.isPending || disabled}>{run.isPending ? <Spinner /> : <PlugZap />}Prüfen</Button>
 const setup = (done: boolean) => <Button size="sm" variant={done ? "outline" : "default"}><Settings2 />{done ? "Ändern" : "Einrichten"}</Button>
 const missing = <Badge variant="secondary">nicht eingerichtet</Badge>
+
+/** Whose installation this is: one name, and none is fine too. */
+function OperatorCard({ name, max, onSaved }: { name: string; max: number; onSaved: () => void }) {
+  const [v, setV] = useState(name)
+  return (
+    <Card>
+      <CardHead icon={Building2} title="Betreiber" badge={!name && <Badge variant="secondary">ohne Namen</Badge>}
+        hint="Der Name steht links oben in der Konsole, und eine KI-Sitzung liest ihn. Berichte und Listen für Kunden nennen ihn nicht. Leer lassen geht."
+        action={
+          <FormDialog trigger={<Button size="sm" variant="outline"><Settings2 />{name ? "Ändern" : "Eintragen"}</Button>} title="Betreiber" submit="Speichern" onOpen={() => setV(name)} onSubmit={async () => { const r = await post("/api/settings/operator", { name: v }); onSaved(); return r }}>
+            <Field id="op-name" label="Name"><Input id="op-name" value={v} maxLength={max} onChange={(e) => setV(e.target.value)} placeholder="Muster IT GmbH" /></Field>
+          </FormDialog>
+        } />
+      {name && <CardContent className="text-sm wrap-anywhere text-muted-foreground">{name}</CardContent>}
+    </Card>
+  )
+}
 
 function NetbirdCard({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }) {
   const [v, setV] = useState({ url: "", token: "", tech_group: "", lan_group: "", box_group: "" })
