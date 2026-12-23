@@ -16,7 +16,7 @@ export function OutpostCard() {
   if (!d) return <Waiting q={q} className="h-36" />
   return (
     <Card>
-      <CardHead icon={SatelliteDish} title="Blick von außen" hint="Ein Außenposten steht im Internet und sieht auf die öffentlichen Adressen der Kunden, deren Außenansicht an ist. In dem Netz, in dem er selbst steht, sucht er nicht: kein Scan, keine Köder, kein DNS-Sensor. Beobachten kann er dort jedes Gerät." />
+      <CardHead icon={SatelliteDish} title="Außenansicht" hint="Ein Außenposten steht im Internet und sieht auf die öffentlichen Adressen der Kunden, deren Außenansicht an ist. In dem Netz, in dem er selbst steht, sucht er nicht: kein Scan, keine Köder, kein DNS-Sensor. Beobachten kann er dort jedes Gerät." />
       <CardContent>
         {d.targets.length === 0 ? <p className="text-sm text-muted-foreground">Noch keine Adresse. Einschalten: am Standort des Kunden unter Technik, Außenansicht.</p> : (
           <ul className="divide-y">
