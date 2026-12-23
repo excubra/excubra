@@ -593,9 +593,13 @@ func (s *Store) SyslogSenders(ctx context.Context, tenantID, siteID string, now 
 			return err
 		}
 		return slotRows(ctx, db, `o.site_id = ?`, []any{siteID}, from, now, func(o SyslogSource, at time.Time, b SyslogBar) {
+			v := byRef[o.Ref]
+			if v == nil {
+				return // it arrived since the list was read, and is in the next one
+			}
 			if i := int(at.Sub(from) / SyslogSlot); i >= 0 && i < bars {
-				byRef[o.Ref].Bars[i].Lines += b.Lines
-				byRef[o.Ref].Bars[i].Bad += b.Bad
+				v.Bars[i].Lines += b.Lines
+				v.Bars[i].Bad += b.Bad
 			}
 		})
 	})

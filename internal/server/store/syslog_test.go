@@ -459,3 +459,39 @@ func TestSyslogFilesAreClosedAfterUse(t *testing.T) {
 	}
 	t.Fatal("a file nobody writes to stays open")
 }
+
+// A sender that reports for the first time while somebody opens the page of the site is
+// in the bars before it is in the list. The page must survive that.
+func TestSyslogSendersWhileANewOneArrives(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	_, err := s.AddSyslog(ctx, sysBatch(1, "dev_1", t0, "a"))
+	must(t, err)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		for i := int64(2); ; i++ {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+			if _, err := s.AddSyslog(ctx, sysBatch(i, fmt.Sprintf("dev_%d", i), t0, "a")); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+	for range 100 {
+		senders, err := s.SyslogSenders(ctx, "ten_a", "site_a", t0)
+		must(t, err)
+		for _, o := range senders {
+			if o.IP == "" || o.Last.IsZero() {
+				t.Fatalf("half a sender: %+v", o)
+			}
+		}
+	}
+	close(stop)
+	must(t, <-done)
+}
