@@ -85,6 +85,7 @@ type Runner struct {
 	latest    map[string]wire.ConnectorReport
 	sentFacts map[string]string            // connector id → hash of the facts the server acknowledged
 	pending   map[string]string            // connector id → hash handed out in the last Reports()
+	lastFacts string                       // the connector whose facts were handed out last: the next one's turn comes first
 	state     map[string]map[string]string // connector id → the reader's memory between reads
 }
 
@@ -240,25 +241,39 @@ func (r *Runner) read(ctx context.Context, cfg wire.ConnectorConfig) (Reading, s
 	return reading, seen.get(), err
 }
 
+// maxFactsPerHeartbeat bounds the facts of all connectors together: the server takes a
+// heartbeat of one mebibyte, and refuses a larger one with everything in it.
+const maxFactsPerHeartbeat = 256 << 10
+
 // Reports returns the latest reading of every connector for a heartbeat. Facts are
-// included only when they differ from what the server acknowledged; Ack or Nack
-// must follow.
+// included only when they differ from what the server acknowledged, and as far as they
+// fit; the rest follows with the next heartbeats, in turn. Ack or Nack must follow.
 func (r *Runner) Reports() []wire.ConnectorReport {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []wire.ConnectorReport
-	for id, rep := range r.latest {
-		if rep.Facts != nil {
-			h := hashOf(rep.Facts)
-			if h == r.sentFacts[id] {
-				rep.Facts = nil
-			} else {
-				r.pending[id] = h
-			}
-		}
+	for _, rep := range r.latest {
 		out = append(out, rep)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	first := sort.Search(len(out), func(i int) bool { return out[i].ID > r.lastFacts })
+	size := 0
+	for i := range out {
+		rep := &out[(first+i)%len(out)]
+		if rep.Facts == nil {
+			continue
+		}
+		h := hashOf(rep.Facts)
+		if h == r.sentFacts[rep.ID] {
+			rep.Facts = nil
+			continue
+		}
+		if size += len(rep.Facts); size > maxFactsPerHeartbeat {
+			rep.Facts = nil // and nobody after it: its turn comes first next time
+			continue
+		}
+		r.pending[rep.ID], r.lastFacts = h, rep.ID
+	}
 	return out
 }
 

@@ -327,6 +327,48 @@ func TestRunnerApplyStartsStopsAndForgets(t *testing.T) {
 	}
 }
 
+// Many connectors, each with as many facts as one may have: after a start all of them
+// are new at once. They go over several heartbeats, because one that is larger than the
+// server takes is refused whole, every minute again.
+func TestTheFactsOfManyConnectorsShareTheHeartbeat(t *testing.T) {
+	r := testRunner()
+	big, _ := json.Marshal(map[string]string{"x": strings.Repeat("a", 28<<10)})
+	for i := range wire.MaxConnectors {
+		id := fmt.Sprintf("con_%02d", i)
+		r.latest[id] = wire.ConnectorReport{ID: id, OK: true, Facts: big, Metrics: map[string]float64{"cpu_pct": 1}}
+	}
+	got := map[string]int{}
+	for beat := 0; len(got) < wire.MaxConnectors; beat++ {
+		if beat > 20 {
+			t.Fatalf("only %d of %d connectors sent their facts", len(got), wire.MaxConnectors)
+		}
+		reps := r.Reports()
+		if b, _ := json.Marshal(reps); len(reps) != wire.MaxConnectors || len(b) > 512<<10 {
+			t.Fatalf("%d reports, %d bytes in one heartbeat", len(reps), len(b))
+		}
+		if beat == 1 {
+			r.Nack() // this one is lost, and so nothing of it counts as sent
+			continue
+		}
+		for _, rep := range reps {
+			if rep.Facts != nil {
+				got[rep.ID]++
+			}
+		}
+		r.Ack()
+	}
+	for id, n := range got {
+		if n != 1 {
+			t.Errorf("%s sent its facts %d times", id, n)
+		}
+	}
+	for _, rep := range r.Reports() {
+		if rep.Facts != nil {
+			t.Errorf("%s sends its facts again", rep.ID)
+		}
+	}
+}
+
 // The box never logs in to a FortiGate as an administrator (ADR-0015 §6): a
 // credential document with an admin login is refused before any request leaves
 // the box, and so is one without a token.
