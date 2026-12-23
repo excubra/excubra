@@ -2,8 +2,8 @@
 
 Sobald eine Box meldet, läuft: das Lebenszeichen der Box, die Geräteliste des Netzes, die
 Live-Erkennung mit Ködern und, wenn es einen Außenposten gibt, die Außenansicht. Ausfälle einzelner
-Geräte meldet EX0 erst, wenn jemand sie zum Beobachten auswählt. Den Schwachstellen-Scan und den
-DNS-Sensor schaltet ein Mensch ein.
+Geräte meldet EX0 erst, wenn jemand sie zum Beobachten auswählt. Den Schwachstellen-Scan, den
+DNS-Sensor und die Geräte-Logs schaltet ein Mensch ein.
 
 Alle Schalter liegen auf der Seite des Standorts, Reiter **Netz** und **Technik**.
 
@@ -41,6 +41,10 @@ Box außerhalb der Kundennetze ([`deploy/outpost.sh`](../../deploy/outpost.sh), 
 ist die Außenansicht an; wer keine Einwilligung hat, schaltet sie dort aus. Manche Hoster verbieten
 das Scannen fremder Adressen, auch mit Einwilligung: vorher in deren Bedingungen nachsehen.
 
+Geprüft werden stündlich die üblichen Ports. **Einstellungen → Außenansicht: alle Ports** fragt
+zusätzlich einmal am Tag alle 65.535 TCP-Ports. Das ist aus, bis geklärt ist, dass der Hoster des
+Außenpostens es erlaubt.
+
 ## Live-Erkennung (Köder)
 
 An, sobald die Box steht. Sie öffnet fünf Ports, die wie Windows-Freigabe, Fernwartung, Telnet,
@@ -61,8 +65,19 @@ DNS-Blockliste**). Für nicht-kommerzielle Nutzung ist er frei, kommerzielle Nut
 erfordern. Das klärt der Betreiber mit dem Anbieter. Ohne Liste erkennt der Sensor keine
 Schad-Domains.
 
-## Lesender Zugang zu Firewall, Hypervisor, Telefonanlage
+## Geräte-Logs
+
+Aus, bis sie jemand einschaltet, und die Konsole fragt nach der **Einwilligung des Kunden**: Logs
+nennen Personen. Firewall, Switch und Telefonanlage schicken ihre Meldungen dann per Syslog an die Box
+(Port 514, Adresse steht in der Karte). Zu lesen sind sie nur in der Konsole, am Gerät unter „Logs“.
+Weder das CRM noch eine KI bekommt sie. EX0 hebt sie 14 Tage auf, einstellbar je Kunde
+([ADR-0030](../adr/0030-device-logs.md)).
+
+## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, Telefonanlage
 
 Auf der Seite eines Geräts lässt sich ein nur lesender Zugang eintragen. Der Browser verschlüsselt
 ihn für genau diese Box; der Server kann ihn nicht lesen
-([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)).
+([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)). Bei einer FortiGate zeigt EX0 damit auch,
+welche Ports sie ins Internet freigibt, ganz ohne Scan. Beim Proxmox Backup Server sieht es, ob jede
+Maschine in ihrem Rhythmus gesichert und die Sicherung geprüft ist
+([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).

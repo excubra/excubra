@@ -54,5 +54,6 @@ den Kennwortspeicher und lässt sich in der Konsole widerrufen.
 ## Eine eigene Anwendung meldet sich selbst
 
 Eine Anwendung im Netz kann ihre eigenen Störungen und Anmeldefehler an EX0 schicken
-(`POST /v1/source/events`). Die Quelle wird unter **API-Tokens → Quelle anlegen** eingerichtet:
+(`POST /v1/source/events`). Auf demselben Weg sagt sie, auf welcher Software sie läuft und welche
+Updates ihr fehlen. Die Quelle wird unter **API-Tokens → Quelle anlegen** eingerichtet:
 [ADR-0023](../adr/0023-an-application-reports-itself.md).

@@ -47,6 +47,13 @@ ssh -L 8080:127.0.0.1:8080 root@<server>      # dann http://127.0.0.1:8080
 Unter **Einstellungen → Betreiber** steht, wessen Installation das ist. Der Name erscheint in der
 Konsole; ohne Namen steht dort niemand ([ADR-0032](../adr/0032-the-operator-is-a-setting.md)).
 
+Kollegen bekommen einen eigenen Zugang unter **Benutzer → Benutzer anlegen**. Dabei entsteht ein
+Link, der einmal und 48 Stunden gilt; Kennwort und zweiten Faktor legt die Person selbst fest. Ein
+**Techniker** macht die tägliche Arbeit, ein **Admin** auch alles, was Zugang gibt, Daten
+hinausschickt oder sich nicht zurücknehmen lässt
+([ADR-0033](../adr/0033-an-account-per-person.md)). Kommt niemand mehr hinein, hilft auf dem Server
+`excubra server user reset anna`.
+
 ## Konsole im VPN
 
 Für den Alltag gehört der Server in das VPN der Techniker. NetBird auf dem Server installieren und
@@ -61,12 +68,23 @@ Zertifikat, dem Browser vertrauen, holt [`deploy/console-cert.sh`](../../deploy/
 über DNS. Alle Einstellungen erklärt
 [`deploy/server.env.example`](../../deploy/server.env.example).
 
+## Alarm und Wächter
+
+Ohne weiteres Zutun stehen Ausfälle in der Konsole und gehen an das CRM. Unter **Einstellungen →
+Alarm** kommt eine Nachricht an Menschen dazu, per Mail oder als Push über
+[ntfy](https://ntfy.sh). Sie geht hinaus, wenn etwas fünf Minuten weg ist, und noch einmal, wenn es
+wieder da ist. Knapp heißt: ohne Namen von Kunden und Geräten. „Mit Namen“ läuft über fremde Server.
+
+Fällt der EX0-Server selbst aus, kann er das nicht melden. Dafür ruft er jede Minute eine Adresse auf
+(**Lebenszeichen**). Dahinter gehört ein Wächter, der Alarm gibt, wenn die Aufrufe ausbleiben, und der
+nicht auf demselben Server läuft ([ADR-0029](../adr/0029-an-outage-tells-a-person.md)).
+
 ## Womit der Server spricht
 
 Eingehend: nur die Boxen auf 443. Ausgehend: die Release-Liste auf GitHub, öffentliche Listen zu
 Schwachstellen und Support-Enden, OpenStreetMap für die Adresse eines Standorts, wenn jemand sie
-sucht, und was in den Einstellungen eingetragen ist (Webhooks, NetBird, abuse.ch, Action1,
-KI-Anbieter). Abschalten lassen sich die Listen in `server.env` mit `off`:
+sucht, und was in den Einstellungen eingetragen ist (Webhooks, Mailserver, Push,
+Wächter, NetBird, abuse.ch, Action1, KI-Anbieter). Abschalten lassen sich die Listen in `server.env` mit `off`:
 `EXCUBRA_RELEASE_CATALOG`, `EXCUBRA_FEEDS`, `EXCUBRA_VULNS`, `EXCUBRA_BLOCKLIST`.
 
 ## Als Container

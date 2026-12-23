@@ -44,6 +44,12 @@ ssh -L 8080:127.0.0.1:8080 root@<server>      # then http://127.0.0.1:8080
 *Einstellungen → Betreiber* says whose installation this is. The name appears in the console; without
 one, nobody is named there ([ADR-0032](../adr/0032-the-operator-is-a-setting.md)).
 
+Colleagues get a login of their own under *Benutzer → Benutzer anlegen*. That makes a link which is good
+once and for 48 hours; the person sets the password and the second factor. A **Techniker** (technician)
+does the daily work, an **Admin** also everything that gives access, sends data out or cannot be taken
+back ([ADR-0033](../adr/0033-an-account-per-person.md)). When nobody can get in any more,
+`excubra server user reset anna` on the server helps.
+
 ## The console in the VPN
 
 For daily work the server belongs in the technicians' VPN. Install NetBird on the server and sign it
@@ -57,11 +63,22 @@ An address that means every interface (`0.0.0.0`) is refused at start. A certifi
 trust comes over DNS with [`deploy/console-cert.sh`](../../deploy/console-cert.sh). All settings are
 explained in [`deploy/server.env.example`](../../deploy/server.env.example).
 
+## Alarms and a watchdog
+
+Without further ado, outages are in the console and go to the CRM. *Einstellungen → Alarm* adds a
+message to people, by mail or as a push through [ntfy](https://ntfy.sh). It goes out when something has
+been gone for five minutes, and once more when it is back. „Knapp“ means without the names of customers
+and devices. „Mit Namen“ passes through servers of others.
+
+When the EX0 server itself is down, it cannot say so. For that it calls an address every minute
+(„Lebenszeichen“, sign of life). Behind it belongs a watchdog that raises an alarm when the calls stop,
+and that does not run on the same server ([ADR-0029](../adr/0029-an-outage-tells-a-person.md)).
+
 ## Whom the server talks to
 
 Inbound: only the boxes, on 443. Outbound: the release list on GitHub, public lists of vulnerabilities
 and end-of-support dates, OpenStreetMap for a site's address when somebody looks it up, and what is
-entered in the settings (webhooks, NetBird, abuse.ch, Action1, an AI provider). The lists can be
+entered in the settings (webhooks, mail server, push, watchdog, NetBird, abuse.ch, Action1, an AI provider). The lists can be
 switched off in `server.env` with `off`: `EXCUBRA_RELEASE_CATALOG`, `EXCUBRA_FEEDS`, `EXCUBRA_VULNS`,
 `EXCUBRA_BLOCKLIST`.
 

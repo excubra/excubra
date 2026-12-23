@@ -9,6 +9,9 @@ Every night at 03:30 the server writes a backup to `/var/backups/excubra`
 - `tenants/`: the events per customer and day. The current day is missing, it follows the next night.
 - `ca/`: the certificate authority by which the boxes know the server
 
+Device logs are left out on purpose: they are large, and a copy would outlive what the customer was
+promised.
+
 **Not in it: `/etc/excubra/secret.key`.** It encrypts tokens, API keys and the certificate authority's
 private key. It belongs in the password manager, apart from the backup. If it is missing, the server does
 not start from the backup, and every box would have to be enrolled anew.

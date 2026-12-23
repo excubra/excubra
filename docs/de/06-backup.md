@@ -9,6 +9,9 @@ Jede Nacht um 03:30 schreibt der Server eine Sicherung nach `/var/backups/excubr
 - `tenants/`: die Ereignisse je Kunde und Tag. Der laufende Tag fehlt, er kommt in der nächsten Nacht.
 - `ca/`: die Zertifizierungsstelle, an der die Boxen den Server erkennen
 
+Geräte-Logs sind absichtlich nicht dabei: Sie sind groß, und eine Kopie würde länger leben, als dem
+Kunden zugesagt ist.
+
 **Nicht darin: `/etc/excubra/secret.key`.** Damit sind Token, API-Schlüssel und der private Schlüssel
 der Zertifizierungsstelle verschlüsselt. Er gehört in den Kennwortspeicher, getrennt von der
 Sicherung. Fehlt er, startet der Server aus der Sicherung nicht, und alle Boxen müssten neu

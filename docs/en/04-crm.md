@@ -53,5 +53,5 @@ password manager and can be revoked in the console.
 ## An application of your own reports itself
 
 An application in the network can send its own faults and failed logins to EX0 (`POST /v1/source/events`).
-The source is made under *API-Tokens → Quelle anlegen*:
+The same way it says which software it runs on and which updates it lacks. The source is made under *API-Tokens → Quelle anlegen*:
 [ADR-0023](../adr/0023-an-application-reports-itself.md).

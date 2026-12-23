@@ -12,7 +12,9 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | Sie stellt Köder auf: fünf Ports, die nichts antworten und melden, wer anklopft. Je Standort abschaltbar. | [ADR-0018 §7](../adr/0018-service-scan.md) |
 | Nur nach Einschalten: Sie fragt einmal am Tag, welche Dienste Geräte anbieten. | [ADR-0018](../adr/0018-service-scan.md) |
 | Nur nach Einschalten: Sie beantwortet DNS-Anfragen und erkennt Schad-Domains. | [ADR-0020](../adr/0020-dns-sensor.md) |
-| Nur nach Eintragen eines Zugangs: Sie liest Zustände von Firewall, Hypervisor oder Telefonanlage. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md), [ADR-0027](../adr/0027-proxmox-is-read-through-the-box.md) |
+| Nur nach Einschalten und mit Einwilligung: Sie nimmt die Logs von Geräten an, die sie ihr schicken, und reicht sie an den Server weiter. | [ADR-0030](../adr/0030-device-logs.md) |
+| Nur nach Eintragen eines Zugangs: Sie liest Zustände von Firewall, Hypervisor, Backup-Server oder Telefonanlage, nie den Inhalt einer Sicherung. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md), [ADR-0027](../adr/0027-proxmox-is-read-through-the-box.md), [ADR-0034](../adr/0034-backups-are-read-where-they-lie.md) |
+| Sie sagt, wie es ihr selbst geht: fehlende Updates, nötiger Neustart, Uhrzeit, Platz. | [ADR-0031](../adr/0031-the-box-says-how-its-linux-is.md) |
 | **Sie ist der Fernzugang des Betreibers.** Über einen eigenen VPN-Client erreichen seine Techniker die Box und, wo eingeschaltet, das Netz dahinter. EX0 schaltet das für neue Standorte von selbst ein, wenn der Betreiber NetBird eingerichtet hat. Je Standort abschaltbar. | [ADR-0016](../adr/0016-remote-access-through-the-box.md), [ADR-0017](../adr/0017-zero-touch-box.md) |
 | Sie erneuert sich selbst, nur mit signierten Fassungen. | [ADR-0006](../adr/0006-update-mechanics.md) |
 
@@ -23,7 +25,7 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | Sie führt keine Befehle des Servers aus. Er gibt vor, was sie prüft, und kann aus vier Aufgaben wählen: Netz neu absuchen, neu prüfen, nach Updates sehen, das Programm neu starten. | [ADR-0014](../adr/0014-box-tasks.md) |
 | Sie nutzt keine Schwachstellen aus und probiert keine Kennwörter. | [ADR-0018](../adr/0018-service-scan.md) |
 | Sie schneidet keinen Datenverkehr mit. Sie wertet nur aus, wer im Netz nach Adressen fragt (ARP und NDP) und wer eine Verbindung zu ihr selbst versucht. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
-| Sie führt kein Protokoll, wer welche Internetseite aufruft, auch nicht mit DNS-Sensor. | [ADR-0020](../adr/0020-dns-sensor.md) |
+| Sie führt selbst kein Protokoll, wer welche Internetseite aufruft, auch nicht mit DNS-Sensor. In den Logs einer Firewall kann es stehen, wenn der Betreiber Geräte-Logs einschaltet. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | Sie ändert nichts an den Geräten des Kunden; EX0 schreibt über die Zugänge nichts. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | Der Server kann die eingetragenen Zugangsdaten nicht lesen, sie sind für die Box verschlüsselt. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | Der Server kann sie nicht in ein fremdes VPN bringen: Sie tritt nur Domains bei, die auf ihr eingetragen sind. | [ADR-0026](../adr/0026-a-box-joins-the-stacks-of-its-domain.md) |
@@ -37,16 +39,20 @@ Betriebssystems und, wo eingerichtet, mit den VPN-Servern und den eingetragenen 
 
 Zum Server des Betreibers gehen Erreichbarkeit, Geräteliste, gefundene Dienste mit ihren Kennungen,
 Meldungen und gelesene Zustände. Dort bleiben Ereignisse 90 Tage, wenn der Betreiber nichts anderes
-einstellt. Bei Schwachstellenlisten fragt der Server nach Produkten, nie nach Kunden
+einstellt, Geräte-Logs 14. Bei Schwachstellenlisten fragt der Server nach Produkten, nie nach Kunden
 ([ADR-0018](../adr/0018-service-scan.md)).
 
 An einen KI-Anbieter geht nichts, bis der Betreiber es **für diesen Kunden** einschaltet. Dafür braucht
-er dessen Zustimmung ([ADR-0019](../adr/0019-ai-assessment.md)).
+er dessen Zustimmung ([ADR-0019](../adr/0019-ai-assessment.md)). Geräte-Logs gehen nie an eine KI.
+Richtet der Betreiber einen Alarm ein, geht die Nachricht über einen Mail- oder Push-Server; Namen von
+Kunden und Geräten stehen nur darin, wenn er das einschaltet
+([ADR-0029](../adr/0029-an-outage-tells-a-person.md)).
 
 ## Was offen bleibt
 
-- Wer beim Betreiber Zugang zur Konsole oder zum VPN hat, sieht und erreicht viel. Wie der Betreiber
-  seine Konten schützt, regelt EX0 nicht; die Konsole verlangt Kennwort und zweiten Faktor
-  ([ADR-0011](../adr/0011-console-auth.md)).
+- Wer beim Betreiber Zugang zur Konsole oder zum VPN hat, sieht und erreicht viel. Die Konsole
+  verlangt Kennwort und zweiten Faktor, kennt zwei Rollen und schreibt mit, wer was geändert hat
+  ([ADR-0011](../adr/0011-console-auth.md), [ADR-0033](../adr/0033-an-account-per-person.md)). Wem der
+  Betreiber einen Zugang gibt, regelt EX0 nicht.
 - Wer root auf der Box hat, kann sie ändern.
 - EX0 meldet Hinweise. Es ist kein Virenschutz, keine Firewall und kein Ersatz für eine Sicherung.

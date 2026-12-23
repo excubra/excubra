@@ -2,8 +2,8 @@
 
 As soon as a box reports, these run: the box's sign of life, the list of devices in the network, the live
 detection with decoys and, if there is an outpost, the outside view. EX0 tells of an outage of a single
-device only after somebody picked it to be watched. A person switches on the vulnerability scan and the
-DNS sensor.
+device only after somebody picked it to be watched. A person switches on the vulnerability scan, the DNS
+sensor and the device logs.
 
 All switches are on the site's page, tabs *Netz* and *Technik*.
 
@@ -40,6 +40,9 @@ customers' networks ([`deploy/outpost.sh`](../../deploy/outpost.sh), then
 view is on; without consent, switch it off there. Some hosters forbid scanning foreign addresses, even
 with consent: read their terms first.
 
+The usual ports are checked every hour. *Einstellungen → Außenansicht: alle Ports* also asks all 65,535 TCP
+ports once a day. That is off until it is clear that the outpost's hoster allows it.
+
 ## Live detection (decoys)
 
 On as soon as the box is there. It opens five ports that look like Windows file sharing, remote desktop,
@@ -58,7 +61,18 @@ The list of domains comes from abuse.ch and needs an auth key (*Einstellungen �
 free for non-commercial use; commercial use may need a subscription. That is for the operator to settle
 with the provider. Without the list the sensor recognises no malicious domains.
 
-## Read-only access to firewall, hypervisor, phone system
+## Device logs
+
+Off until somebody switches them on, and the console asks for the **customer's consent**: logs name people.
+Firewall, switch and phone system then send their messages to the box by syslog (port 514, the address is on
+the card). They can be read in the console only, on the device's page under „Logs“. Neither the CRM nor an AI
+gets them. EX0 keeps them for 14 days, which can be set per customer
+([ADR-0030](../adr/0030-device-logs.md)).
+
+## Read-only access to firewall, hypervisor, backup server, phone system
 
 On a device's page a read-only login can be entered. The browser encrypts it for exactly this box; the
-server cannot read it ([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)).
+server cannot read it ([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)). With a FortiGate it
+also shows which ports the firewall opens to the internet, without any scan. With a Proxmox Backup Server it
+sees whether every machine is backed up in its rhythm and the backup verified
+([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
