@@ -46,6 +46,9 @@ type PScan struct {
 	Enabled     bool   `json:"enabled"`
 	LastInside  string `json:"last_inside,omitempty"`
 	LastOutside string `json:"last_outside,omitempty"`
+	// OutsideAllPorts is when every TCP port of the public address was last asked;
+	// empty: only the usual ones, so an unusual port may be open unseen.
+	OutsideAllPorts string `json:"outside_all_ports,omitempty"`
 }
 
 type PDevice struct {
@@ -141,6 +144,9 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 				pk.Scan.LastInside = rel(r.StartedAt, now)
 			}
 		}
+	}
+	if full, err := s.Store.LastFullRound(ctx, site.ID); err == nil && !full.Blanket {
+		pk.Scan.OutsideAllPorts = rel(full.StartedAt, now)
 	}
 	svcs, _ := s.Store.OpenServicesForSite(ctx, site.ID)
 	byDevice := map[string][]PService{}

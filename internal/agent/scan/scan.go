@@ -9,9 +9,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +34,15 @@ const (
 	probeTimeout    = 3 * time.Second
 	parallel        = 16
 	firstRoundAfter = 3 * time.Minute
+
+	// The full round (ADR-0018 §5): every TCP port of a public address. It keeps the
+	// hard cap, so one address takes about 22 minutes. Most ports of a firewalled
+	// address never answer, so many connections wait at once.
+	MinFullInterval = 6 * time.Hour
+	fullParallel    = 96
+	fullTick        = time.Minute
+
+	maxChunkServices = 320 // services per heartbeat, unless a single host has more
 )
 
 // DefaultPorts is the built-in list: what small networks run and what an attacker
@@ -58,7 +70,8 @@ type Config struct {
 	MaxPPS   int
 	Ports    []int
 	Exclude  []netip.Prefix
-	External []Target // set: scan these public addresses instead of the LAN
+	External []Target      // set: scan these public addresses instead of the LAN
+	Full     time.Duration // ask every port of an external address this often; 0: never
 }
 
 // ParseConfig validates the pulled configuration and returns what the box will do
@@ -104,7 +117,7 @@ func ParseConfig(c wire.ScanConfig) (Config, []string) {
 			errs = append(errs, fmt.Sprintf("scan: external target %q for %q is not a public IPv4 address", t.IP, t.SiteID))
 			continue
 		}
-		cfg.External = append(cfg.External, Target{IP: a.String(), SiteID: t.SiteID})
+		cfg.External = append(cfg.External, Target{IP: a.String(), SiteID: t.SiteID, Ports: validPorts(t.Ports, wire.MaxOutsideServices)})
 		if len(cfg.External) >= MaxTargets {
 			errs = append(errs, fmt.Sprintf("scan: more than %d external targets, ignoring the rest", MaxTargets))
 			break
@@ -112,6 +125,13 @@ func ParseConfig(c wire.ScanConfig) (Config, []string) {
 	}
 	if len(cfg.External) > 0 && len(c.Ports) == 0 {
 		cfg.Ports = DefaultExternalPorts
+	}
+	if len(cfg.External) > 0 && c.FullIntervalS > 0 {
+		cfg.Full = time.Duration(c.FullIntervalS) * time.Second
+		if cfg.Full < MinFullInterval {
+			cfg.Full = MinFullInterval
+			errs = append(errs, "scan: full interval below six hours, using six hours")
+		}
 	}
 	for _, x := range c.Exclude {
 		x = strings.TrimSpace(x)
@@ -126,12 +146,41 @@ func ParseConfig(c wire.ScanConfig) (Config, []string) {
 	return cfg, errs
 }
 
+// validPorts keeps the real port numbers once each, at most limit of them.
+func validPorts(in []int, limit int) []int {
+	var out []int
+	seen := map[int]bool{}
+	for _, p := range in {
+		if p < 1 || p > wire.AllPorts || seen[p] {
+			continue
+		}
+		seen[p] = true
+		if out = append(out, p); len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
 // Target is a device to scan: from the discovery (IP and MAC), or a site's public
-// address (IP and SiteID) when the box is an outpost.
+// address (IP and SiteID) when the box is an outpost. Ports are the ones the server
+// knows to be open on a public address.
 type Target struct {
 	IP     string
 	MAC    string
 	SiteID string
+	Ports  []int
+}
+
+func (t Target) external() bool { return t.SiteID != "" }
+
+// ports is what a regular round asks a target: the list, and on a public address
+// also what is known to be open there.
+func (t Target) ports(cfg Config) []int {
+	if !t.external() || len(t.Ports) == 0 {
+		return cfg.Ports
+	}
+	return validPorts(append(append([]int{}, cfg.Ports...), t.Ports...), len(cfg.Ports)+len(t.Ports))
 }
 
 // Scanner runs rounds and hands the results to the heartbeat in chunks.
@@ -141,17 +190,27 @@ type Scanner struct {
 	Dial    func(ctx context.Context, network, addr string) (net.Conn, error)
 	Now     func() time.Time
 
+	// recheckAfter is how long a known port that did not answer waits for its second
+	// chance. One lost packet must not close a door.
+	recheckAfter time.Duration
+	fullPPS      int // the pace of a full round; the hard cap, tests go faster
+
 	mu       sync.Mutex
 	cfg      Config
-	round    string
-	started  time.Time
-	scanned  int
-	errors   int
-	pending  []wire.ScanHost // results waiting to be sent
-	inflight []wire.ScanHost // sent, not yet acknowledged
-	sent     int             // hosts of the round already acknowledged
+	done     []*result       // finished rounds waiting to be sent, oldest first
+	inflight []wire.ScanHost // sent from the oldest, not yet acknowledged
 	running  bool
-	stop     context.CancelFunc // ends the running round
+	stop     context.CancelFunc   // ends the running round
+	fullAt   map[string]time.Time // address -> when its last full round began
+}
+
+// result is a finished round on its way to the server.
+type result struct {
+	round   string
+	started time.Time
+	hosts   []wire.ScanHost // not sent yet
+	scanned int
+	errors  int
 }
 
 // New returns a scanner that takes its targets from the given function.
@@ -160,7 +219,7 @@ func New(log *slog.Logger, targets func() []Target) *Scanner {
 		log = slog.Default()
 	}
 	d := &net.Dialer{Timeout: dialTimeout}
-	return &Scanner{Log: log, Targets: targets, Dial: d.DialContext, Now: time.Now, cfg: Config{Interval: DefaultInterval, MaxPPS: DefaultMaxPPS, Ports: DefaultPorts}}
+	return &Scanner{Log: log, Targets: targets, Dial: d.DialContext, Now: time.Now, recheckAfter: 20 * time.Second, fullPPS: HardMaxPPS, fullAt: map[string]time.Time{}, cfg: Config{Interval: DefaultInterval, MaxPPS: DefaultMaxPPS, Ports: DefaultPorts}}
 }
 
 // Apply installs a new configuration; the loop picks it up at its next tick. What
@@ -187,11 +246,14 @@ func (s *Scanner) config() Config {
 }
 
 // Run scans on the configured schedule until ctx ends. A round does not start
-// while results of the previous one are still waiting to be sent.
+// while results of the previous one are still waiting to be sent. The full rounds
+// of an outpost run beside the regular ones: they take long, and the known ports
+// are looked at every hour regardless.
 func (s *Scanner) Run(ctx context.Context) {
 	if s == nil {
 		return
 	}
+	go s.runFull(ctx)
 	timer := time.NewTimer(firstRoundAfter)
 	defer timer.Stop()
 	for {
@@ -201,22 +263,92 @@ func (s *Scanner) Run(ctx context.Context) {
 		case <-timer.C:
 		}
 		cfg := s.config()
-		whole := true
-		if cfg.Enabled && !s.busy() {
-			whole = s.Round(ctx, cfg)
-		}
 		wait := cfg.Interval
-		if !cfg.Enabled || !whole {
+		switch {
+		case !cfg.Enabled:
 			wait = 5 * time.Minute // check again soon; the switch may be flipped
+		case s.busy():
+			wait = time.Minute // the last results are still on their way out
+		case !s.Round(ctx, cfg):
+			wait = 5 * time.Minute // it was stopped
 		}
 		timer.Reset(wait)
 	}
 }
 
+// runFull asks every port of one address after the other, the longest unasked first.
+func (s *Scanner) runFull(ctx context.Context) {
+	timer := time.NewTimer(firstRoundAfter)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		cfg := s.config()
+		if t, ok := s.nextFull(cfg); ok && !s.waiting() {
+			s.FullRound(ctx, cfg, t)
+		}
+		timer.Reset(fullTick)
+	}
+}
+
+// nextFull picks the address whose full round is due.
+func (s *Scanner) nextFull(cfg Config) (Target, bool) {
+	if !cfg.Enabled || cfg.Full <= 0 {
+		return Target{}, false
+	}
+	now := s.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var pick Target
+	var oldest time.Time
+	found := false
+	for _, t := range cfg.External {
+		at := s.fullAt[t.IP]
+		if !at.IsZero() && now.Sub(at) < cfg.Full {
+			continue
+		}
+		if !found || at.Before(oldest) {
+			pick, oldest, found = t, at, true
+		}
+	}
+	return pick, found
+}
+
+// wanted reports whether the address is still to be asked. A public address can
+// move to somebody else in the middle of a full round (a dialled-up line gets a new
+// one every night); the server notices within a minute, and the round stops.
+func (s *Scanner) wanted(t Target) bool {
+	cfg := s.config()
+	if !cfg.Enabled || cfg.Full <= 0 || s.excludedNow(t.IP) {
+		return false
+	}
+	for _, x := range cfg.External {
+		if x.IP == t.IP && x.SiteID == t.SiteID {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Scanner) busy() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.running || len(s.pending) > 0 || len(s.inflight) > 0
+	return s.running || len(s.done) > 0
+}
+
+func (s *Scanner) waiting() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.done) > 0
+}
+
+func (s *Scanner) finish(r *result) {
+	s.mu.Lock()
+	s.done = append(s.done, r)
+	s.mu.Unlock()
 }
 
 // Round scans every target once with the given configuration and queues the
@@ -241,41 +373,25 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
 	started := s.Now()
 	s.Log.Info("scan: round starting", "hosts", len(targets), "ports", len(cfg.Ports), "max_pps", cfg.MaxPPS)
 	limiter := newLimiter(cfg.MaxPPS)
-	sem := make(chan struct{}, parallel)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
+	defer limiter.stop()
 	results := make(map[string]*wire.ScanHost, len(targets))
-	var errs int
+	var jobs, again []job
 	for _, t := range targets {
-		results[t.IP] = &wire.ScanHost{IP: t.IP, MAC: t.MAC, SiteID: t.SiteID, Services: []wire.ScanService{}}
-	}
-	for _, t := range targets {
-		for _, port := range cfg.Ports {
-			if ctx.Err() != nil {
-				break
-			}
-			if !limiter.wait(ctx) || s.excludedNow(t.IP) {
-				break
-			}
-			sem <- struct{}{}
-			wg.Add(1)
-			go func(ip string, port int) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				svc, err := probe(ctx, s.Dial, ip, port)
-				mu.Lock()
-				defer mu.Unlock()
-				if err != nil {
-					errs++
-					return
-				}
-				if svc != nil && len(results[ip].Services) < wire.MaxScanServices {
-					results[ip].Services = append(results[ip].Services, *svc)
-				}
-			}(t.IP, port)
+		h := &wire.ScanHost{IP: t.IP, MAC: t.MAC, SiteID: t.SiteID, Services: []wire.ScanService{}}
+		ports := t.ports(cfg)
+		if t.external() {
+			h.Asked = ports
+		}
+		results[t.IP] = h
+		for _, p := range ports {
+			jobs = append(jobs, job{t: t, port: p})
 		}
 	}
-	wg.Wait()
+	errs := s.ask(ctx, limiter, jobs, results)
+	for _, t := range targets {
+		again = append(again, missing(t, results[t.IP])...)
+	}
+	errs += s.recheck(ctx, limiter, again, results)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -290,10 +406,7 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
 		hosts = append(hosts, *h)
 	}
 	sort.Slice(hosts, func(i, j int) bool { return hosts[i].IP < hosts[j].IP })
-	s.mu.Lock()
-	s.round, s.started, s.scanned, s.errors, s.sent = fmt.Sprintf("scan_%d", started.UnixNano()), started.UTC(), len(hosts), errs, 0
-	s.pending = hosts
-	s.mu.Unlock()
+	s.finish(&result{round: fmt.Sprintf("scan_%d", started.UnixNano()), started: started.UTC(), hosts: hosts, scanned: len(hosts), errors: errs})
 	s.Log.Info("scan: round done", "hosts", len(hosts), "services", found, "errors", errs, "took", s.Now().Sub(started).Round(time.Second))
 	return true
 }
@@ -302,6 +415,178 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
 func (s *Scanner) excludedNow(ip string) bool {
 	a, err := netip.ParseAddr(ip)
 	return err == nil && excluded(s.config().Exclude, a)
+}
+
+// job is one port to ask on one target.
+type job struct {
+	t    Target
+	port int
+}
+
+// ask probes the jobs at the limiter's pace and files what answers under its host.
+// It returns how many probes failed for a reason of our own.
+func (s *Scanner) ask(ctx context.Context, limiter *limiter, jobs []job, results map[string]*wire.ScanHost) int {
+	sem := make(chan struct{}, parallel)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var errs int
+	for _, j := range jobs {
+		if s.excludedNow(j.t.IP) {
+			continue
+		}
+		if ctx.Err() != nil || !limiter.wait(ctx) {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(j job) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			look, limit := probe, wire.MaxScanServices
+			if j.t.external() {
+				look, limit = probeOutside, wire.MaxOutsideServices
+			}
+			svc, err := look(ctx, s.Dial, j.t.IP, j.port)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs++
+				return
+			}
+			if h := results[j.t.IP]; svc != nil && len(h.Services) < limit {
+				h.Services = append(h.Services, *svc)
+			}
+		}(j)
+	}
+	wg.Wait()
+	return errs
+}
+
+// missing lists the known ports of a public address that did not answer.
+func missing(t Target, h *wire.ScanHost) []job {
+	if !t.external() {
+		return nil
+	}
+	open := map[int]bool{}
+	for _, svc := range h.Services {
+		open[svc.Port] = true
+	}
+	var out []job
+	for _, p := range t.Ports {
+		if !open[p] {
+			out = append(out, job{t: t, port: p})
+		}
+	}
+	return out
+}
+
+// recheck asks the known ports that did not answer a second time, a little later.
+func (s *Scanner) recheck(ctx context.Context, limiter *limiter, again []job, results map[string]*wire.ScanHost) int {
+	if len(again) == 0 {
+		return 0
+	}
+	select {
+	case <-ctx.Done():
+		return 0
+	case <-time.After(s.recheckAfter):
+	}
+	return s.ask(ctx, limiter, again, results)
+}
+
+// FullRound asks every TCP port of one public address (ADR-0018 §5) and queues the
+// result: first only whether the port accepts a connection, in random order, then
+// what stands behind the ones that do. It gives up without a result when the
+// address is no longer the site's.
+func (s *Scanner) FullRound(ctx context.Context, cfg Config, t Target) {
+	started := s.Now()
+	s.mu.Lock()
+	s.fullAt[t.IP] = started
+	for ip := range s.fullAt { // forget the addresses no site has any more
+		if ip != t.IP && !slices.ContainsFunc(cfg.External, func(x Target) bool { return x.IP == ip }) {
+			delete(s.fullAt, ip)
+		}
+	}
+	s.mu.Unlock()
+	if len(s.targets(Config{External: []Target{t}, Exclude: cfg.Exclude})) == 0 {
+		return
+	}
+	s.Log.Info("scan: full round starting", "site", t.SiteID, "ip", t.IP, "ports", wire.AllPorts, "max_pps", s.fullPPS)
+	limiter := newLimiter(s.fullPPS)
+	defer limiter.stop()
+	order := rand.Perm(wire.AllPorts) //nolint:gosec // the order in which ports are asked is no secret
+	open, errs, ok := s.accepting(ctx, limiter, t, order)
+	if !ok {
+		s.Log.Info("scan: full round stopped", "site", t.SiteID, "ip", t.IP)
+		return
+	}
+	host := wire.ScanHost{IP: t.IP, SiteID: t.SiteID, Full: true, Services: []wire.ScanService{}}
+	if len(open) > wire.MaxOutsideServices {
+		host.Full, host.Blanket = false, true
+		s.Log.Warn("scan: the address accepts on every port, the full round says nothing", "site", t.SiteID, "ip", t.IP)
+	} else {
+		jobs := make([]job, 0, len(open))
+		for _, p := range open {
+			jobs = append(jobs, job{t: t, port: p})
+		}
+		results := map[string]*wire.ScanHost{t.IP: &host}
+		errs += s.ask(ctx, limiter, jobs, results)
+		errs += s.recheck(ctx, limiter, missing(Target{IP: t.IP, SiteID: t.SiteID, Ports: validPorts(append(open, t.Ports...), wire.MaxOutsideServices)}, &host), results)
+		if ctx.Err() != nil {
+			return
+		}
+		sort.Slice(host.Services, func(i, j int) bool { return host.Services[i].Port < host.Services[j].Port })
+	}
+	s.finish(&result{round: fmt.Sprintf("full_%d", started.UnixNano()), started: started.UTC(), hosts: []wire.ScanHost{host}, scanned: 1, errors: errs})
+	s.Log.Info("scan: full round done", "site", t.SiteID, "ip", t.IP, "services", len(host.Services), "errors", errs, "took", s.Now().Sub(started).Round(time.Second))
+}
+
+// accepting connects to every port (order counts from zero) and closes at once,
+// without a byte. It returns the ports that accepted, and false when the round was
+// called off. It stops early at an address that accepts everywhere.
+func (s *Scanner) accepting(ctx context.Context, limiter *limiter, t Target, order []int) (open []int, errs int, ok bool) {
+	sem := make(chan struct{}, fullParallel)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	stopped := false
+	for i, p := range order {
+		if i%100 == 0 {
+			mu.Lock()
+			many := len(open) > wire.MaxOutsideServices
+			mu.Unlock()
+			if many {
+				break
+			}
+			if !s.wanted(t) {
+				stopped = true
+				break
+			}
+		}
+		if !limiter.wait(ctx) {
+			stopped = true
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(port int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cctx, cancel := context.WithTimeout(ctx, dialTimeout)
+			defer cancel()
+			conn, err := s.Dial(cctx, "tcp", net.JoinHostPort(t.IP, strconv.Itoa(port)))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				_ = conn.Close()
+				open = append(open, port)
+			case !closedOrFiltered(err):
+				errs++
+			}
+		}(p + 1)
+	}
+	wg.Wait()
+	sort.Ints(open)
+	return open, errs, !stopped && ctx.Err() == nil
 }
 
 // targets is the outpost's list when there is one, else the discovery's devices:
@@ -343,24 +628,30 @@ func excluded(ex []netip.Prefix, a netip.Addr) bool {
 	return false
 }
 
-// Drain returns the next chunk of the round for a heartbeat, or nil.
+// Drain returns the next chunk of the oldest finished round for a heartbeat, or
+// nil. A chunk is bounded in hosts and in services: a heartbeat has a size limit.
 func (s *Scanner) Drain() *wire.ScanReport {
 	if s == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.pending) == 0 || len(s.inflight) > 0 {
+	if len(s.done) == 0 || len(s.inflight) > 0 {
 		return nil
 	}
-	n := len(s.pending)
-	if n > wire.MaxScanHosts {
-		n = wire.MaxScanHosts
+	r := s.done[0]
+	n, services := 0, 0
+	for n < len(r.hosts) && n < wire.MaxScanHosts {
+		services += len(r.hosts[n].Services)
+		if n > 0 && services > maxChunkServices {
+			break
+		}
+		n++
 	}
-	s.inflight, s.pending = s.pending[:n], s.pending[n:]
-	rep := &wire.ScanReport{Round: s.round, StartedAt: s.started, Hosts: s.inflight, Final: len(s.pending) == 0, Errors: s.errors}
+	s.inflight, r.hosts = r.hosts[:n:n], r.hosts[n:]
+	rep := &wire.ScanReport{Round: r.round, StartedAt: r.started, Hosts: s.inflight, Final: len(r.hosts) == 0, Errors: r.errors}
 	if rep.Final {
-		rep.Scanned = s.scanned
+		rep.Scanned = r.scanned
 	}
 	return rep
 }
@@ -371,9 +662,14 @@ func (s *Scanner) Ack() {
 		return
 	}
 	s.mu.Lock()
-	s.sent += len(s.inflight)
+	defer s.mu.Unlock()
+	if len(s.inflight) == 0 {
+		return
+	}
 	s.inflight = nil
-	s.mu.Unlock()
+	if len(s.done) > 0 && len(s.done[0].hosts) == 0 {
+		s.done = s.done[1:]
+	}
 }
 
 // Nack puts the chunk in flight back for the next heartbeat.
@@ -382,30 +678,32 @@ func (s *Scanner) Nack() {
 		return
 	}
 	s.mu.Lock()
-	if len(s.inflight) > 0 {
-		s.pending = append(append([]wire.ScanHost{}, s.inflight...), s.pending...)
-		s.inflight = nil
+	defer s.mu.Unlock()
+	if len(s.inflight) > 0 && len(s.done) > 0 {
+		s.done[0].hosts = append(append([]wire.ScanHost{}, s.inflight...), s.done[0].hosts...)
 	}
-	s.mu.Unlock()
+	s.inflight = nil
 }
 
 // limiter paces connection attempts to at most pps per second.
 type limiter struct {
-	tick *time.Ticker
+	turn <-chan time.Time
+	stop func()
 }
 
 func newLimiter(pps int) *limiter {
 	if pps <= 0 {
 		pps = DefaultMaxPPS
 	}
-	return &limiter{tick: time.NewTicker(time.Second / time.Duration(pps))}
+	tick := time.NewTicker(time.Second / time.Duration(pps))
+	return &limiter{turn: tick.C, stop: tick.Stop}
 }
 
 func (l *limiter) wait(ctx context.Context) bool {
 	select {
 	case <-ctx.Done():
 		return false
-	case <-l.tick.C:
+	case <-l.turn:
 		return true
 	}
 }

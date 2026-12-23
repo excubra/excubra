@@ -492,7 +492,11 @@ func (s *Server) rolloutStatus(ctx context.Context, siteID string) (string, erro
 		add("scan", "optional", "aus", "nur mit Einwilligung des Kunden: ex0_site_scan mit consent")
 	}
 	if site.OutsideEnabled {
-		add("outside_view", "ok", "der Außenposten prüft die öffentliche Adresse stündlich", "")
+		covers := "der Außenposten prüft die üblichen Ports der öffentlichen Adresse stündlich, nicht alle"
+		if all, err := s.Store.Setting(ctx, store.SettingAllPorts); err == nil && all == "on" {
+			covers = "der Außenposten prüft die üblichen Ports der öffentlichen Adresse stündlich und alle TCP-Ports einmal am Tag"
+		}
+		add("outside_view", "ok", covers, "")
 	} else {
 		add("outside_view", "optional", "aus", "in der Konsole: Standort → Technik → Außenansicht")
 	}

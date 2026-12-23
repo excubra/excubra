@@ -1,12 +1,15 @@
 #!/bin/bash
-# Sets up the outpost on THIS host (the EX0 server, or any Debian machine with a
-# public address that customers' firewalls do not trust). Run as root:
+# Sets up the outpost on THIS host (any Debian machine with a public address that
+# customers' firewalls do not trust). The EX0 server can be that host as long as the
+# outpost asks only the usual ports; before switching every port on (console →
+# Einstellungen), move it to a host of its own at a provider that allows scanning: a
+# hoster that locks the server would lock EX0 with it (ADR-0018 §5). Run as root:
 #
 #   deploy/outpost.sh --enroll-key 'EX0:1:…' [--binary /opt/excubra/bin/excubra]
 #
 # Then in the console: Boxen → the new box → make it an outpost (or
 # `excubra server box role <box_id> outpost`). From then on it scans every site
-# with the scan switched on, hourly, from outside.
+# with the outside view switched on, hourly.
 set -euo pipefail
 KEY=""
 BINARY=/opt/excubra/bin/excubra

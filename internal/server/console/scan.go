@@ -134,6 +134,10 @@ type wanView struct {
 	Services int              `json:"services"`
 	Findings int              `json:"findings"`
 	Outpost  bool             `json:"outpost"` // an outpost exists that will look
+	// What the look covers, so nobody takes a short list for everything: whether the
+	// outposts ask every TCP port, and the last round that did.
+	AllPorts bool             `json:"allPorts"`
+	LastFull *store.ScanRound `json:"lastFull"`
 }
 
 func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +156,12 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	wan := &wanView{}
+	if all, err := s.Store.Setting(ctx, store.SettingAllPorts); err == nil {
+		wan.AllPorts = all == "on"
+	}
+	if full, err := s.Store.LastFullRound(ctx, siteID); err == nil {
+		wan.LastFull = &full
+	}
 	if boxes, err := s.Store.Boxes(ctx, siteID); err == nil {
 		for _, b := range boxes {
 			if b.RevokedAt == nil && b.PublicIP != "" {
@@ -244,6 +254,31 @@ func (s *Server) siteOutsideSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, "Außenansicht ist aus.", back)
+}
+
+// apiOutsideSettings and outsideSettingsSave are the switch for every port of the
+// public addresses (ADR-0018 §5). It is one switch for the installation because the
+// reason to leave it off is where the outpost stands, not who the customer is.
+func (s *Server) apiOutsideSettings(w http.ResponseWriter, r *http.Request) {
+	all, _ := s.Store.Setting(r.Context(), store.SettingAllPorts)
+	writeJSON(w, http.StatusOK, map[string]any{"allPorts": all == "on"})
+}
+
+func (s *Server) outsideSettingsSave(w http.ResponseWriter, r *http.Request) {
+	state := "off"
+	if r.PostForm.Get("all_ports") == "1" {
+		state = "on"
+	}
+	if err := s.Store.SetSetting(r.Context(), store.SettingAllPorts, state); err != nil {
+		s.flashErr(w, r, err.Error(), "/settings")
+		return
+	}
+	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.outside", "all_ports", state)
+	if state == "on" {
+		s.flash(w, r, "Der Außenposten prüft ab jetzt einmal am Tag alle 65.535 TCP-Ports je Adresse. Eine Adresse dauert etwa 22 Minuten.", "/settings")
+		return
+	}
+	s.flash(w, r, "Der Außenposten prüft nur noch die üblichen Ports und die, die schon einmal offen waren.", "/settings")
 }
 
 func (s *Server) siteCanarySet(w http.ResponseWriter, r *http.Request) {

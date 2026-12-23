@@ -303,12 +303,18 @@ type ScanConfig struct {
 	// customer sites to scan from our own infrastructure. A box with this list scans
 	// these instead of its LAN, with the external port list.
 	External []ScanTarget `json:"external,omitempty"`
+	// FullIntervalS asks every TCP port of each external address this often, one
+	// address after the other at the same rate limit; 0: only the port list.
+	FullIntervalS int `json:"full_interval_s,omitempty"`
 }
 
-// ScanTarget is one public address to scan from outside, for one site.
+// ScanTarget is one public address to scan from outside, for one site. Ports are
+// the ones known to be open there: every round asks them along with the list, so a
+// service on an unusual port is watched hourly once a full round has found it.
 type ScanTarget struct {
 	SiteID string `json:"site_id"`
 	IP     string `json:"ip"`
+	Ports  []int  `json:"ports,omitempty"`
 }
 
 // Limits of a scan report chunk.
@@ -316,6 +322,14 @@ const (
 	MaxScanHosts    = 50  // hosts per heartbeat; a round is sent in chunks
 	MaxScanServices = 64  // services per host
 	MaxScanBanner   = 200 // characters of banner or title kept
+
+	// MaxOutsideServices is the same for a public address, where one address can
+	// carry a forwarding for every machine behind it. An address with more open
+	// ports than this answers for everything (a firewall that completes every
+	// handshake) and says nothing about what is behind it.
+	MaxOutsideServices = 256
+	// AllPorts is how many TCP ports a full round asks.
+	AllPorts = 65535
 )
 
 // ScanReport is one chunk of a scan round: the hosts the box scanned with every
@@ -337,6 +351,14 @@ type ScanHost struct {
 	MAC      string        `json:"mac,omitempty"`
 	SiteID   string        `json:"site_id,omitempty"`
 	Services []ScanService `json:"services"`
+	// What an outpost asked. A port that was not asked is not closed: only a port in
+	// Asked, or any port when Full is set, can be taken as gone. Neither set: an
+	// agent from before this field, which asked the same list every time.
+	Asked []int `json:"asked,omitempty"`
+	Full  bool  `json:"full,omitempty"`
+	// Blanket: the address accepts connections on more ports than anybody runs, so
+	// a full round says nothing. Services is empty then and nothing is taken as gone.
+	Blanket bool `json:"blanket,omitempty"`
 }
 
 // ScanService is one listening service as the scan saw it.

@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Switch } from "@/components/ui/switch"
 import { Confirm } from "@/components/confirm"
 import { FindingsLink } from "@/components/findings-link"
+import { Hint } from "@/components/hint"
 import { Ago } from "@/components/clock"
 import { Waiting } from "@/components/waiting"
 import { get, post, type SiteScan } from "@/lib/api"
@@ -39,12 +40,13 @@ export function ScanCard({ siteId }: { siteId: string }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHead icon={Globe} title="Außenansicht" hint="Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab. Was auf anderen Ports offen ist, sieht er nicht."
+        <CardHead icon={Globe} title="Außenansicht" hint={(wan?.allPorts ? "Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab und einmal am Tag alle 65.535 TCP-Ports." : "Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab. Was auf anderen Ports offen ist, sieht er nicht.") + " UDP und weitere Adressen des Kunden prüft er nicht."}
           action={d.outside ? <Switch checked aria-label="Außenansicht" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "outside", on: false })} />
             : <Confirm danger={false} title="Außenansicht einschalten?" action="Einwilligung liegt vor, einschalten" onConfirm={() => m.mutate({ what: "outside", on: true })} trigger={<Switch checked={false} aria-label="Außenansicht" disabled={m.isPending} />}>{consent}</Confirm>} />
         <CardContent className="grid gap-2">
           <Fact k="Adresse" mono>{wan?.ip || "–"}</Fact>
           {d.outside && <Fact k="Geprüft">{wan?.last ? <Ago t={wan.last.StartedAt} /> : wan?.outpost === false ? <span className="text-destructive">kein Außenposten eingerichtet</span> : "noch nicht"}</Fact>}
+          {d.outside && wan && <Fact k="Umfang">{!wan.allPorts ? "übliche Ports" : !wan.lastFull ? "alle Ports, erste Runde läuft noch" : wan.lastFull.Blanket ? <span className="flex items-center gap-1.5">ohne Ergebnis<Hint>Die Adresse nimmt auf jedem Port Verbindungen an, vermutlich antwortet die Firewall selbst.</Hint></span> : <>alle Ports, <Ago t={wan.lastFull.StartedAt} /></>}</Fact>}
           <Fact k="Offene Ports">{!wan?.last ? "–" : wan.deviceId && wan.services ? <Link className="underline underline-offset-2" to={`/devices/${wan.deviceId}?tab=dienste`}>{wan.services}</Link> : wan.services || "keine"}</Fact>
           <Fact k="Befunde"><FindingsLink n={wan?.findings ?? 0} site={siteId} /></Fact>
         </CardContent>

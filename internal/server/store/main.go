@@ -2064,6 +2064,13 @@ func (s *Store) DeviceByAddress(ctx context.Context, siteID, mac, ip string) (De
 // current (first_seen kept, or reset when they had gone), everything else the
 // device had is marked gone. It returns what appeared and what disappeared.
 func (s *Store) UpsertServices(ctx context.Context, deviceID string, svcs []Service, now time.Time) (added, gone []Service, err error) {
+	return s.UpsertServicesAsked(ctx, deviceID, svcs, nil, now)
+}
+
+// UpsertServicesAsked is UpsertServices for a round that asked only some ports: a
+// service is gone only when its port was asked and did not answer. A nil asked
+// means the round asked everything it ever asks.
+func (s *Store) UpsertServicesAsked(ctx context.Context, deviceID string, svcs []Service, asked map[int]bool, now time.Time) (added, gone []Service, err error) {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, nil, wrap("upsert services", err)
@@ -2110,7 +2117,7 @@ func (s *Store) UpsertServices(ctx context.Context, deviceID string, svcs []Serv
 		}
 	}
 	for key, old := range before {
-		if !seen[key] && old.GoneAt == nil {
+		if !seen[key] && old.GoneAt == nil && (asked == nil || asked[old.Port]) {
 			gone = append(gone, old)
 			if _, err := tx.ExecContext(ctx, `UPDATE services SET gone_at = ? WHERE device_id = ? AND port = ? AND proto = ?`, ts(now), deviceID, old.Port, old.Proto); err != nil {
 				return nil, nil, wrap("upsert services", err)
@@ -2149,23 +2156,36 @@ func (s *Store) services(ctx context.Context, q string, args ...any) ([]Service,
 
 // SetScanRound inserts or updates a round.
 func (s *Store) SetScanRound(ctx context.Context, r ScanRound) error {
-	_, err := s.main.ExecContext(ctx, `INSERT INTO scan_rounds (id, box_id, site_id, started_at, finished_at, hosts, services, errors, external) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.main.ExecContext(ctx, `INSERT INTO scan_rounds (id, box_id, site_id, started_at, finished_at, hosts, services, errors, external, ports, blanket) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET finished_at = excluded.finished_at, hosts = excluded.hosts, services = excluded.services, errors = excluded.errors`,
-		r.ID, r.BoxID, r.SiteID, ts(r.StartedAt), tsp(r.FinishedAt), r.Hosts, r.Services, r.Errors, boolInt(r.External))
+		r.ID, r.BoxID, r.SiteID, ts(r.StartedAt), tsp(r.FinishedAt), r.Hosts, r.Services, r.Errors, boolInt(r.External), r.Ports, boolInt(r.Blanket))
 	return wrap("set scan round", err)
+}
+
+const scanRoundCols = `id, box_id, site_id, started_at, finished_at, hosts, services, errors, external, ports, blanket`
+
+func scanRound(row interface{ Scan(...any) error }) (ScanRound, error) {
+	var r ScanRound
+	var started string
+	var finished sql.NullString
+	var external, blanket int
+	err := row.Scan(&r.ID, &r.BoxID, &r.SiteID, &started, &finished, &r.Hosts, &r.Services, &r.Errors, &external, &r.Ports, &blanket)
+	r.StartedAt, r.FinishedAt, r.External, r.Blanket = parseTS(started), parseTSP(finished), external != 0, blanket != 0
+	return r, err
 }
 
 // ScanRound returns one round.
 func (s *Store) ScanRound(ctx context.Context, id string) (ScanRound, error) {
-	var r ScanRound
-	var started string
-	var finished sql.NullString
-	var external int
-	err := s.main.QueryRowContext(ctx, `SELECT id, box_id, site_id, started_at, finished_at, hosts, services, errors, external FROM scan_rounds WHERE id = ?`, id).
-		Scan(&r.ID, &r.BoxID, &r.SiteID, &started, &finished, &r.Hosts, &r.Services, &r.Errors, &external)
-	r.External = external != 0
-	r.StartedAt, r.FinishedAt = parseTS(started), parseTSP(finished)
+	r, err := scanRound(s.main.QueryRowContext(ctx, `SELECT `+scanRoundCols+` FROM scan_rounds WHERE id = ?`, id))
 	return r, wrap("scan round", err)
+}
+
+// LastFullRound returns the newest round that asked every port of a site's public
+// address, also one that could not tell because the address accepts everywhere.
+func (s *Store) LastFullRound(ctx context.Context, siteID string) (ScanRound, error) {
+	r, err := scanRound(s.main.QueryRowContext(ctx, `SELECT `+scanRoundCols+` FROM scan_rounds
+		WHERE site_id = ? AND external = 1 AND (ports >= ? OR blanket = 1) ORDER BY started_at DESC LIMIT 1`, siteID, wire.AllPorts))
+	return r, wrap("last full round", err)
 }
 
 // ScanRounds lists a site's rounds, newest first.
@@ -2173,21 +2193,17 @@ func (s *Store) ScanRounds(ctx context.Context, siteID string, limit int) ([]Sca
 	if limit <= 0 {
 		limit = 10
 	}
-	rows, err := s.main.QueryContext(ctx, `SELECT id, box_id, site_id, started_at, finished_at, hosts, services, errors, external FROM scan_rounds WHERE site_id = ? ORDER BY started_at DESC LIMIT ?`, siteID, limit)
+	rows, err := s.main.QueryContext(ctx, `SELECT `+scanRoundCols+` FROM scan_rounds WHERE site_id = ? ORDER BY started_at DESC LIMIT ?`, siteID, limit)
 	if err != nil {
 		return nil, wrap("scan rounds", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var out []ScanRound
 	for rows.Next() {
-		var r ScanRound
-		var started string
-		var finished sql.NullString
-		var external int
-		if err := rows.Scan(&r.ID, &r.BoxID, &r.SiteID, &started, &finished, &r.Hosts, &r.Services, &r.Errors, &external); err != nil {
+		r, err := scanRound(rows)
+		if err != nil {
 			return nil, wrap("scan rounds", err)
 		}
-		r.StartedAt, r.FinishedAt, r.External = parseTS(started), parseTSP(finished), external != 0
 		out = append(out, r)
 	}
 	return out, wrap("scan rounds", rows.Err())
