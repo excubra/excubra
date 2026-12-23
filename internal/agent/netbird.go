@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,6 +97,7 @@ func (n *Netbird) Status(ctx context.Context) wire.NetbirdInfo {
 		} `json:"management"`
 		NetbirdIP     string `json:"netbirdIp"`
 		DaemonVersion string `json:"daemonVersion"`
+		DaemonStatus  string `json:"daemonStatus"`
 	}
 	if err := json.Unmarshal(out, &st); err != nil {
 		return wire.NetbirdInfo{Status: wire.NetbirdError}
@@ -106,12 +108,22 @@ func (n *Netbird) Status(ctx context.Context) wire.NetbirdInfo {
 	} else {
 		info.IP = st.NetbirdIP
 	}
-	if st.Management.URL == "" {
-		info.Status = wire.NetbirdNotConfigured
-	} else if st.Management.Connected {
+	switch {
+	case st.Management.Connected:
 		info.Status = wire.NetbirdConnected
+	case st.Management.URL == "", st.DaemonStatus == "NeedsLogin" && makersOwn(st.Management.URL):
+		info.Status, info.ManagementURL = wire.NetbirdNotConfigured, ""
 	}
 	return info
+}
+
+// makersOwn reports whether a client names the address it is built with. A client that
+// never joined anything does so (seen with 0.78) and says it needs a login: that is a box
+// nobody has set up, not one that lost its overlay. One that did join names its stack,
+// and stays disconnected when the stack no longer knows it.
+func makersOwn(management string) bool {
+	u, err := url.Parse(management)
+	return err == nil && u.Hostname() == "api.netbird.io"
 }
 
 // Up connects the client to a management server with a setup key. The key goes
