@@ -184,10 +184,10 @@ func pbs(in Input) []Finding {
 		}
 		damaged[m.Store] = true
 		sev, title := High, fmt.Sprintf("Letzte Sicherung von %s ist beschädigt", m.who())
-		detail := fmt.Sprintf("Die Prüfung der Sicherung %s in %s ist fehlgeschlagen: Daten fehlen oder sind verändert, eine Rücksicherung kann scheitern. Die Platten des Backup-Servers prüfen und sofort neu sichern.", ago(in.Now, m.bad), m.where())
+		detail := fmt.Sprintf("Die Sicherung von %s in %s hat die Prüfung nicht bestanden: Daten fehlen oder sind verändert, eine Rücksicherung kann scheitern. Die Platten des Backup-Servers prüfen und sofort neu sichern.", ago(in.Now, m.bad), m.where())
 		if m.verify != "failed" {
 			sev, title = Medium, fmt.Sprintf("Eine Sicherung von %s ist beschädigt", m.who())
-			detail = fmt.Sprintf("Die Prüfung der Sicherung %s in %s ist fehlgeschlagen. Seitdem gibt es eine neuere, sie ist noch nicht geprüft. Die Prüfung von Hand starten und die Platten des Backup-Servers ansehen.", ago(in.Now, m.bad), m.where())
+			detail = fmt.Sprintf("Die Sicherung von %s in %s hat die Prüfung nicht bestanden. Die neueste ist noch nicht geprüft. Die Prüfung von Hand starten und die Platten des Backup-Servers ansehen.", ago(in.Now, m.bad), m.where())
 		}
 		out = append(out, Finding{Rule: "pbs.verify_failed", Key: m.Key, Severity: sev, Title: title, Detail: detail,
 			Evidence: m.evidence(map[string]any{"failed_backup": m.bad.Format(time.RFC3339), "verified_at": stamp(m.verified)})})
@@ -435,30 +435,29 @@ func PBSMissing(in Input, machines []PBSMachine) PBSGaps {
 	return out
 }
 
-// pbsMissing makes findings of the guests without a backup, one each. When most of
-// them are missing they are backed up somewhere else, or not at all, and that is one.
+// pbsMissing makes findings of the guests without a backup, one each. A guest that is in
+// no backup job of its hypervisor is a finding there already (pve.backup_uncovered) and
+// is not said twice. When most of the others are missing they are backed up somewhere
+// else, or not at all, and that is one.
 func pbsMissing(in Input, machines []PBSMachine) []Finding {
 	gaps := PBSMissing(in, machines)
-	if !gaps.Known || !gaps.Sure || len(gaps.Guests) == 0 {
+	if !gaps.Known || !gaps.Sure {
 		return nil
 	}
-	if n := len(gaps.Guests); n >= pbsMany && n*2 > gaps.InUse {
+	missing := slices.DeleteFunc(gaps.Guests, func(g PBSGap) bool { return g.Covered != nil && !*g.Covered })
+	if n := len(missing); n >= pbsMany && n*2 > gaps.InUse {
 		var names, keys []string
-		for _, g := range gaps.Guests {
+		for _, g := range missing {
 			names, keys = append(names, g.who()), append(keys, g.key())
 		}
 		return []Finding{{Rule: "pbs.guests_missing", Severity: Medium, Title: fmt.Sprintf("%d von %d Gästen haben hier keine Sicherung", n, gaps.InUse),
-			Detail:   fmt.Sprintf("Darunter: %s. Sichern sie auf ein anderes Ziel, den Befund quittieren. Sonst einen Sicherungsauftrag auf diesen Backup-Server anlegen.", enumerate(names)),
+			Detail:   fmt.Sprintf("Darunter: %s. Prüfen, wohin ihr Sicherungsauftrag schreibt. Sichern sie auf ein anderes Ziel, den Befund quittieren.", enumerate(names)),
 			Evidence: map[string]any{"guests": first(keys, pbsEvidence), "missing": n, "of": gaps.InUse}}}
 	}
 	var out []Finding
-	for _, g := range gaps.Guests {
-		why := "Ist er neu, erledigt sich das mit der nächsten Sicherung. "
-		if g.Covered != nil && !*g.Covered {
-			why = "Er steht auf dem Proxmox in keinem Sicherungsauftrag. "
-		}
+	for _, g := range missing {
 		out = append(out, Finding{Rule: "pbs.guest_missing", Key: g.key(), Severity: Medium, Title: fmt.Sprintf("%s hat hier keine Sicherung", g.who()),
-			Detail:   "Der Gast ist in Betrieb, und auf diesem Backup-Server liegt keine einzige Sicherung von ihm. " + why + "Wird er anderswo gesichert oder ist er entbehrlich, den Befund quittieren.",
+			Detail:   "Der Gast ist in Betrieb, und auf diesem Backup-Server liegt keine einzige Sicherung von ihm. Ist er neu, erledigt sich das mit der nächsten. Sonst prüfen, ob sein Sicherungsauftrag läuft und wohin er schreibt. Wird er anderswo gesichert, den Befund quittieren.",
 			Evidence: map[string]any{"guest": g.ID, "kind": g.Kind, "name": g.Name, "node": g.Node, "hypervisor": g.Hypervisor}})
 	}
 	return out

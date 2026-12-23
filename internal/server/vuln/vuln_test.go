@@ -30,7 +30,8 @@ func TestIdentify(t *testing.T) {
 		{rules.Service{Product: "OpenSSH", Version: "9.9", Banner: "SSH-2.0-OpenSSH_9.9"}, true, "cpe:2.3:a:openbsd:openssh:9.9:*:*:*:*:*:*:*", "", ""},
 		{rules.Service{Product: "nginx", Version: "1.24.0"}, true, "cpe:2.3:a:f5:nginx:1.24.0:*:*:*:*:*:*:*", "", ""},
 		{rules.Service{Product: "FortiOS", Version: "v7.4.3"}, true, "cpe:2.3:o:fortinet:fortios:7.4.3:*:*:*:*:*:*:*", "", ""},
-		{rules.Service{Product: "Proxmox VE", Version: "9.2.26"}, true, "cpe:2.3:a:proxmox:virtual_environment:9.2.26:*:*:*:*:*:*:*", "", ""}, // what the Proxmox connector reports (ADR-0027)
+		{rules.Service{Product: "Proxmox VE", Version: "9.2.26"}, true, "cpe:2.3:a:proxmox:virtual_environment:9.2.26:*:*:*:*:*:*:*", "", ""},    // what the Proxmox connector reports (ADR-0027)
+		{rules.Service{Product: "Proxmox Backup Server", Version: "3.4.8"}, true, "cpe:2.3:a:proxmox:backup_server:3.4.8:*:*:*:*:*:*:*", "", ""}, // and the backup server's (ADR-0034)
 		{rules.Service{Product: "Apache", Version: ""}, false, "", "", ""},
 		{rules.Service{Product: "Microsoft-IIS", Version: "10.0"}, false, "", "", ""},
 		{rules.Service{Product: "nginx", Version: "1.24.0 (evil)"}, false, "", "", ""},

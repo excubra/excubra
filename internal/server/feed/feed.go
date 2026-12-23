@@ -55,6 +55,7 @@ var slugs = map[string]string{
 	"mongodb": "mongodb", "elasticsearch": "elasticsearch", "routeros": "routeros", "mikrotik": "routeros", "opnsense": "opnsense", "truenas": "truenas", //nolint:misspell // RouterOS is the product's name
 	"nextcloud": "nextcloud", "gitlab": "gitlab", "zabbix": "zabbix", "grafana": "grafana", "php": "php", "openssl": "openssl", "docker": "docker-engine",
 	"windows server": "windows-server", "debian": "debian", "ubuntu": "ubuntu",
+	"proxmox backup server": "proxmox-backup-server",
 }
 
 // Slug names the feed product for a product string, or "" when the feed has none.
