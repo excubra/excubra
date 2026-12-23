@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,9 +34,10 @@ type Client struct {
 
 // ServerError is a structured error response from the ingest.
 type ServerError struct {
-	Status  int
-	Code    string
-	Message string
+	Status     int
+	Code       string
+	Message    string
+	RetryAfter time.Duration // when the server said how long to wait
 }
 
 func (e *ServerError) Error() string {
@@ -141,6 +143,16 @@ func (c *Client) Blocklist(ctx context.Context, have string) ([]byte, string, bo
 	return body, strings.Trim(resp.Header.Get("ETag"), `"`), false, nil
 }
 
+// Syslog posts a packed batch of the devices' log lines (ADR-0030).
+func (c *Client) Syslog(ctx context.Context, body []byte) (wire.SyslogResponse, error) {
+	var resp wire.SyslogResponse
+	err := c.do(ctx, http.MethodPost, "/v1/syslog", packed(body), &resp, http.Header{"Content-Encoding": {"gzip"}})
+	return resp, err
+}
+
+// packed is a body that is JSON already, and packed.
+type packed []byte
+
 // ClaimNetbird fetches the NetBird setup key exactly once. A missing key is not an
 // error the caller needs to retry: it means the operator has not set one.
 func (c *Client) ClaimNetbird(ctx context.Context, profile string) (wire.NetbirdClaimResponse, bool, error) {
@@ -175,7 +187,9 @@ func (c *Client) UpdateInfo(ctx context.Context, osName, arch string) (wire.Upda
 // *ServerError carrying the stable code from the body when there is one.
 func (c *Client) do(ctx context.Context, method, path string, body, out any, header http.Header) error {
 	var rd io.Reader
-	if body != nil {
+	if b, ok := body.(packed); ok {
+		rd = bytes.NewReader(b)
+	} else if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("agent: encoding request: %w", err)
@@ -212,6 +226,9 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any, hea
 		var werr wire.Error
 		if json.Unmarshal(raw, &werr) == nil {
 			se.Code, se.Message = werr.Error, werr.Message
+		}
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			se.RetryAfter = time.Duration(s) * time.Second
 		}
 		return se
 	}

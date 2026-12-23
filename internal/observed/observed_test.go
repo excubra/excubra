@@ -179,3 +179,23 @@ func TestJSON(t *testing.T) {
 		}
 	}
 }
+
+func TestBytes(t *testing.T) {
+	for _, c := range []struct {
+		in    string
+		limit int
+		want  string
+	}{
+		{"kurz", 10, "kurz"},
+		{"a\tb\r\nc\x00", 10, "a b c"},
+		{"ääääää", 12, "ääääää"},
+		{"äääääää", 12, "ääää…"},
+		{strings.Repeat("x", 20), 10, "xxxxxxx…"},
+		{"", 5, ""},
+	} {
+		got := Bytes(c.in, c.limit)
+		if got != c.want || len(got) > c.limit {
+			t.Errorf("Bytes(%q, %d) = %q (%d bytes), want %q", c.in, c.limit, got, len(got), c.want)
+		}
+	}
+}

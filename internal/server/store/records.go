@@ -19,6 +19,9 @@ type Tenant struct {
 	Name      string
 	CreatedAt time.Time
 	AIScope   string // what the AI may see for this tenant: off | facts (ADR-0019)
+	// How many days the devices' logs are kept, and how many megabytes of them a day (ADR-0030).
+	SyslogKeepDays int
+	SyslogCapMB    int
 }
 
 // AI scopes.
@@ -75,6 +78,10 @@ type Site struct {
 	// CutHours is when the site's line may be cut, as by a provider that renews it
 	// every night: a box that is silent then is no outage (ADR-0004).
 	CutHours hours.Week
+	// SyslogEnabled lets the devices of the site send their logs to the box (ADR-0030);
+	// SyslogSince is when that was switched on last.
+	SyslogEnabled bool
+	SyslogSince   time.Time
 }
 
 // Box is an enrolled device. SiteID is empty until the console assigns it.
@@ -130,6 +137,9 @@ type Box struct {
 	// System is what the box says about its own Linux (ADR-0031), nil before its
 	// first heartbeat. Whether that is good enough says boxhealth.Judge.
 	System *boxhealth.State
+	// Syslog is the log collector's last report (ADR-0030), nil from an agent that
+	// has none yet.
+	Syslog *wire.SyslogReport
 }
 
 // BlockedDomain is one entry of the DNS blocklist.

@@ -37,14 +37,14 @@ func (s *Store) CreateTenant(ctx context.Context, t Tenant) error {
 func (s *Store) Tenant(ctx context.Context, tenantID string) (Tenant, error) {
 	var t Tenant
 	var created string
-	err := s.main.QueryRowContext(ctx, `SELECT id, name, created_at, ai_scope FROM tenants WHERE id = ?`, tenantID).Scan(&t.ID, &t.Name, &created, &t.AIScope)
+	err := s.main.QueryRowContext(ctx, `SELECT id, name, created_at, ai_scope, syslog_keep_days, syslog_cap_mb FROM tenants WHERE id = ?`, tenantID).Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.SyslogKeepDays, &t.SyslogCapMB)
 	t.CreatedAt = parseTS(created)
 	return t, wrap("tenant", err)
 }
 
 // Tenants returns all tenants by name.
 func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.main.QueryContext(ctx, `SELECT id, name, created_at, ai_scope FROM tenants ORDER BY name`)
+	rows, err := s.main.QueryContext(ctx, `SELECT id, name, created_at, ai_scope, syslog_keep_days, syslog_cap_mb FROM tenants ORDER BY name`)
 	if err != nil {
 		return nil, wrap("tenants", err)
 	}
@@ -53,7 +53,7 @@ func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
 	for rows.Next() {
 		var t Tenant
 		var created string
-		if err := rows.Scan(&t.ID, &t.Name, &created, &t.AIScope); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.SyslogKeepDays, &t.SyslogCapMB); err != nil {
 			return nil, wrap("tenants", err)
 		}
 		t.CreatedAt = parseTS(created)
@@ -69,20 +69,21 @@ func (s *Store) RenameTenant(ctx context.Context, tenantID, name string) error {
 
 // ---- sites -----------------------------------------------------------------------
 
-const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled, cut_hours`
+const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled, cut_hours, syslog_enabled, syslog_since`
 
 func scanSite(sc interface{ Scan(...any) error }) (Site, error) {
 	var st Site
-	var created, ups, local, cut string
-	var scan, canary, dnsOn, dnsBlock, outside int
+	var created, ups, local, cut, syslogSince string
+	var scan, canary, dnsOn, dnsBlock, outside, syslog int
 	var lat, lon sql.NullFloat64
-	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside, &cut); err != nil {
+	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside, &cut, &syslog, &syslogSince); err != nil {
 		return Site{}, err
 	}
 	var err error
 	if st.CutHours, err = hours.Parse(cut); err != nil {
 		return Site{}, fmt.Errorf("site %s: %w", st.ID, err)
 	}
+	st.SyslogEnabled, st.SyslogSince = syslog != 0, parseTS(syslogSince)
 	_ = json.Unmarshal([]byte(local), &st.LocalNets)
 	st.CreatedAt, st.ScanEnabled, st.CanaryEnabled, st.DNSEnabled, st.DNSBlock = parseTS(created), scan != 0, canary != 0, dnsOn != 0, dnsBlock != 0
 	st.OutsideEnabled = outside != 0
@@ -162,14 +163,14 @@ func (s *Store) SetSiteLocation(ctx context.Context, siteID, address string, lat
 // ---- boxes -----------------------------------------------------------------------
 
 const boxCols = `id, site_id, name, hw_id, agent_version, os, arch, cert_serial, cert_not_after, channel, discovery_mode, discovery_subnets,
-	netbird_status, netbird_ip, disk_total_bytes, disk_free_bytes, uptime_s, last_seen, enrolled_at, revoked_at, seal_key, netbird_op_status, netbird_op_ip, lan, public_ip, role, canary, dns, lan_ip, caps, lan_other, overlay_domains, system`
+	netbird_status, netbird_ip, disk_total_bytes, disk_free_bytes, uptime_s, last_seen, enrolled_at, revoked_at, seal_key, netbird_op_status, netbird_op_ip, lan, public_ip, role, canary, dns, lan_ip, caps, lan_other, overlay_domains, system, syslog`
 
 func scanBox(sc interface{ Scan(...any) error }) (Box, error) {
 	var b Box
 	var site, revoked sql.NullString
-	var notAfter, enrolled, subnets, lastSeen, lan, canary, dns, caps, lanOther, overlay, system string
+	var notAfter, enrolled, subnets, lastSeen, lan, canary, dns, caps, lanOther, overlay, system, syslog string
 	err := sc.Scan(&b.ID, &site, &b.Name, &b.HWID, &b.AgentVersion, &b.OS, &b.Arch, &b.CertSerial, &notAfter, &b.Channel, &b.DiscoveryMode, &subnets,
-		&b.NetbirdStatus, &b.NetbirdIP, &b.DiskTotalBytes, &b.DiskFreeBytes, &b.UptimeS, &lastSeen, &enrolled, &revoked, &b.SealKey, &b.NetbirdOpStatus, &b.NetbirdOpIP, &lan, &b.PublicIP, &b.Role, &canary, &dns, &b.LANIP, &caps, &lanOther, &overlay, &system)
+		&b.NetbirdStatus, &b.NetbirdIP, &b.DiskTotalBytes, &b.DiskFreeBytes, &b.UptimeS, &lastSeen, &enrolled, &revoked, &b.SealKey, &b.NetbirdOpStatus, &b.NetbirdOpIP, &lan, &b.PublicIP, &b.Role, &canary, &dns, &b.LANIP, &caps, &lanOther, &overlay, &system, &syslog)
 	_ = json.Unmarshal([]byte(lan), &b.LAN)
 	_ = json.Unmarshal([]byte(lanOther), &b.LANOther)
 	_ = json.Unmarshal([]byte(overlay), &b.OverlayDomains)
@@ -182,6 +183,12 @@ func scanBox(sc interface{ Scan(...any) error }) (Box, error) {
 		}
 	}
 	b.System = boxSystem(system)
+	if syslog != "" {
+		var r wire.SyslogReport
+		if json.Unmarshal([]byte(syslog), &r) == nil {
+			b.Syslog = &r
+		}
+	}
 	b.SiteID = site.String
 	b.CertNotAfter = parseTS(notAfter)
 	b.LastSeen = parseTS(lastSeen)
@@ -213,7 +220,7 @@ func createBox(ctx context.Context, db execer, b Box) error {
 		b.Role = RoleBox
 	}
 	lanJSON, _ := json.Marshal(nonNil(b.LAN))
-	_, err := db.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]', '')`,
+	_, err := db.ExecContext(ctx, `INSERT INTO boxes (`+boxCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '', '', '[]', '[]', '[]', '', '')`,
 		b.ID, nullIfEmpty(b.SiteID), b.Name, b.HWID, b.AgentVersion, b.OS, b.Arch, b.CertSerial, ts(b.CertNotAfter), b.Channel, b.DiscoveryMode, string(subnets),
 		b.NetbirdStatus, b.NetbirdIP, b.DiskTotalBytes, b.DiskFreeBytes, b.UptimeS, ts(b.LastSeen), ts(b.EnrolledAt), tsp(b.RevokedAt), b.SealKey, b.NetbirdOpStatus, b.NetbirdOpIP, string(lanJSON), b.PublicIP, b.Role)
 	return wrap("create box", err)
@@ -234,15 +241,21 @@ func (s *Store) UpdateBoxHeartbeat(ctx context.Context, boxID string, hb wire.He
 	canaryJSON, _ := json.Marshal(canary)
 	capsJSON, _ := json.Marshal(nonNil(hb.Box.Caps))
 	overlayJSON, _ := json.Marshal(nonNil(hb.OverlayDomains))
+	var dns any // NULL leaves the sensor's last report as it is
 	if hb.DNS != nil {
-		dnsJSON, _ := json.Marshal(hb.DNS)
-		return s.exec1(ctx, "update box heartbeat", `UPDATE boxes SET agent_version = ?, os = ?, arch = ?, netbird_status = ?, netbird_ip = ?,
-			disk_total_bytes = ?, disk_free_bytes = ?, uptime_s = ?, last_seen = ?, netbird_op_status = ?, netbird_op_ip = ?, lan = ?, lan_other = ?, canary = ?, lan_ip = ?, caps = ?, overlay_domains = ?, dns = ? WHERE id = ?`,
-			hb.Agent.Version, hb.Agent.OS, hb.Agent.Arch, hb.Netbird.Status, hb.Netbird.IP, hb.Box.DiskTotalBytes, hb.Box.DiskFreeBytes, hb.Agent.UptimeS, ts(at), opStatus, opIP, string(lanJSON), string(lanOtherJSON), string(canaryJSON), hb.Box.LANIP, string(capsJSON), string(overlayJSON), string(dnsJSON), boxID)
+		js, _ := json.Marshal(hb.DNS)
+		dns = string(js)
+	}
+	syslog := "" // an agent that has no collector: also one that went back to an older version
+	if hb.Syslog != nil {
+		js, _ := json.Marshal(hb.Syslog)
+		syslog = string(js)
 	}
 	return s.exec1(ctx, "update box heartbeat", `UPDATE boxes SET agent_version = ?, os = ?, arch = ?, netbird_status = ?, netbird_ip = ?,
-		disk_total_bytes = ?, disk_free_bytes = ?, uptime_s = ?, last_seen = ?, netbird_op_status = ?, netbird_op_ip = ?, lan = ?, lan_other = ?, canary = ?, lan_ip = ?, caps = ?, overlay_domains = ? WHERE id = ?`,
-		hb.Agent.Version, hb.Agent.OS, hb.Agent.Arch, hb.Netbird.Status, hb.Netbird.IP, hb.Box.DiskTotalBytes, hb.Box.DiskFreeBytes, hb.Agent.UptimeS, ts(at), opStatus, opIP, string(lanJSON), string(lanOtherJSON), string(canaryJSON), hb.Box.LANIP, string(capsJSON), string(overlayJSON), boxID)
+		disk_total_bytes = ?, disk_free_bytes = ?, uptime_s = ?, last_seen = ?, netbird_op_status = ?, netbird_op_ip = ?, lan = ?, lan_other = ?, canary = ?, lan_ip = ?, caps = ?, overlay_domains = ?,
+		dns = COALESCE(?, dns), syslog = ? WHERE id = ?`,
+		hb.Agent.Version, hb.Agent.OS, hb.Agent.Arch, hb.Netbird.Status, hb.Netbird.IP, hb.Box.DiskTotalBytes, hb.Box.DiskFreeBytes, hb.Agent.UptimeS, ts(at), opStatus, opIP, string(lanJSON), string(lanOtherJSON), string(canaryJSON), hb.Box.LANIP, string(capsJSON), string(overlayJSON),
+		dns, syslog, boxID)
 }
 
 func boxSystem(js string) *boxhealth.State {

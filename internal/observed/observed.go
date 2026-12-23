@@ -118,6 +118,21 @@ func Text(s string, limit int) string {
 	return string(out) + "…"
 }
 
+// Bytes is Text with a limit that counts bytes, for texts that are kept by the
+// megabyte (the devices' logs).
+func Bytes(s string, limit int) string {
+	s = Text(s, limit)
+	if len(s) <= limit {
+		return s
+	}
+	const cut = "…"
+	end := max(limit-len(cut), 0)
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return strings.TrimRight(s[:end], " ") + cut
+}
+
 // Label returns s reduced to what a host name is made of: letters, digits,
 // hyphen, underscore and dot, at most limit runes. A blank becomes a hyphen;
 // everything else is left out. This is the form in which an observed name may

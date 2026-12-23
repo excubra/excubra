@@ -23,7 +23,8 @@ const (
 	maxCanaryPorts  = 32
 	maxDNSNames     = 20
 	maxMetricsPerCo = 256
-	maxPackages     = 100_000 // waiting for an update: more than Debian has
+	maxPackages     = 100_000       // waiting for an update: more than Debian has
+	maxCount        = 1_000_000_000 // a counter of one report; they are added up
 )
 
 // CleanHeartbeat bounds every text a box sent and makes it plain, before
@@ -154,6 +155,14 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 				*n = 0
 			}
 		}
+	}
+
+	if l := hb.Syslog; l != nil {
+		l.Listening, l.Error = observed.Text(l.Listening, 60), observed.Text(l.Error, observed.MaxLine)
+		for _, n := range []*int{&l.Received, &l.Limited, &l.Lost, &l.Over, &l.Refused, &l.Queued} {
+			*n = min(max(*n, 0), maxCount)
+		}
+		l.QueuedBytes = min(max(l.QueuedBytes, 0), maxCount)
 	}
 }
 
