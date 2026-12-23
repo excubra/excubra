@@ -1862,9 +1862,9 @@ func (e *Engine) reassessServices(ctx context.Context, judge func(ctx context.Co
 // outside and does nothing in the network it stands in (ADR-0018 §5).
 var ErrOutpost = errors.New("an outpost does not do this in the network it stands in")
 
-// notAnOutpost refuses a switch that would do nothing.
-func (e *Engine) notAnOutpost(ctx context.Context, siteID string) error {
-	boxes, err := e.Store.Boxes(ctx, siteID)
+// NotAnOutpost refuses a switch that would do nothing.
+func NotAnOutpost(ctx context.Context, st *store.Store, siteID string) error {
+	boxes, err := st.Boxes(ctx, siteID)
 	if err != nil {
 		return err
 	}
@@ -1894,7 +1894,7 @@ func (e *Engine) SetSiteScan(ctx context.Context, siteID string, enabled bool, a
 		return store.ErrNotFound
 	}
 	if enabled {
-		if err := e.notAnOutpost(ctx, siteID); err != nil {
+		if err := NotAnOutpost(ctx, e.Store, siteID); err != nil {
 			return err
 		}
 	}
@@ -1920,7 +1920,7 @@ func (e *Engine) SetSiteOutside(ctx context.Context, siteID string, enabled bool
 		return store.ErrNotFound
 	}
 	if enabled {
-		if err := e.notAnOutpost(ctx, siteID); err != nil {
+		if err := NotAnOutpost(ctx, e.Store, siteID); err != nil {
 			return err
 		}
 	}
@@ -1976,7 +1976,7 @@ func (e *Engine) SetSiteDNS(ctx context.Context, siteID string, enabled, block b
 		return store.ErrNotFound
 	}
 	if enabled {
-		if err := e.notAnOutpost(ctx, siteID); err != nil {
+		if err := NotAnOutpost(ctx, e.Store, siteID); err != nil {
 			return err
 		}
 	}
@@ -2004,7 +2004,7 @@ func (e *Engine) SetSiteCanary(ctx context.Context, siteID string, enabled bool,
 		return store.ErrNotFound
 	}
 	if enabled {
-		if err := e.notAnOutpost(ctx, siteID); err != nil {
+		if err := NotAnOutpost(ctx, e.Store, siteID); err != nil {
 			return err
 		}
 	}

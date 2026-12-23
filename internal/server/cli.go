@@ -24,6 +24,7 @@ import (
 	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/catalog"
+	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/maptiles"
 	"github.com/excubra/excubra/internal/server/mcp"
 	"github.com/excubra/excubra/internal/server/remote"
@@ -404,6 +405,11 @@ func siteCmd(args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 	ctx := context.Background()
+	if len(rest) == 3 && rest[0] != "add" && rest[2] != "off" { // a switch the console refuses at an outpost, too
+		if err := core.NotAnOutpost(ctx, st, rest[1]); err != nil {
+			return err
+		}
+	}
 	switch {
 	case len(rest) == 4 && rest[0] == "add":
 		if _, err := st.Tenant(ctx, rest[1]); err != nil {
