@@ -191,6 +191,9 @@ func (r *Runner) ReadOnce(ctx context.Context, cfg wire.ConnectorConfig) {
 	reading, fp, err := r.read(ctx, cfg)
 	rep.TLSFingerprint = fp
 	if err != nil {
+		if ctx.Err() != nil {
+			return // the connector was changed or removed meanwhile; the device did not fail
+		}
 		rep.Error = err.Error()
 		r.Log.Warn("connector", "kind", cfg.Kind, "device", cfg.DeviceID, "err", err)
 	} else {
@@ -210,8 +213,10 @@ func (r *Runner) ReadOnce(ctx context.Context, cfg wire.ConnectorConfig) {
 		}
 	}
 	r.mu.Lock()
-	r.latest[cfg.ID] = rep
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if ctx.Err() == nil { // Apply cancels under this lock: nothing comes back after it
+		r.latest[cfg.ID] = rep
+	}
 }
 
 func (r *Runner) read(ctx context.Context, cfg wire.ConnectorConfig) (Reading, string, error) {

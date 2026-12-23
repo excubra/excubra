@@ -398,3 +398,32 @@ func TestFortiGateRefusesAnAdministratorsLogin(t *testing.T) {
 		t.Fatalf("the box talked to the device %d times", calls)
 	}
 }
+
+// A connector that is changed or removed while its device answers: the reading that is
+// broken off is not the device's fault, and nobody is told that the device failed.
+func TestABrokenOffReadingIsNoFailure(t *testing.T) {
+	asked, answer := make(chan struct{}, 8), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		select {
+		case <-answer:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(answer)
+	r := testRunner()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx)
+	cfg := wire.ConnectorConfig{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-1"}`, Version: "v1", IntervalS: 60}
+	for _, next := range [][]wire.ConnectorConfig{{{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-2"}`, Version: "v2", IntervalS: 60}}, nil} {
+		r.Apply([]wire.ConnectorConfig{cfg})
+		<-asked
+		r.Apply(next)
+		time.Sleep(300 * time.Millisecond) // less than the first reading of the next loop needs
+		if rep, ok := r.Latest("con_1"); ok {
+			t.Errorf("then %d connectors: reported %q", len(next), rep.Error)
+		}
+	}
+}
