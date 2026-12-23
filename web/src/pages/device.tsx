@@ -26,6 +26,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { get, post, type DeviceDetail, type DevicePatch, type ServiceRow } from "@/lib/api"
 import { ConnectorPanel } from "@/components/connector-panel"
+import { DoorSign, ExposedBy, doorTo } from "@/components/forwards"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
 import { SourceStatusCard } from "@/components/source-card"
@@ -52,8 +53,12 @@ export default function DevicePage() {
   const d = q.data
   const deviceIP = d?.device.IP ?? ""
   const deviceWays = d?.device.Ways ?? []
+  const doors = d?.exposed ?? []
   const svcCols: ColumnDef<ServiceRow, unknown>[] = [
-    { id: "port", header: "Port", accessorFn: (r) => r.Port, cell: ({ row }) => <ServicePort proto={row.original.Proto} port={row.original.Port} ip={deviceIP} ways={deviceWays} gone={!!row.original.GoneAt} /> },
+    { id: "port", header: "Port", accessorFn: (r) => r.Port, cell: ({ row }) => {
+      const door = row.original.GoneAt ? undefined : doorTo(doors, row.original.Proto, row.original.Port)
+      return <span className="inline-flex items-center gap-2"><ServicePort proto={row.original.Proto} port={row.original.Port} ip={deviceIP} ways={deviceWays} gone={!!row.original.GoneAt} />{door && <DoorSign f={door} />}</span>
+    } },
     { id: "name", header: "Dienst", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="flex items-center gap-2"><Guard s={row.original} />{row.original.Name || "–"}{row.original.New && <Badge variant="outline" className="ml-2 border-primary/40 text-primary">neu</Badge>}{row.original.GoneAt && <Badge variant="secondary" className="ml-2">weg</Badge>}</span> },
     { id: "product", header: "Produkt", accessorFn: (r) => `${r.Product} ${r.Version}`, cell: ({ row }) => <span>{row.original.Product ? <>{row.original.Product}{row.original.Version && <span className="font-mono text-xs text-muted-foreground"> {row.original.Version}</span>}</> : <span className="text-muted-foreground">–</span>}</span> },
     { id: "banner", header: "Meldet sich als", accessorFn: (r) => r.Title || r.Banner, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="line-clamp-2 max-w-md break-words whitespace-normal text-muted-foreground" title={String(getValue() || "")}>{String(getValue() || "–")}</span> },
@@ -118,6 +123,7 @@ export default function DevicePage() {
               {dev.GuestRef?.startsWith("node/") && <Fact k="Proxmox-Knoten">{dev.GuestName}</Fact>}
               {dev.GuestRef && !dev.GuestRef.startsWith("node/") && <Fact k="Gast">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Fact>}
               <Fact k="Adresse" mono>{dev.IP || "–"}</Fact>
+              {doors.length > 0 && <Fact k={doors.some((x) => x.reach === "internet") ? "Aus dem Internet erreichbar über" : "Von außen erreichbar über"}><ExposedBy doors={doors} /></Fact>}
               {!src && <Fact k="MAC" mono>{dev.MAC || "–"}</Fact>}
               {!src && <Fact k="Hersteller">{dev.Vendor || "unbekannt"}</Fact>}
               <Fact k="Zuerst gesehen">{fmtDateTime(dev.FirstSeen)}</Fact>

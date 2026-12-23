@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -125,6 +126,8 @@ type scanView struct {
 	Devices  int               `json:"devices"`  // devices with at least one service
 	Findings int               `json:"findings"` // open findings from the scan
 	WAN      *wanView          `json:"wan"`      // nil until an outpost looked
+
+	Published *publishedView `json:"published"` // what the site's firewall says it publishes, nil when none told us
 }
 
 type wanView struct {
@@ -205,6 +208,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Devices = len(devs)
 	}
+	v.Published = s.publishedCount(ctx, site.TenantID, siteID)
 	if open, err := s.Store.OpenFindings(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID != siteID {
@@ -217,6 +221,9 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 				wan.Findings++
 			case "signal":
 				v.Signals++
+			}
+			if v.Published != nil && rules.IsForward(f.Rule) {
+				v.Published.Findings++
 			}
 		}
 	}

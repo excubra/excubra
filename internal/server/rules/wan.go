@@ -3,8 +3,18 @@ package rules
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+)
+
+// What answers behind a port, where the port says it and it has no business on the
+// internet. The outside view and the forwards of a firewall share these.
+var (
+	smbPorts     = map[int]bool{445: true, 139: true, 135: true}
+	exposedPorts = map[int]string{23: "Telnet", 21: "FTP", 5900: "VNC", 2375: "Docker-API", 5985: "WinRM ohne TLS", 389: "LDAP", 111: "RPC", 2049: "NFS", 9100: "Drucker-Port", 1723: "PPTP-VPN"}
+	dbPorts      = map[int]string{3306: "MySQL", 5432: "PostgreSQL", 1433: "MS SQL", 1521: "Oracle", 6379: "Redis", 27017: "MongoDB", 9200: "Elasticsearch"}
+	adminPorts   = map[int]string{8006: "Proxmox", 10000: "Webmin"}
 )
 
 // EvaluateExternal runs the rules over what the outpost saw on a site's public
@@ -31,30 +41,29 @@ func EvaluateExternal(in ScanInput) []Finding {
 		if usual != svc.Port {
 			at = fmt.Sprintf(" (Port %d)", svc.Port)
 		}
-		switch usual {
-		case 3389:
+		switch what := exposedPorts[usual]; {
+		case usual == 3389:
 			out = append(out, Finding{Rule: "wan.rdp", Key: key, Severity: High, Title: "Remotedesktop aus dem Internet erreichbar" + at,
 				Detail: "RDP auf der öffentlichen Adresse ist das häufigste Einfallstor für Verschlüsselungstrojaner: Passwörter werden rund um die Uhr durchprobiert, ein anderer Port hilft nicht. " + nlaText(svc.Banner) + "Weiterleitung schließen, Zugriff nur über VPN.", Evidence: ev})
-		case 445, 139, 135:
+		case smbPorts[usual]:
 			out = append(out, Finding{Rule: "wan.smb", Key: key, Severity: High, Title: "Windows-Dateifreigabe aus dem Internet erreichbar",
 				Detail: "SMB/NetBIOS auf der öffentlichen Adresse. Dafür gibt es keinen legitimen Grund; Weiterleitung sofort schließen.", Evidence: ev})
-		case 23, 21, 5900, 2375, 5985, 389, 111, 2049, 9100, 1723:
-			what := map[int]string{23: "Telnet", 21: "FTP", 5900: "VNC", 2375: "Docker-API", 5985: "WinRM ohne TLS", 389: "LDAP", 111: "RPC", 2049: "NFS", 9100: "Drucker-Port", 1723: "PPTP-VPN"}[usual]
+		case what != "":
 			out = append(out, Finding{Rule: "wan.exposed", Key: key, Severity: High, Title: what + " aus dem Internet erreichbar" + at,
 				Detail: what + " auf der öffentlichen Adresse: Klartext, ohne Anmeldung oder mit gebrochener Verschlüsselung. Weiterleitung schließen; wenn Fernzugriff gebraucht wird, nur über VPN.", Evidence: ev})
-		case 3306, 5432, 1433, 1521, 6379, 27017, 9200:
+		case dbPorts[usual] != "":
 			out = append(out, Finding{Rule: "wan.database", Key: key, Severity: High, Title: "Datenbank aus dem Internet erreichbar" + at,
 				Detail: "Eine Datenbank (" + name + ") antwortet auf der öffentlichen Adresse. Datenbanken gehören nie ins Internet; Weiterleitung schließen.", Evidence: ev})
-		case 22:
+		case usual == 22:
 			out = append(out, Finding{Rule: "wan.ssh", Key: key, Severity: Medium, Title: "SSH aus dem Internet erreichbar" + at,
 				Detail: "SSH auf der öffentlichen Adresse wird ständig mit Passwortlisten angegangen. Nur mit Schlüsseln, besser nur über VPN.", Evidence: ev})
-		case 5060, 5061:
+		case svc.Port == 5060, svc.Port == 5061:
 			out = append(out, Finding{Rule: "wan.sip", Key: key, Severity: Medium, Title: "Telefonanlage (SIP) aus dem Internet erreichbar",
 				Detail: "SIP auf der öffentlichen Adresse lädt zu Gebührenbetrug ein. Nur die Adressen des Providers zulassen oder hinter VPN.", Evidence: ev})
-		case 25, 465, 587, 110, 143, 993, 995:
+		case slices.Contains([]int{25, 465, 587, 110, 143, 993, 995}, usual):
 			out = append(out, Finding{Rule: "wan.mail", Key: key, Severity: Low, Title: "Maildienst aus dem Internet erreichbar" + at,
 				Detail: name + " auf der öffentlichen Adresse. Bei einem eigenen Mailserver gewollt; dann quittieren und den Server aktuell halten.", Evidence: ev})
-		case 1194:
+		case svc.Port == 1194:
 			out = append(out, Finding{Rule: "wan.vpn", Key: key, Severity: Low, Title: "VPN-Endpunkt aus dem Internet erreichbar",
 				Detail: "OpenVPN auf der öffentlichen Adresse. Gewollt, wenn der Kunde ein eigenes VPN betreibt; quittieren und aktuell halten.", Evidence: ev})
 		default:
@@ -137,7 +146,7 @@ func adminUI(svc Service) bool {
 			return true
 		}
 	}
-	return shortNames.MatchString(hay) || svc.Port == 8006 || svc.Port == 10000
+	return shortNames.MatchString(hay) || adminPorts[svc.Port] != ""
 }
 
 func worse(sev string) string {

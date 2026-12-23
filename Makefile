@@ -50,7 +50,7 @@ integration:
 ## fixtures: regenerate fixtures/events and fixtures/connectors from the code
 fixtures:
 	go test -count=1 ./internal/server/webhook -run TestFixtures -update
-	go test -count=1 ./internal/agent/connect -run TestProxmoxFixture -update
+	go test -count=1 ./internal/agent/connect -run 'Test(Proxmox|FortiGate)Fixture' -update
 
 ## tidy-check: go.mod/go.sum must be tidy
 tidy-check:

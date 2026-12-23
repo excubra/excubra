@@ -1,6 +1,6 @@
 # ADR-0018: The continuous service scan — inside from the box, outside from an outpost
 
-Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19, every port 2026-12-21 · §7 a box's own decoys are no findings 2026-12-22
+Status: accepted · Date: 2026-09-12 · Replaces the "no port scan" rule of ADR-0007 (decision E20) · §7 live detection and §8 CVE matching added 2026-09-12 (decision E22) · §5 outside view switched apart from the scan 2026-12-19, every port 2026-12-21 · §7 a box's own decoys are no findings 2026-12-22 · §4, §5 the firewall's own list of doors 2026-12-23
 
 ## Context
 
@@ -74,6 +74,17 @@ wants. The tool is now the product: open, announced, with the customer's consent
    **A device's versions are judged together.** The scan and a connector both report
    versions for a firewall, and each judgement replaces the one before it, so they
    used to close each other's findings and drop the acknowledgements, once a day.
+   **One open port is one finding** (2026-12-23). Where a firewall's connector already
+   has a finding about the door the outpost came through (ADR-0015 §9: the same TCP
+   port at the same address, or a firewall that stands behind another router and only
+   knows a private one), the outside view raises none for that port. The firewall knows
+   the device and the policy to change, and its finding does not flicker with a line that
+   is down. The outside view keeps what only it can say: certificates and old TLS, and
+   what answers behind a NAT that forwards every port. If the firewall calls the door shut
+   and the outpost still gets through, both facts are true and the outside view reports it.
+   The other way round, silencing the firewall, was rejected: the outpost sees 57 ports, and
+   its findings would come and go with them. An acknowledgement given to the outside
+   finding does not move over; the firewall's asks once.
 5. **The outside view comes from an outpost.** The server learns each site's
    public address from where its box's heartbeats arrive (`boxes.public_ip`). A
    box with `role = outpost` — the agent on our own server, enrolled like any box,
@@ -141,6 +152,10 @@ wants. The tool is now the product: open, announced, with the customer's consent
    assessment is told what an outpost is.
    When every open port of an address vanishes in one round, that is more often the outpost's
    own line than the customer's work: the next round decides.
+   *Amended 2026-12-23:* beside what the outpost found, the console shows how many doors
+   the site's firewall says it opens, on every port and address, where a FortiGate
+   connector reads them. It is a statement of the firewall, not a scan, and needs neither
+   the outpost nor the switch.
 
 6. **Versions are judged against a feed.** `internal/server/feed` keeps
    end-of-life and latest-release data per product from endoflife.date, cached in

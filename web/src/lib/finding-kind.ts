@@ -32,6 +32,7 @@ const RULES: [RegExp, keyof typeof KINDS][] = [
   [/^vuln\./, "cve"],
   [/cert|tls_old|unpinned/, "cert"],
   [/^wan\./, "outside"],
+  [/^fgt\.forward_/, "outside"],
   [/^scan\.(rdp|vnc)$/, "remote"],
   [/telnet|ftp|_plain|plaintext|^scan\.http$/, "plain"],
   [/^scan\.db_/, "data"],

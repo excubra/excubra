@@ -308,7 +308,8 @@ type deviceDetail struct {
 	Events   []recentEvent `json:"events"`
 	Services []serviceView `json:"services"` // what the scan saw listening (ADR-0018)
 	LogsNote string        `json:"logsNote"`
-	Source   *sourceCard   `json:"source"` // set when the device is an application that reports itself
+	Source   *sourceCard   `json:"source"`  // set when the device is an application that reports itself
+	Exposed  []exposedView `json:"exposed"` // the doors of the site's firewall that lead here (ADR-0015 §9)
 }
 
 // sourceCard is what the device page shows of a source (ADR-0023): no box
@@ -383,7 +384,7 @@ func (s *Server) apiDevice(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, statusFor(err))
 		return
 	}
-	out := deviceDetail{Tenant: sd.Tenant, Site: sd.Site, Services: s.deviceServices(ctx, dev.ID),
+	out := deviceDetail{Tenant: sd.Tenant, Site: sd.Site, Services: s.deviceServices(ctx, dev.ID), Exposed: s.exposed(ctx, dev.TenantID, dev.SiteID, dev.IP),
 		LogsNote: "Logs schicken Quellen, die sich selbst melden — eine Anwendung wie das CRM (ADR-0023). Syslog über die Box kommt mit V5."}
 	for _, c := range sd.Devices {
 		if c.ID == dev.ID {

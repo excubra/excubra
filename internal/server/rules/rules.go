@@ -52,6 +52,9 @@ type Input struct {
 	// Local are networks outside RFC 1918 the site's operator declared to be its
 	// LAN (ADR-0024): an address in one of them is inside, not on the internet.
 	Local []netip.Prefix
+	// Inside is what the scan found on the devices a firewall's forwards lead to, by
+	// their address.
+	Inside map[string][]Service
 }
 
 // LicenceWarnDays is how early an expiring licence becomes a finding.
@@ -67,6 +70,7 @@ func Evaluate(in Input) []Finding {
 	switch in.Kind {
 	case "fortigate":
 		out = append(out, fortigate(in)...)
+		out = append(out, forwardFindings(in)...)
 	case "proxmox":
 		out = append(out, proxmox(in)...)
 	}

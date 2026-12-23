@@ -54,7 +54,7 @@ func (g *fortiGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := results[r.URL.Path]
 	if other != nil {
-		body = other
+		body, ok = other, true
 	}
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)

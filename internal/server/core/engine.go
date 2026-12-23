@@ -1357,6 +1357,9 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 		_ = json.Unmarshal(c.Facts, &facts)
 	}
 	in := rules.Input{Kind: c.Kind, Facts: facts, Metrics: metrics, Pinned: c.TLSFingerprint != "", Now: now, Local: localNets(e.sites[c.SiteID])}
+	if c.Kind == wire.ConnectorFortiGate {
+		in.Inside = e.servicesBehind(ctx, c.SiteID, facts)
+	}
 	found := rules.Evaluate(in)
 	if c.Kind == wire.ConnectorProxmox {
 		// guests name the devices the box has seen; they never make one (ADR-0027 §6)
@@ -1403,6 +1406,33 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 	for _, fid := range resolved { // a resolved finding takes its acknowledgement with it
 		_ = e.Store.DeleteAck(ctx, "finding", fid)
 	}
+}
+
+// servicesBehind is what the scan found on the devices the forwards of a firewall lead
+// to, by address: a login page behind port 443 is only known from inside.
+func (e *Engine) servicesBehind(ctx context.Context, siteID string, facts map[string]any) map[string][]rules.Service {
+	out := map[string][]rules.Service{}
+	for _, f := range rules.ForwardsOf(facts).List {
+		if _, done := out[f.Int]; done || !f.Enabled || f.Reach == rules.ReachNone || observed.Addr(f.Int) == "" {
+			continue
+		}
+		out[f.Int] = nil
+		dev, err := e.Store.DeviceByAddress(ctx, siteID, "", f.Int)
+		if err != nil {
+			continue // nobody the box has seen
+		}
+		svcs, err := e.Store.ServicesForDevice(ctx, dev.ID)
+		if err != nil {
+			e.Log.Error("services", "device", dev.ID, "err", err)
+			continue
+		}
+		for _, sv := range svcs {
+			if sv.GoneAt == nil {
+				out[f.Int] = append(out[f.Int], rules.Service{Port: sv.Port, Proto: sv.Proto, Name: sv.Name, Product: sv.Product, Banner: sv.Banner, Title: sv.Title})
+			}
+		}
+	}
+	return out
 }
 
 // ---- the service scan (ADR-0018) --------------------------------------------------------
@@ -1785,9 +1815,13 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 	if len(added) > 0 || len(gone) > 0 {
 		e.Log.Info("scan: outside view changed", "site", h.SiteID, "ip", h.IP, "appeared", len(added), "gone", len(gone))
 	}
+	forwards := e.forwardFindings(ctx, target)
 	found := rules.EvaluateExternal(rules.ScanInput{Services: facts, Now: now})
 	current := make([]store.Finding, 0, len(found))
 	for _, f := range found {
+		if slices.ContainsFunc(forwards, func(fw rules.Finding) bool { return rules.SameDoor(fw, h.IP, f) }) {
+			continue // the firewall says the same, and which device and policy it is
+		}
 		ev, _ := json.Marshal(f.Evidence)
 		current = append(current, store.Finding{ID: id.New("fnd"), TenantID: target.TenantID, SiteID: target.ID, DeviceID: dev.ID, ConnectorID: "wan",
 			Rule: f.Rule, Key: f.Key, Severity: f.Severity, Title: f.Title, Detail: f.Detail, Evidence: ev})
@@ -1805,6 +1839,24 @@ func (e *Engine) absorbExternal(ctx context.Context, outpost store.Box, rep *wir
 	if err := e.Store.SetScanRound(ctx, round); err != nil {
 		e.Log.Error("scan: outside round", "site", h.SiteID, "err", err)
 	}
+}
+
+// forwardFindings are the open findings about what the site's firewall publishes.
+func (e *Engine) forwardFindings(ctx context.Context, site store.Site) []rules.Finding {
+	open, err := e.Store.OpenFindings(ctx, site.TenantID)
+	if err != nil {
+		e.Log.Error("findings", "site", site.ID, "err", err)
+		return nil
+	}
+	var out []rules.Finding
+	for _, f := range open {
+		if f.SiteID == site.ID && rules.IsForward(f.Rule) {
+			fw := rules.Finding{Rule: f.Rule, Key: f.Key}
+			_ = json.Unmarshal(f.Evidence, &fw.Evidence)
+			out = append(out, fw)
+		}
+	}
+	return out
 }
 
 // versionFindings lets the feed judge the versions the scan or a connector saw and

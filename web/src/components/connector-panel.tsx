@@ -19,6 +19,7 @@ import { Ago } from "@/components/clock"
 import { SealFingerprint } from "@/components/seal-fingerprint"
 import { MetricChart } from "@/components/metric-chart"
 import { ProxmoxFacts } from "@/components/proxmox-facts"
+import { Forwards } from "@/components/forwards"
 import { Waiting } from "@/components/waiting"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
 import { sealFor } from "@/lib/seal"
@@ -88,6 +89,7 @@ function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: Connecto
         {c.class === "failed" && <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm">{c.lastError}</div>}
         {metrics.length > 0 && <div className="flex flex-wrap gap-2">{metrics.map(([k, v]) => <Badge key={k} variant="secondary" className="font-mono text-xs">{METRIC_LABEL[k](v)}</Badge>)}</div>}
         {metrics.length > 0 && <MetricChart connectorId={c.id} metrics={c.metrics} />}
+        {c.forwards && <Forwards fw={c.forwards} />}
         {c.kind === "proxmox" ? <ProxmoxFacts facts={c.facts} /> : <FactsView facts={c.facts} />}
         <Fold title="Zugang"><Fact k="Versiegelt">{c.sealedBy || "–"}, {fmtDateTime(c.sealedAt)}</Fact><Fact k="Zertifikat">{c.tlsFingerprint ? "bestätigt" : c.seenFingerprint ? "nicht bestätigt" : "–"}</Fact><Fact k="Siegelschlüssel"><SealFingerprint sealKey={d.sealKey} /></Fact></Fold>
       </CardContent>

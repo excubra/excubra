@@ -14,6 +14,9 @@ import (
 // the facts say in other words: the state of the backups and of a storage, and the
 // members of a cluster that nobody counted.
 func Unread(in Input, f Finding) bool {
+	if IsForward(f.Rule) {
+		return forwardUnread(in, f)
+	}
 	missing := unreadParts(in.Facts)
 	switch f.Rule {
 	case "fgt.admin_on_wan", "fgt.admin_plaintext":
