@@ -27,7 +27,7 @@ type findingView struct {
 	DeviceAddr  string          `json:"-"`      // tells devices of one name apart on paper
 	OwnBox      bool            `json:"ownBox"` // the device is the site's EX0 box itself: the operator's to look after, not the customer's
 	ConnectorID string          `json:"connectorId"`
-	Source      string          `json:"source"` // where it comes from: Scan innen, Außenansicht, Versionsabgleich, or the connector's kind
+	Source      string          `json:"source"` // where it comes from: Schwachstellen-Scan, Außenansicht, Versionsabgleich, or the connector's kind
 	Rule        string          `json:"rule"`
 	Key         string          `json:"key"`
 	Severity    string          `json:"severity"`
@@ -207,7 +207,7 @@ func (s *Server) apiDeviceFindings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) findingSource(ctx context.Context, connectorID string, kinds map[string]string) string {
 	switch connectorID {
 	case "scan":
-		return "Scan innen"
+		return "Schwachstellen-Scan"
 	case "wan":
 		return "Außenansicht"
 	case "version":
@@ -218,6 +218,8 @@ func (s *Server) findingSource(ctx context.Context, connectorID string, kinds ma
 		return "CVE-Abgleich"
 	case "patch":
 		return "Patch-Stand"
+	case "ki":
+		return "KI-Auswertung"
 	case core.SourceApp, core.SourceAppCert, core.SourceAppSilence, core.SourceAppUpdates:
 		return "Meldung der Anwendung"
 	case "":
