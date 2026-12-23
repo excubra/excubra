@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -261,6 +262,48 @@ func TestThePacketCarriesTheLatestEvents(t *testing.T) {
 	pk, _ := s.packet(ctx, tenant, site)
 	if n := len(pk.Events); n != maxEvents || pk.Events[n-1].Type != string(event.HostDown) || pk.Events[0].Type != string(event.DeviceNew) {
 		t.Fatalf("%d events, the last one %+v; want the latest %d of this site in the order they happened", n, pk.Events[n-1], maxEvents)
+	}
+}
+
+// What a firewall publishes goes along as counts and the doors that are open to
+// everybody: a long list must not push the rest of the facts out of the packet, and a
+// name in it is a customer's text like any other.
+func TestThePacketNamesTheDoorsToTheInternet(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk", CreatedAt: now}))
+	must(t, st.CreateConnector(ctx, store.Connector{ID: "con_fw", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_a", DeviceID: "dev_fw", Kind: wire.ConnectorFortiGate, URL: "https://192.168.1.1", Sealed: "x", CreatedAt: now}))
+	forwards := []map[string]any{{"name": "SQL", "enabled": true, "proto": "tcp", "ext": "203.0.113.5", "ext_ports": "1433", "int": "192.168.1.20", "int_ports": "1433", "reach": "restricted", "sources": []string{"Lieferant"}, "policies": []string{"13 SQL"}},
+		{"name": "alt", "enabled": false, "proto": "tcp", "ext": "203.0.113.5", "ext_ports": "23", "int": "192.168.1.31", "int_ports": "23", "reach": "internet"}}
+	for i := range 100 {
+		forwards = append(forwards, map[string]any{"name": "Web\u202e" + strings.Repeat("x", 60), "enabled": true, "proto": "tcp", "ext": "203.0.113.5", "ext_ports": fmt.Sprint(8000 + i), "int": "192.168.1.10", "int_ports": "443", "reach": "internet"})
+	}
+	facts, _ := json.Marshal(map[string]any{"hostname": "fw", "port_forwards": forwards, "port_forwards_total": 130})
+	if len(facts) < maxFactsBytes {
+		t.Fatalf("only %d bytes, the test needs more than the packet takes", len(facts))
+	}
+	must(t, st.UpdateConnectorReading(ctx, "box_a", wire.ConnectorReport{ID: "con_fw", Kind: wire.ConnectorFortiGate, OK: true, CollectedAt: now, Facts: facts}, now))
+	s := New(st, nil, time.UTC)
+	s.Now = func() time.Time { return now }
+	pk, _ := s.packet(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", AIScope: store.AIScopeFacts}, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk"})
+	if len(pk.Connectors) != 1 || pk.Connectors[0].Facts["hostname"] != "fw" || pk.Connectors[0].Facts["port_forwards_total"] != nil {
+		t.Fatalf("connectors: %+v", pk.Connectors)
+	}
+	b, _ := json.Marshal(pk.Connectors[0].Facts["port_forwards"])
+	var got struct {
+		Open   int      `json:"open_to_internet"`
+		Some   int      `json:"only_some_sources"`
+		Closed int      `json:"closed"`
+		More   int      `json:"not_listed"`
+		List   []string `json:"to_internet"`
+	}
+	must(t, json.Unmarshal(b, &got))
+	if got.Open != 100 || got.Some != 1 || got.Closed != 1 || got.More != 28 || len(got.List) != maxForwards || !strings.HasPrefix(got.List[0], "tcp 203.0.113.5:8000 > 192.168.1.10:443 (Webx") {
+		t.Fatalf("port forwards: %s", b)
 	}
 }
 

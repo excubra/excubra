@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -106,6 +107,38 @@ const (
 	maxFactsBytes = 8 << 10
 )
 
+// maxForwards is how many doors to the internet the packet names one by one.
+const maxForwards = 40
+
+// shortForwards says in a few lines what a firewall publishes: how many doors there are
+// for whom, and which of them everybody may use. The full list is a page of its own and
+// would push the rest of the facts out.
+func shortForwards(facts map[string]any) map[string]any {
+	fw := rules.ForwardsOf(facts)
+	if !fw.Known {
+		return facts
+	}
+	n := map[string]int{}
+	open := []any{}
+	for _, f := range fw.List {
+		reach := f.Reach
+		if !f.Enabled {
+			reach = rules.ReachNone
+		}
+		n[reach]++
+		if reach == rules.ReachInternet && len(open) < maxForwards {
+			open = append(open, f.Proto+" "+f.Outside()+" > "+f.Inside()+" ("+f.Name+")")
+		}
+	}
+	short := map[string]any{"open_to_internet": n[rules.ReachInternet], "only_some_sources": n[rules.ReachRestricted], "sources_not_known": n[rules.ReachUnknown], "closed": n[rules.ReachNone], "to_internet": open}
+	if fw.Total > len(fw.List) {
+		short["not_listed"] = fw.Total - len(fw.List)
+	}
+	facts["port_forwards"] = short
+	delete(facts, "port_forwards_total")
+	return facts
+}
+
 // packet builds the situation of a site and the set of device ids the model may
 // name in its findings.
 func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Site) (Packet, map[string]bool) {
@@ -181,9 +214,10 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 				continue
 			}
 			pc := PConnector{DeviceID: c.DeviceID, Kind: c.Kind, OK: c.LastOK, Error: clip(c.LastError, 200)}
-			if len(c.Facts) > 0 && len(c.Facts) <= maxFactsBytes {
-				var facts map[string]any
-				if json.Unmarshal(c.Facts, &facts) == nil {
+			var facts map[string]any
+			if len(c.Facts) > 0 && json.Unmarshal(c.Facts, &facts) == nil {
+				facts = shortForwards(facts)
+				if b, err := json.Marshal(facts); err == nil && len(b) <= maxFactsBytes {
 					pc.Facts = redact(facts)
 				}
 			}
