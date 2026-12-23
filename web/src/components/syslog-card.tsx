@@ -91,7 +91,7 @@ export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: str
           {d.diskLow && <Fact k="Fehler"><span className="text-destructive">Der Server hat zu wenig Platz. Die Zeilen warten auf der Box.</span></Fact>}
         </>}
         {(d.enabled || d.kept) && <>
-          {(d.enabled || d.senders.length > 0) && <Fact k="Letzte Stunde">{d.senders.length ? <Senders siteId={siteId} senders={d.senders} /> : "noch nichts angekommen"}</Fact>}
+          {(d.enabled || d.senders.length > 0) && <div className="grid gap-1 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3"><span className="text-muted-foreground">Letzte Stunde</span><div className="min-w-0">{d.senders.length ? <Senders siteId={siteId} senders={d.senders} /> : "noch nichts angekommen"}</div></div>}
           {!!r?.queued && r.queued > 2000 && <Fact k="Wartet auf der Box">{count(r.queued, "Zeile", "Zeilen")}</Fact>}
           {dropped && <Fact k={<span className="flex items-center gap-1.5">Verworfen<Hint><p>Über der Tagesmenge: mehr als {n(d.capMb)} MB am Tag für diesen Kunden. Am Gerät weniger schicken oder die Menge erhöhen.</p><p>Zu schnell: ein Gerät schickt dauerhaft mehr als 100 Zeilen in der Sekunde.</p><p>Vom vollen Puffer: Die Leitung war zu lange weg.</p></Hint></span>}><span className={d.dropped.over ? "text-destructive" : ""}>heute {dropped}</span></Fact>}
           {d.dropped.refused > 0 && <Fact k="Abgewiesen">{n(d.dropped.refused)} von außerhalb des Netzes</Fact>}
