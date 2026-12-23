@@ -15,8 +15,9 @@ import { Waiting } from "@/components/waiting"
 import { get, type Me, type SiteRow } from "@/lib/api"
 import { count } from "@/lib/format"
 
-// How bad is it: the sort key that puts what needs a person on top.
-const rank = (r: SiteRow) => (!r.HasBox ? 1 : !r.Online ? 3 : r.Down > 0 ? 2 : 0)
+// How bad is it: the sort key that puts what needs a person on top. A box that may be
+// away now is no trouble.
+const rank = (r: SiteRow) => (!r.HasBox || (!r.Online && r.Box?.HeldBy) ? 1 : !r.Online ? 3 : r.Down > 0 ? 2 : 0)
 
 // The same four states the badges use, so a marker on the map and a badge in the
 // list never disagree about a site.
@@ -139,7 +140,7 @@ export default function SitesPage() {
               <span className="flex flex-wrap items-center gap-3">
                 <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-primary" />ruhig</span>
                 <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-destructive" />Störung oder Box schweigt</span>
-                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-muted-foreground" />ohne Box</span>
+                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-muted-foreground" />ohne Box, Ruhezeit oder Wartung</span>
               </span>
               {unplaced > 0 && <span>{unplaced} ohne Adresse, nicht auf der Karte</span>}
             </div>

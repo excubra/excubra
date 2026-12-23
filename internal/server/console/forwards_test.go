@@ -139,7 +139,8 @@ func TestForwardsFromThreeSides(t *testing.T) {
 	}
 	var out outside
 	get("/api/sites/site_x/scan", &out)
-	if o := out.Published; o == nil || o.Internet != 6 || o.Restricted != 3 || o.Unknown != 1 || o.Findings != 3 || o.More || o.DeviceID != fw.ID {
+	// three findings about the doors, one of them acknowledged
+	if o := out.Published; o == nil || o.Internet != 6 || o.Restricted != 3 || o.Unknown != 1 || o.Findings != 2 || o.More || o.DeviceID != fw.ID {
 		t.Errorf("at the outside view: %+v", o)
 	}
 

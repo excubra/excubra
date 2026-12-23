@@ -368,13 +368,13 @@ func (s *Service) Findings(services []rules.Service, now time.Time) []rules.Find
 		case "eol":
 			since := ""
 			if v.EOLDate != "" {
-				since = "seit " + v.EOLDate + " "
+				since = "seit " + day(v.EOLDate) + " "
 			}
 			out = append(out, rules.Finding{Rule: "version.eol", Key: key, Severity: rules.High, Title: name + " hat keinen Support mehr",
-				Detail: fmt.Sprintf("Die Release-Linie %s von %s wird %snicht mehr gepflegt: keine Sicherheitsupdates, bekannte Lücken bleiben offen. Auf eine gepflegte Version wechseln (aktuell %s).", v.Cycle, svc.Product, since, orDash(latestOf(s, slug))), Evidence: ev})
+				Detail: fmt.Sprintf("Die Release-Linie %s von %s wird %snicht mehr gepflegt: keine Sicherheitsupdates, bekannte Lücken bleiben offen. Auf eine gepflegte Version wechseln%s.", v.Cycle, svc.Product, since, newest(s, slug)), Evidence: ev})
 		case "eol_soon":
 			out = append(out, rules.Finding{Rule: "version.eol_soon", Key: key, Severity: rules.Medium, Title: name + " verliert bald den Support",
-				Detail: fmt.Sprintf("Die Release-Linie %s von %s endet am %s. Das Update auf eine gepflegte Linie einplanen (aktuell %s).", v.Cycle, svc.Product, v.EOLDate, orDash(latestOf(s, slug))), Evidence: ev})
+				Detail: fmt.Sprintf("Die Release-Linie %s von %s endet am %s. Das Update auf eine gepflegte Linie einplanen%s.", v.Cycle, svc.Product, day(v.EOLDate), newest(s, slug)), Evidence: ev})
 		case "outdated":
 			out = append(out, rules.Finding{Rule: "version.outdated", Key: key, Severity: rules.Low, Title: name + ": Update verfügbar",
 				Detail: fmt.Sprintf("In der Release-Linie %s ist %s aktuell. Beim nächsten Wartungsfenster nachziehen.", v.Cycle, v.Latest), Evidence: ev})
@@ -411,9 +411,18 @@ func firstNonEmpty(v ...string) string {
 	return ""
 }
 
-func orDash(s string) string {
-	if s == "" {
-		return "–"
+// newest names the version to go to, when the feed knows one.
+func newest(s *Service, slug string) string {
+	if v := latestOf(s, slug); v != "" {
+		return " (aktuell " + v + ")"
 	}
-	return s
+	return ""
+}
+
+// day writes a date of the feed the way a person here reads it.
+func day(iso string) string {
+	if t, err := time.Parse("2006-01-02", iso); err == nil {
+		return t.Format("02.01.2006")
+	}
+	return iso
 }

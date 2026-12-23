@@ -32,12 +32,14 @@ import { SourceLogs } from "@/components/source-logs"
 import { SourceStatusCard } from "@/components/source-card"
 import { DeviceLogs } from "@/components/syslog-view"
 import { Waiting } from "@/components/waiting"
-import { fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
+import { count, fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 export default function DevicePage() {
   const { id = "" } = useParams()
   const [params, setParams] = useSearchParams()
   const qc = useQueryClient()
+  const admin = useAdmin()
   const q = useQuery({ queryKey: ["device", id], queryFn: () => get<DeviceDetail>(`/api/devices/${id}`) })
   // An application that reports itself has its logs where a device has its overview.
   const asked = params.get("tab") || (q.data?.source ? "logs" : "uebersicht")
@@ -63,7 +65,7 @@ export default function DevicePage() {
     { id: "name", header: "Dienst", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="flex items-center gap-2"><Guard s={row.original} />{row.original.Name || "–"}{row.original.New && <Badge variant="outline" className="ml-2 border-primary/40 text-primary">neu</Badge>}{row.original.GoneAt && <Badge variant="secondary" className="ml-2">weg</Badge>}</span> },
     { id: "product", header: "Produkt", accessorFn: (r) => `${r.Product} ${r.Version}`, cell: ({ row }) => <span>{row.original.Product ? <>{row.original.Product}{row.original.Version && <span className="font-mono text-xs text-muted-foreground"> {row.original.Version}</span>}</> : <span className="text-muted-foreground">–</span>}</span> },
     { id: "banner", header: "Meldet sich als", accessorFn: (r) => r.Title || r.Banner, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="line-clamp-2 max-w-md break-words whitespace-normal text-muted-foreground" title={String(getValue() || "")}>{String(getValue() || "–")}</span> },
-    { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", meta: { className: "hidden md:table-cell" }, cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${-days} Tagen` : `läuft in ${days} Tagen ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
+    { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", meta: { className: "hidden md:table-cell" }, cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${count(-days, "Tag", "Tagen")}` : days === 0 ? "läuft binnen 24 h ab" : `läuft in ${count(days, "Tag", "Tagen")} ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
     { id: "seen", header: "Offen seit", accessorFn: (r) => r.FirstSeen, meta: { className: "hidden md:table-cell" }, cell: ({ row }) => <span className="text-muted-foreground">{fmtShort(row.original.FirstSeen)}</span> },
   ]
   if (!d) return <Waiting q={q} className="h-64" />
@@ -81,15 +83,15 @@ export default function DevicePage() {
         title={<><Sign tone={!dev.Monitored ? "plain" : dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : "plain"} className="size-11 rounded-xl [&>svg]:size-6"><DeviceMark kind={dev.Kind} vendor={dev.Vendor} className="size-6" /></Sign>{dev.Name}</>}
         extra={<>{dev.Monitored && <StateBadge cls={dev.StateClass} label={dev.StateLabel} />}{dev.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}{dev.IsBox && <Badge variant="secondary">diese Box</Badge>}{src && <Badge variant="outline">meldet sich selbst</Badge>}{dev.Ignored && <Badge variant="secondary">ignoriert</Badge>}</>}
         sub={<span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{dev.KindLabel} · <ConnectIP ip={dev.IP} ways={ways} />{!src && dev.Vendor && <> · {dev.Vendor}</>}</span>}
-        actions={!dev.IsBox && !src && <>
+        actions={!dev.IsBox && <>
           <label className="flex min-h-8 items-center gap-2 text-sm font-medium">Beobachten<Switch checked={dev.Monitored} disabled={!dev.IP || act.isPending} onCheckedChange={watch} /></label>
-          <DropdownMenu>
+          {!src && <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Mehr zu diesem Gerät"><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               {host && <DropdownMenuItem asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Prüfung einstellen</Link></DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => act.mutate({ path: `/api/devices/${dev.ID}/ignore`, form: { ignored: dev.Ignored ? "0" : "1" } })}>{dev.Ignored ? <Eye /> : <EyeOff />}{dev.Ignored ? "Nicht mehr ignorieren" : "Ignorieren"}</DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </>} />
 
       <StatGrid>
@@ -100,7 +102,7 @@ export default function DevicePage() {
           <StatCard icon={HeartPulse} label="Zustand" value={dev.IsBox ? "unsere Box" : dev.Monitored ? dev.StateLabel : dev.GoneAt ? "weg" : "im Netz"} tone={dev.Monitored ? (dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : undefined) : undefined}
             line={host && !host.State.Since.startsWith("0001") ? <>seit <Ago t={host.State.Since} bare /></> : <>gesehen <Ago t={dev.GoneAt ?? dev.LastSeen} /></>} />
           <StatCard icon={History} label="Letzte 24 h" value={host ? share(host.Avail.Pct) : "–"} tone={host && host.Avail.Pct >= 0 && host.Avail.Pct < 90 ? "bad" : undefined} bar={host && host.Avail.Rounds ? [{ n: host.Avail.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: host.Avail.Rounds - host.Avail.Failed, tone: "ok", label: "beantwortet" }] : undefined} line={!host ? "nicht beobachtet" : host.Avail.Rounds ? `${host.Avail.Failed} von ${n(host.Avail.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
-          <StatCard icon={Network} label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || "noch kein Scan"} />
+          <StatCard icon={Network} label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || (d.site.ScanEnabled ? "noch nichts gefunden" : "noch kein Scan")} />
         </>}
         <StatCard icon={Activity} label="Ereignisse 24 h" value={d.events?.length ?? 0} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.events?.[0] ? <>{d.events[0].Title} <Ago t={d.events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
@@ -132,7 +134,7 @@ export default function DevicePage() {
             </CardContent>
           </Card>
           {src?.status && <SourceStatusCard s={src.status} />}
-          {!src && !dev.IsBox && (host ? (
+          {!dev.IsBox && (host ? (
             <Card>
               <CardHead title="Erreichbarkeit" sub="je Stunde" action={<Button size="sm" variant="outline" asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Einstellen</Link></Button>} />
               <CardContent className="flex flex-col gap-4"><Hours hours={host.Avail.Hours} />
@@ -142,7 +144,7 @@ export default function DevicePage() {
                 {host.Suppressed && <Fact k="Meldet gerade nicht">{why(host.Suppressed, host.QuietUntil)}</Fact>}
               </CardContent>
             </Card>
-          ) : (
+          ) : !src && (
             <Empty className="border py-10"><EmptyHeader><EmptyMedia variant="icon"><Radar /></EmptyMedia><EmptyTitle>Wird nicht beobachtet</EmptyTitle></EmptyHeader><Button size="sm" disabled={!dev.IP || act.isPending} onClick={() => watch(true)}><Eye />Beobachten</Button></Empty>
           ))}
         </TabsContent>
@@ -154,7 +156,7 @@ export default function DevicePage() {
         <TabsContent value="dienste" className="mt-4">
           {(d.services ?? []).length > 0
             ? <DataTable columns={svcCols} data={d.services ?? []} rowClass={(r) => r.GoneAt ? "opacity-60" : ""} initialSort={[{ id: "port", desc: false }]} emptyTitle="Nichts gefunden" />
-            : <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Network /></EmptyMedia><EmptyTitle>Noch kein Scan</EmptyTitle></EmptyHeader><Button size="sm" variant="outline" asChild><Link to={`/sites/${d.site.ID}?tab=technik`}>Scan am Standort einschalten</Link></Button></Empty>}
+            : <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Network /></EmptyMedia><EmptyTitle>{d.site.ScanEnabled ? "Noch nichts gefunden" : "Noch kein Scan"}</EmptyTitle></EmptyHeader><Button size="sm" variant="outline" asChild><Link to={`/sites/${d.site.ID}?tab=technik`}>{admin && !d.site.ScanEnabled ? "Scan am Standort einschalten" : "Am Standort ansehen"}</Link></Button></Empty>}
         </TabsContent>
         <TabsContent value="logs" className="mt-4">
           {src ? <SourceLogs deviceId={id} note={d.logsNote} /> : <DeviceLogs siteId={d.site.ID} refId={id} on={!!d.site.SyslogEnabled} has={d.hasLogs} />}

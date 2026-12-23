@@ -19,7 +19,7 @@ export default function TenantsPage() {
     { id: "name", header: "Kunde", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="font-medium">{row.original.Name}</span> },
     { id: "state", header: "Zustand", accessorFn: (r) => (r.attention ? r.attention + 1 : r.boxes ? 1 : 0), cell: ({ row }) => { const r = row.original; return r.attention ? <StateBadge cls="down" label={count(r.attention, "Störung", "Störungen")} /> : r.boxes ? <StateBadge cls="ok" label="online" /> : <Badge variant="secondary">keine Box</Badge> } },
     { id: "sites", header: "Standorte", accessorFn: (r) => r.sites, meta: { align: "right", ...quiet } },
-    { id: "boxes", header: "Boxen", accessorFn: (r) => r.boxesOnline, meta: quiet, cell: ({ row }) => <Cells parts={[{ n: row.original.boxes - row.original.boxesOnline - row.original.boxesHeld, tone: "bad", label: "schweigt" }, { n: row.original.boxesOnline, tone: "ok", label: "online" }, { n: row.original.boxesHeld, tone: "rest", label: "in Ruhezeit" }]} /> },
+    { id: "boxes", header: "Boxen", accessorFn: (r) => r.boxesOnline, meta: quiet, cell: ({ row }) => <Cells parts={[{ n: row.original.boxes - row.original.boxesOnline - row.original.boxesHeld, tone: "bad", label: "schweigt" }, { n: row.original.boxesOnline, tone: "ok", label: "online" }, { n: row.original.boxesHeld, tone: "rest", label: "Ruhezeit oder Wartung" }]} /> },
     { id: "hosts", header: "Beobachtet", accessorFn: (r) => r.hosts, meta: quiet, cell: ({ row }) => <Cells parts={watched({ up: row.original.up, down: row.original.down, quiet: row.original.quiet, total: row.original.hosts })} /> },
     { id: "devices", header: "Geräte", accessorFn: (r) => r.devices, meta: { align: "right", ...quiet } },
   ]

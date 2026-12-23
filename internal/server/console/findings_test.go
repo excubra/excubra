@@ -228,6 +228,9 @@ func TestAFindingThatGotWorseIsOpenAgain(t *testing.T) {
 	if known, todo := decided(); known != 0 || todo != 1 {
 		t.Fatalf("list after it got worse: known %d, to decide %d", known, todo)
 	}
+	if _, _, body := f.getJSON("/api/me"); !strings.Contains(body, `"Findings":1`) {
+		t.Fatalf("the side bar does not count a finding that got worse: %s", body)
+	}
 
 	// back in the network: nothing to say about it
 	_, _, _, err = f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:50", IP: "10.0.0.50"}, now)
@@ -284,4 +287,39 @@ func TestTheSideBarCountsWhatIsLeftToDo(t *testing.T) {
 	if n := left(); n != 2 {
 		t.Fatalf("one of three is acknowledged, the side bar says %d", n)
 	}
+}
+
+// The cards of a site say how many findings are open, in red and as a link to them: what
+// somebody has acknowledged is not among them.
+func TestTheCardsOfASiteCountWhatIsLeftToDo(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	now := time.Now()
+	cards := []struct{ connector, rule, path, field string }{
+		{"scan", "scan.telnet", "/api/sites/site_x/scan", "findings"},
+		{"signal", "signal.dns_blocklist", "/api/sites/site_x/scan", "signals"},
+		{"signal", "signal.dns_blocklist", "/api/sites/site_x/dns", "findings"},
+		{"ki", "ki.hinweis", "/api/sites/site_x/ai", "findings"},
+	}
+	for _, c := range cards {
+		must(t, f.st.UpsertFinding(context.Background(), store.Finding{ID: "fnd_" + c.connector, TenantID: "ten_x", SiteID: "site_x", ConnectorID: c.connector, Rule: c.rule, Key: "a", Severity: "high", Title: "x"}, now))
+	}
+	check := func(want float64) {
+		t.Helper()
+		for _, c := range cards {
+			status, _, body := f.getJSON(c.path)
+			var d map[string]any
+			if status != 200 || json.Unmarshal([]byte(body), &d) != nil || d[c.field] != want {
+				t.Errorf("%s says %s = %v, want %v", c.path, c.field, d[c.field], want)
+			}
+		}
+	}
+	check(1)
+	for _, id := range []string{"fnd_scan", "fnd_signal", "fnd_ki"} {
+		if status, body := f.postJSON("/api/ack", url.Values{"kind": {"finding"}, "id": {id}, "since": {now.UTC().Format(time.RFC3339)}}, f.csrf); status != 200 {
+			t.Fatalf("ack: %d %s", status, body)
+		}
+	}
+	check(0)
 }

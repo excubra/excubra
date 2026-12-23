@@ -22,5 +22,6 @@ export function Ago({ t, bare }: { t?: string | null; bare?: boolean }) {
   else if (s < 3600) out = `${Math.floor(s / 60)} min`
   else if (s < 172800) out = `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`
   else out = `${Math.floor(s / 86400)} Tagen` // dative: it is always read as "vor …" or "in …"
-  return <>{bare ? out : d < 0 ? `in ${out}` : `vor ${out}`}</>
+  const words = bare ? out : d < 0 ? `in ${out}` : `vor ${out}`
+  return <>{words.replaceAll(" ", "\u00a0")}</>
 }

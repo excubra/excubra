@@ -146,7 +146,7 @@ export function TokensPage() {
   const nameOf = (id: string) => tenants.find((t) => t.ID === id)?.Name ?? id
   const made = (r: { token?: string; message: string }, n: string) => { setFresh({ name: n, token: r.token ?? "" }); qc.invalidateQueries({ queryKey: ["tokens"] }); return r }
   const cols: ColumnDef<TokenRow, unknown>[] = [
-    { id: "name", header: "Name", accessorFn: (r) => r.name, cell: ({ row }) => <span className="flex items-center gap-2 font-medium">{row.original.name}{row.original.deviceId && <Link to={`/devices/${row.original.deviceId}?tab=logs`}><Badge variant="outline">Quelle</Badge></Link>}</span> },
+    { id: "name", header: "Name", accessorFn: (r) => r.name, cell: ({ row }) => <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium wrap-anywhere whitespace-normal">{row.original.name}{row.original.deviceId && <Link to={`/devices/${row.original.deviceId}?tab=logs`}><Badge variant="outline">Quelle</Badge></Link>}</span> },
     { id: "state", header: "Zustand", accessorFn: (r) => (r.revokedAt ? "widerrufen" : "aktiv"), cell: ({ getValue }) => String(getValue()) === "aktiv" ? <StateBadge cls="ok" label="aktiv" /> : <Badge variant="secondary">widerrufen</Badge> },
     { id: "tenants", header: "Darf", accessorFn: (r) => r.deviceId ? "nur melden" : r.tenants.includes("*") ? "alle Kunden lesen" : r.tenants.map(nameOf).join(", ") + " lesen", meta: quiet, cell: ({ getValue }) => <Quiet>{String(getValue())}</Quiet> },
     { id: "used", header: "Zuletzt benutzt", accessorFn: (r) => r.lastUsed ?? "", meta: quiet, cell: ({ getValue }) => <Quiet>{getValue() ? <Ago t={String(getValue())} /> : "nie"}</Quiet> },
@@ -209,7 +209,7 @@ export function WebhooksPage() {
     ) },
   ]
   const create = (trigger: ReactNode) => (
-    <FormDialog trigger={trigger} title="Neues Ziel" submit="Anlegen" ready={!!v.name.trim() && /^https?:\/\/./.test(v.url)} hint="Jeder Zustandswechsel geht signiert an diese Adresse, bei Fehlern wiederholt bis zu 24 Stunden." onOpen={() => setV({ name: "", url: "" })}
+    <FormDialog trigger={trigger} title="Neues Ziel" submit="Anlegen" ready={!!v.name.trim() && !!v.url.trim()} hint="Jeder Zustandswechsel geht signiert an diese Adresse, bei Fehlern wiederholt bis zu 24 Stunden." onOpen={() => setV({ name: "", url: "" })}
       onSubmit={async () => { const r = await post<{ message: string; secret?: string }>("/api/webhooks", v); setFresh({ name: v.name, secret: r.secret ?? "" }); qc.invalidateQueries({ queryKey: ["webhooks"] }); return r }}>
       <Field id="w-name" label="Name"><Input id="w-name" autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="CRM" /></Field>
       <Field id="w-url" label="Adresse"><Input id="w-url" type="url" inputMode="url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="https://crm.example/hook" /></Field>
@@ -345,7 +345,7 @@ export function AuditPage() {
   const admin = useAdmin()
   const q = useQuery({ queryKey: ["audit"], queryFn: () => get<AuditRow[]>("/api/audit", { limit: "500" }) })
   const cols: ColumnDef<AuditRow, unknown>[] = [
-    { id: "action", header: "Was", accessorFn: (r) => auditWords(r.Action).label, cell: ({ row }) => { const w = auditWords(row.original.Action); return <span className="flex items-center gap-2 font-medium" title={row.original.Action}><w.icon className="size-4 shrink-0 text-muted-foreground" /><span>{w.label}<span className="block text-xs font-normal text-muted-foreground md:hidden">{fmtShort(row.original.At)}</span></span></span> } },
+    { id: "action", header: "Was", accessorFn: (r) => auditWords(r.Action).label, cell: ({ row }) => { const w = auditWords(row.original.Action); return <span className="flex items-center gap-2 font-medium" title={row.original.Action}><w.icon className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 whitespace-normal">{w.label}<span className="block text-xs font-normal text-muted-foreground md:hidden">{fmtShort(row.original.At)} · {actorName(row.original.Actor)}</span></span></span> } },
     { id: "target", header: "Woran", accessorFn: (r) => r.TargetName || r.Target, cell: ({ row }) => { const r = row.original; const name = <span title={r.Target} className={`line-clamp-2 max-w-md whitespace-normal ${r.TargetName ? "break-words" : "font-mono text-xs break-all"}`}>{r.TargetName || r.Target || "–"}</span>; return r.TargetHref && (admin || !needsAdmin(r.TargetHref)) ? <Link className="underline underline-offset-2" to={r.TargetHref}>{name}</Link> : name } },
     { id: "actor", header: "Wer", accessorFn: (r) => actorName(r.Actor), meta: quiet, cell: ({ row }) => <span title={row.original.Actor}>{actorName(row.original.Actor)}</span> },
     { id: "at", header: "Wann", accessorFn: (r) => r.At, meta: quiet, cell: ({ getValue }) => <Quiet>{fmtShort(String(getValue()))}</Quiet> },

@@ -33,7 +33,7 @@ export function CanaryCard({ siteId }: { siteId: string }) {
         action={!admin ? <OnOff on={d.canary} /> : <Switch checked={d.canary} aria-label="Live-Erkennung" disabled={!d.hasBox || m.isPending} onCheckedChange={(on) => m.mutate(on)} />} />
       <CardContent className="grid gap-2">
         <Fact k="Köder">{armed.length > 0 ? <span className="flex flex-wrap gap-1">{armed.map((p) => <Badge key={p} variant="secondary" title={`Port ${p}`}>{decoyNames[p] ?? p}</Badge>)}</span> : d.canary && d.hasBox ? "noch keine gemeldet" : "–"}</Fact>
-        <Fact k="Befunde"><FindingsLink n={d.signals} site={siteId} /></Fact>
+        <Fact k="Befunde"><FindingsLink n={d.signals} site={siteId} only="regel=signal." /></Fact>
       </CardContent>
     </Card>
   )

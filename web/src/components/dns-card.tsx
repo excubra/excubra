@@ -66,7 +66,7 @@ export function DNSCard({ siteId }: { siteId: string }) {
           <Fact k="Heute">{today ? <>{n(today.Queries)} Anfragen, {n(today.Blocked)} geblockt{today.Failed ? <span className="text-destructive">, {n(today.Failed)} ohne Antwort</span> : null}</> : "–"}</Fact>
           <Fact k="Liste">{d.listOff ? "auf diesem Server aus" : d.list.stale || !d.list.domains ? (admin ? <Link className="text-destructive underline underline-offset-2" to="/settings">{d.list.domains ? "veraltet" : "fehlt"}</Link> : <span className="text-destructive">{d.list.domains ? "veraltet" : "fehlt"}</span>) : <>{n(d.list.domains)} Domains, Stand <Ago t={d.list.fetchedAt} /></>}</Fact>
         </>}
-        <Fact k="Befunde"><FindingsLink n={d.findings} site={siteId} /></Fact>
+        <Fact k="Befunde"><FindingsLink n={d.findings} site={siteId} only="regel=signal.dns_" /></Fact>
       </CardContent>
     </Card>
   )

@@ -99,7 +99,7 @@ func (s *Server) apiSiteAI(w http.ResponseWriter, r *http.Request) {
 			v.History = append(v.History, bv)
 		}
 	}
-	if open, err := s.Store.OpenFindings(ctx, site.TenantID); err == nil {
+	if open, err := s.leftToDo(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID == siteID && f.ConnectorID == "ki" {
 				v.Findings++

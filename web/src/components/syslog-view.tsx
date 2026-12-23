@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { get, type SiteSyslog, type SyslogBars, type SyslogLine, type SyslogPage } from "@/lib/api"
 import { count, fmtDateTime, n } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 import { cn } from "@/lib/utils"
 
 // The logs a device sends to the box (ADR-0030): newest first, live while somebody looks.
@@ -145,6 +146,7 @@ function Line({ l, days }: { l: SyslogLine; days: boolean }) {
 
 /** The tab on a device's page; until something came it says what is missing. */
 export function DeviceLogs({ siteId, refId, on, has }: { siteId: string; refId: string; on: boolean; has: boolean }) {
+  const admin = useAdmin()
   const site = useQuery({ queryKey: ["site-syslog", siteId], queryFn: () => get<SiteSyslog>(`/api/sites/${siteId}/syslog`), enabled: on && !has, refetchInterval: 15_000 })
   if (has || site.data?.senders.some((s) => s.ref === refId)) return <LogView siteId={siteId} refId={refId} />
   const s = site.data
@@ -155,7 +157,7 @@ export function DeviceLogs({ siteId, refId, on, has }: { siteId: string; refId: 
         <EmptyTitle>{on ? "Dieses Gerät schickt noch nichts" : "Geräte-Logs sind hier aus"}</EmptyTitle>
         {on && s?.address && <EmptyDescription>Am Gerät als Syslog-Server eintragen: <span className="inline-flex items-center gap-1 font-mono text-foreground">{s.address}<CopyId id={s.address} label="Adresse" /></span> Port {s.port}</EmptyDescription>}
       </EmptyHeader>
-      <Button size="sm" variant="outline" asChild><Link to={`/sites/${siteId}?tab=technik`}>{on ? "Am Standort ansehen" : "Am Standort einschalten"}</Link></Button>
+      <Button size="sm" variant="outline" asChild><Link to={`/sites/${siteId}?tab=technik`}>{on || !admin ? "Am Standort ansehen" : "Am Standort einschalten"}</Link></Button>
     </Empty>
   )
 }

@@ -26,13 +26,13 @@ export default function FindingsPage() {
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const q = useQuery({ queryKey: ["findings"], queryFn: () => get<FindingsData>("/api/findings"), refetchInterval: 60_000 })
-  const sev = params.get("sev") ?? "", site = params.get("site") ?? "", kind = params.get("art") ?? "", seen = params.get("quittiert") === "1"
+  const sev = params.get("sev") ?? "", site = params.get("site") ?? "", rule = params.get("regel") ?? "", kind = params.get("art") ?? "", seen = params.get("quittiert") === "1"
   const set = (k: string, v: string) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
   const [filter, setFilter] = useState("")
   const d = q.data
   const refresh = () => { for (const k of ["findings", "me", "sites"]) qc.invalidateQueries({ queryKey: [k] }) }
 
-  const here = useMemo(() => (d?.open ?? []).filter((f) => !site || f.siteId === site), [d, site])
+  const here = useMemo(() => (d?.open ?? []).filter((f) => (!site || f.siteId === site) && f.rule.startsWith(rule)), [d, site, rule])
   const open = useMemo(() => here.filter((f) => !f.ack), [here])
   const acked = here.length - open.length
   // what there is of each kind, the most common first: a picture to pick from
@@ -55,7 +55,7 @@ export default function FindingsPage() {
     }).sort((a, b) => b.high - a.high || b.items.length - a.items.length || a.name.localeCompare(b.name, "de"))
   }, [items])
 
-  const narrowed = !!(filter.trim() || sev || kind || site || seen)
+  const narrowed = !!(filter.trim() || sev || kind || site || rule || seen)
   const { isOpen, toggle, setAll } = useGroups(narrowed || groups.length === 1 ? groups.map((g) => g.id) : groups.filter((g) => g.high > 0).map((g) => g.id))
   const ids = groups.map((g) => g.id)
   const allOpen = ids.length > 0 && ids.every(isOpen)
@@ -80,6 +80,7 @@ export default function FindingsPage() {
           <ToggleGroupItem value="open">Offen</ToggleGroupItem><ToggleGroupItem value="ack">Quittiert</ToggleGroupItem>
         </ToggleGroup>
         {site && <Button variant="secondary" size="sm" onClick={() => set("site", "")}>{here[0]?.site || "Standort"}<X /></Button>}
+        {rule && <Button variant="secondary" size="sm" onClick={() => set("regel", "")}>{here[0]?.source || "Quelle"}<X /></Button>}
         {sev && <Button variant="secondary" size="sm" onClick={() => set("sev", "")}>{LEVELS.find((l) => l.key === sev)?.label}<X /></Button>}
       </div>
       {(kinds.length > 1 || kind) && (

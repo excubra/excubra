@@ -64,7 +64,7 @@ func (s *Server) apiSiteDNS(w http.ResponseWriter, r *http.Request) {
 	if days, err := s.Store.DNSDays(ctx, siteID, 14); err == nil && days != nil {
 		v.Days = days
 	}
-	if open, err := s.Store.OpenFindings(ctx, site.TenantID); err == nil {
+	if open, err := s.leftToDo(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID == siteID && strings.HasPrefix(f.Rule, "signal.dns_") {
 				v.Findings++

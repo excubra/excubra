@@ -71,7 +71,7 @@ func (s *Server) apiOutpost(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	open, err := s.Store.OpenFindings(ctx, "")
+	open, err := s.leftToDo(ctx, "")
 	if err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
@@ -119,7 +119,7 @@ type scanView struct {
 	HasBox   bool              `json:"hasBox"`
 	Canary   bool              `json:"canary"`  // the live detection switch (ADR-0018 §7)
 	Armed    []int             `json:"armed"`   // decoy ports the box reports as listening
-	Signals  int               `json:"signals"` // open findings from the live detection
+	Signals  int               `json:"signals"` // findings of the live detection, like every number here without the acknowledged ones
 	Last     *store.ScanRound  `json:"last"`
 	Rounds   []store.ScanRound `json:"rounds"`
 	Services int               `json:"services"` // open services on the site's devices
@@ -209,7 +209,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		v.Devices = len(devs)
 	}
 	v.Published = s.publishedCount(ctx, site.TenantID, siteID)
-	if open, err := s.Store.OpenFindings(ctx, site.TenantID); err == nil {
+	if open, err := s.leftToDo(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID != siteID {
 				continue

@@ -52,7 +52,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
                 ))}
               </ol>
             ) : <p className="text-sm text-muted-foreground">Nichts Dringendes.</p>}
-            {d.findings > 0 && <Button size="sm" variant="outline" className="self-start" asChild><Link to={`/findings?site=${siteId}`}>{count(d.findings, "Befund der KI", "Befunde der KI")}</Link></Button>}
+            {d.findings > 0 && <Button size="sm" variant="outline" className="self-start" asChild><Link to={`/findings?site=${siteId}&regel=ki.`}>{count(d.findings, "Befund der KI", "Befunde der KI")}</Link></Button>}
           </CardContent>
         ) : (
           <CardContent className="text-sm text-muted-foreground">{!d.available ? "Kein KI-Anbieter eingerichtet." : d.scope !== "facts" ? "Für diesen Kunden aus." : "Noch keine Einschätzung."}</CardContent>

@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Dot, StateBadge } from "@/components/status"
 import { useNow } from "@/hooks/use-now"
+import { count } from "@/lib/format"
 
 // What the box read from a Proxmox VE (ADR-0027): nodes, guests, storages and
 // backups as a person asks about them — which guest is backed up, since when,
@@ -107,7 +108,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
         {b?.coverage === "known" && <Badge variant="outline" className={b.uncovered ? "border-destructive/40 text-destructive" : "border-primary/40 text-primary"}>{b.uncovered ? `${b.uncovered} ohne Sicherungsauftrag` : "alle in einem Sicherungsauftrag"}</Badge>}
       </div>
 
-      <Section title="Gäste" hint={f.guests_cut ? `die ersten ${guests.length} von ${f.guests_total}, laufende zuerst` : f.templates ? `${f.templates} Vorlagen nicht aufgeführt` : undefined}>
+      <Section title="Gäste" hint={f.guests_cut ? `die ersten ${guests.length} von ${f.guests_total}, laufende zuerst` : f.templates ? `${count(f.templates, "Vorlage", "Vorlagen")} nicht aufgeführt` : undefined}>
         {guests.length === 0 ? <p className="text-sm text-muted-foreground">keine</p> : (
           <Table head={["ID", "Name", "Art", "Knoten", "Zustand", "Sicherung", "Netzwerkkarte"]}>
             {guests.map((g) => (
@@ -171,7 +172,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
         </Section>
 
         {(disks.length > 0 || pools.length > 0) && (
-          <Section title="Platten und Pools" hint={quietDisks > 0 && badDisks.length > 0 ? `${quietDisks} weitere Platten unauffällig` : undefined}>
+          <Section title="Platten und Pools" hint={quietDisks > 0 && badDisks.length > 0 ? `${count(quietDisks, "weitere Platte", "weitere Platten")} unauffällig` : undefined}>
             <Table head={["", "Knoten", "Zustand", "Verbraucht / belegt"]}>
               {pools.map((p) => (
                 <tr key={`${p.node}/${p.pool}`} className="border-t">

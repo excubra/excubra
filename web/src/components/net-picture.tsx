@@ -23,7 +23,7 @@ function Wire({ tone, rest }: { tone: Tone; rest?: string }) {
 
 function Station({ to, sign, name, line }: { to?: string; sign: ReactNode; name: string; line?: ReactNode }) {
   const body = <>{sign}<span className="w-full truncate text-sm font-medium" title={name}>{name}</span>{line && <span className="w-full truncate text-xs text-muted-foreground">{line}</span>}</>
-  const cls = "flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg p-1.5 text-center sm:w-28"
+  const cls = "flex w-24 shrink-0 flex-col items-center gap-1 rounded-lg py-1.5 text-center sm:w-28 sm:px-1.5"
   return to ? <Link to={to} className={cn(cls, "outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50")}>{body}</Link> : <div className={cls}>{body}</div>
 }
 
@@ -49,7 +49,7 @@ export function NetPicture({ d, kind, onKind }: { d: SiteData; kind: string; onK
           <Station to={`/devices/${gate.ID}`} sign={<Sign tone={gateTone} className="size-11 [&>svg]:size-5"><DeviceMark kind={gate.Kind} vendor={gate.Vendor} className="size-5" /></Sign>} name={gate.Name} line={gate.IP} />
           <Wire tone={online ? "ok" : gone} rest={held} />
         </>}
-        <Station to={`/boxes/${d.Box.ID}`} sign={<Sign tone={online ? "ok" : gone} className="size-11"><Mark className="size-6" /></Sign>} name={d.Box.Role === "outpost" ? "Außenposten" : "EX0-Box"} line={online ? d.Box.LANIP || "online" : held ? `ruht bis ${fmtClock(d.Box.HeldUntil)}` : <span className="text-destructive">schweigt</span>} />
+        <Station to={`/boxes/${d.Box.ID}`} sign={<Sign tone={online ? "ok" : gone} className="size-11"><Mark className="size-6" /></Sign>} name={d.Box.Role === "outpost" ? "Außenposten" : "EX0-Box"} line={online ? d.Box.LANIP || "online" : held ? (held === "maintenance" ? "in Wartung" : `ruht bis ${fmtClock(d.Box.HeldUntil)}`) : <span className="text-destructive">schweigt</span>} />
       </div>
       {kinds.length > 0 && <>
         <span aria-hidden="true" className={cn("hidden @4xl/main:mt-[26px] @4xl/main:block @4xl/main:mr-2 @4xl/main:-ml-7 @4xl/main:h-0 @4xl/main:w-10 @4xl/main:border-t-2", online ? "border-primary/60" : "border-dashed border-muted-foreground/40")} />

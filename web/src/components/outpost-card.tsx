@@ -16,7 +16,7 @@ export function OutpostCard() {
   if (!d) return <Waiting q={q} className="h-36" />
   return (
     <Card>
-      <CardHead icon={SatelliteDish} title="Blick von außen" hint="Ein Außenposten steht im Internet und sieht auf die öffentlichen Adressen der Kunden, deren Außenansicht an ist. In dem Netz, in dem er selbst steht, sucht er nicht: kein Scan, keine Köder, kein DNS-Sensor. Beobachten kann er dort jedes Gerät." />
+      <CardHead icon={SatelliteDish} title="Außenansicht" hint="Ein Außenposten steht im Internet und sieht auf die öffentlichen Adressen der Kunden, deren Außenansicht an ist. In dem Netz, in dem er selbst steht, sucht er nicht: kein Scan, keine Köder, kein DNS-Sensor. Beobachten kann er dort jedes Gerät." />
       <CardContent>
         {d.targets.length === 0 ? <p className="text-sm text-muted-foreground">Noch keine Adresse. Einschalten: am Standort des Kunden unter Technik, Außenansicht.</p> : (
           <ul className="divide-y">
@@ -25,7 +25,7 @@ export function OutpostCard() {
                 <span className="min-w-0 flex-1 basis-48 @max-xl/main:basis-full"><Link to={`/sites/${t.siteId}?tab=technik`} className="block truncate font-medium hover:underline">{t.tenant}</Link><span className="block truncate text-xs text-muted-foreground">{t.site} · <span className="font-mono">{t.ip}</span></span></span>
                 <span className="text-xs text-muted-foreground @max-xl/main:order-last">{t.last ? <Ago t={t.last} /> : "noch nicht geprüft"}</span>
                 <span className="tabular-nums @xl/main:w-24 @xl/main:text-right">{t.deviceId && t.ports ? <Link to={`/devices/${t.deviceId}?tab=dienste`} className="underline underline-offset-2">{count(t.ports, "Port offen", "Ports offen")}</Link> : <span className="text-muted-foreground">{t.last ? "nichts offen" : "–"}</span>}</span>
-                {t.findings > 0 && <span className="@xl/main:w-24 @xl/main:text-right"><FindingsLink n={t.findings} site={t.siteId} say={t.findings === 1 ? "Befund" : "Befunde"} /></span>}
+                {t.findings > 0 && <span className="@xl/main:w-24 @xl/main:text-right"><FindingsLink n={t.findings} site={t.siteId} only="regel=wan." say={t.findings === 1 ? "Befund" : "Befunde"} /></span>}
               </li>
             ))}
           </ul>

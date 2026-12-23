@@ -1940,26 +1940,29 @@ func (s *Store) FindingsForDevice(ctx context.Context, deviceID string, resolved
 		ORDER BY resolved_at IS NOT NULL, CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, first_seen`, deviceID, ts(resolvedSince))
 }
 
-// OpenFindingCount counts the findings nobody has dealt with or acknowledged yet. An
-// acknowledgement that no longer covers its finding is none.
+// OpenFindingCount counts the findings nobody has dealt with or acknowledged yet. One that
+// got worse since counts again, as it does in Acks.
 func (s *Store) OpenFindingCount(ctx context.Context) (int, error) {
-	var n int
-	if err := s.main.QueryRowContext(ctx, `SELECT COUNT(*) FROM findings f WHERE resolved_at IS NULL
-		AND NOT EXISTS (SELECT 1 FROM acks WHERE kind = 'finding' AND target_id = f.id)`).Scan(&n); err != nil {
-		return 0, wrap("open findings", err)
-	}
-	lapsed, err := s.LapsedAcks(ctx)
+	acks, err := s.Acks(ctx)
 	if err != nil {
 		return 0, err
 	}
-	for _, a := range lapsed {
-		var open int
-		if err := s.main.QueryRowContext(ctx, `SELECT COUNT(*) FROM findings WHERE id = ? AND resolved_at IS NULL`, a.TargetID).Scan(&open); err != nil {
+	rows, err := s.main.QueryContext(ctx, `SELECT id FROM findings WHERE resolved_at IS NULL`)
+	if err != nil {
+		return 0, wrap("open findings", err)
+	}
+	defer func() { _ = rows.Close() }()
+	n := 0
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
 			return 0, wrap("open findings", err)
 		}
-		n += open
+		if _, acked := acks[AckFinding+"/"+id]; !acked {
+			n++
+		}
 	}
-	return n, nil
+	return n, wrap("open findings", rows.Err())
 }
 
 // PruneFindings deletes findings resolved before the cutoff.
