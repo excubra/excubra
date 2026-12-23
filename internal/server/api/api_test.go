@@ -459,3 +459,31 @@ func TestQuietTimesInTheStatusAPI(t *testing.T) {
 		t.Fatalf("half past seven: %v", outs)
 	}
 }
+
+// The CRM gets what became of a device, never the lines a device wrote (ADR-0030).
+func TestDeviceLogsAreNotInTheStatusAPI(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.heartbeat(true, true)
+	must(t, f.eng.SetSiteSyslog(ctx, "site_a", true, false, "test"))
+	site, err := f.st.Site(ctx, "site_a")
+	must(t, err)
+	box, err := f.st.Box(ctx, "box_1")
+	must(t, err)
+	res, err := f.eng.AbsorbSyslog(ctx, box, wire.SyslogBatch{Key: core.SyslogKey(site), Epoch: "abcdef0123456789", Seq: 1, Senders: []wire.SyslogSender{{IP: "192.168.1.1"}},
+		Lines: []wire.SyslogLine{{At: f.now.UnixMilli(), Host: "kanarie", App: "kanarie", Text: "kanarie: login of erika.muster failed"}}})
+	if err != nil || res.Stored != 1 {
+		t.Fatalf("the line is not in, this test would prove nothing: %+v %v", res, err)
+	}
+	for _, p := range []string{"/v1/tenants", "/v1/tenants/ten_a/sites", "/v1/tenants/ten_a/hosts", "/v1/tenants/ten_a/devices", "/v1/tenants/ten_a/events", "/v1/hosts/host_fw"} {
+		code, m := f.do("crm-secret", "GET", p, nil)
+		if b, _ := json.Marshal(m); code != 200 || strings.Contains(string(b), "kanarie") {
+			t.Errorf("%s: %d %s", p, code, b)
+		}
+	}
+	for _, p := range []string{"/v1/syslog", "/v1/tenants/ten_a/syslog", "/v1/tenants/ten_a/logs"} {
+		if code, _ := f.do("crm-secret", "GET", p, nil); code != 404 {
+			t.Errorf("%s answers %d", p, code)
+		}
+	}
+}
