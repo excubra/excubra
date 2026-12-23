@@ -103,6 +103,40 @@ func TestSummerTime(t *testing.T) {
 	}
 }
 
+// In the autumn night the hour from two to three comes twice, and a timetable means both;
+// in spring it does not come at all.
+func TestTheHourThatComesTwiceOrNever(t *testing.T) {
+	loc := berlin(t)
+	utc := func(m time.Month, d, h, min int) time.Time { return time.Date(2026, m, d, h, min, 0, 0, time.UTC) }
+	tests := map[string]struct {
+		from, to   string
+		night      time.Time // some time before the change
+		start, end time.Time // zero: nothing of it comes
+	}{
+		"autumn, all of the hour": {"02:00", "03:00", utc(10, 24, 22, 0), utc(10, 25, 0, 0), utc(10, 25, 2, 0)},
+		"autumn, begins in it":    {"02:30", "04:00", utc(10, 24, 22, 0), utc(10, 25, 0, 30), utc(10, 25, 3, 0)},
+		"autumn, ends in it":      {"01:00", "02:30", utc(10, 24, 22, 0), utc(10, 24, 23, 0), utc(10, 25, 1, 30)},
+		"autumn, around it":       {"01:00", "05:00", utc(10, 24, 22, 0), utc(10, 24, 23, 0), utc(10, 25, 4, 0)},
+		"spring, all of the hour": {"02:15", "02:45", utc(3, 28, 23, 0), time.Time{}, time.Time{}},
+		"spring, begins in it":    {"02:30", "04:00", utc(3, 28, 23, 0), utc(3, 29, 1, 0), utc(3, 29, 2, 0)},
+		"spring, ends in it":      {"01:00", "02:30", utc(3, 28, 23, 0), utc(3, 29, 0, 0), utc(3, 29, 1, 0)},
+	}
+	for name, c := range tests {
+		t.Run(name, func(t *testing.T) {
+			ss := Week{{Days: []int{7}, From: c.from, To: c.to}}.Spans(c.night, c.night.Add(24*time.Hour), loc)
+			if c.start.IsZero() {
+				if len(ss) != 0 {
+					t.Fatalf("spans = %v, want none", ss)
+				}
+				return
+			}
+			if len(ss) != 1 || !ss[0].From.Equal(c.start) || !ss[0].To.Equal(c.end) {
+				t.Fatalf("spans = %v, want %v to %v", ss, c.start.In(loc), c.end.In(loc))
+			}
+		})
+	}
+}
+
 func TestParseCleanText(t *testing.T) {
 	w, err := Parse(`[{"days":[5,1,2,2,3,4],"from":"07:00","to":"18:00"},{"days":[6],"from":"08:00","to":"12:00"}]`)
 	if err != nil {

@@ -855,3 +855,52 @@ func TestAnOldTokenKnowsItsCustomers(t *testing.T) {
 		t.Fatalf("%q %v", tok.Tenants, err)
 	}
 }
+
+// An application that could not reach the server for a night delivers its log late, into
+// a day the last backup has already copied. The next backup has it too.
+func TestABackupTakesWhatCameLate(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	night := time.Date(2026, 12, 20, 2, 30, 0, 0, time.UTC)
+	entry := func(eid string) LogEntry {
+		at := night.Add(-6 * time.Hour)
+		return LogEntry{DeviceID: "dev_1", EventID: eid, OccurredAt: at, ReceivedAt: at, Source: "portal", Kind: "auth.login"}
+	}
+	add := func(eid string) {
+		t.Helper()
+		_, err := s.AddLogs(ctx, "ten_a", []LogEntry{entry(eid)})
+		must(t, err)
+	}
+	add("in time")
+	dir := filepath.Join(t.TempDir(), "backup")
+	must(t, s.Backup(ctx, dir, night))
+	add("late")
+	must(t, s.Backup(ctx, dir, night.Add(24*time.Hour)))
+
+	r, err := Open(dir)
+	must(t, err)
+	defer r.Close()
+	got, err := r.Logs(ctx, "ten_a", "dev_1", night.Add(-24*time.Hour), night, "", 10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("the backup holds %d entries of that day (%v), want 2", len(got), err)
+	}
+}
+
+// What did not change since the last run is not copied again.
+func TestABackupLeavesTheRestAlone(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	night := time.Date(2026, 12, 20, 2, 30, 0, 0, time.UTC)
+	at := night.Add(-6 * time.Hour)
+	_, err := s.AddLogs(ctx, "ten_a", []LogEntry{{DeviceID: "dev_1", EventID: "e", OccurredAt: at, ReceivedAt: at, Source: "portal", Kind: "auth.login"}})
+	must(t, err)
+	dir := filepath.Join(t.TempDir(), "backup")
+	must(t, s.Backup(ctx, dir, night))
+	file := filepath.Join(dir, "tenants", "ten_a", DayOf(at)+".db")
+	before, err := os.Stat(file)
+	must(t, err)
+	must(t, s.Backup(ctx, dir, night.Add(24*time.Hour)))
+	if after, err := os.Stat(file); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("copied again without a reason (%v)", err)
+	}
+}

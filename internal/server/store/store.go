@@ -267,7 +267,9 @@ func (s *Store) Prune(keep time.Duration, now time.Time) ([]string, error) {
 
 // Backup writes a consistent snapshot of main.db into dir (VACUUM INTO) and copies
 // every day file older than today plus the PKI directory. Today's day files are
-// still being written and are left to the next run.
+// still being written and are left to the next run. A day that is there already is
+// copied again when something was written to it since: an application delivers its log
+// late when it could not reach the server.
 func (s *Store) Backup(ctx context.Context, dir string, now time.Time) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("store: %w", err)
@@ -289,24 +291,45 @@ func (s *Store) Backup(ctx context.Context, dir string, now time.Time) error {
 			if d >= today {
 				continue
 			}
-			db, err := s.day(t.Name(), d)
+			written, err := lastWrite(filepath.Join(s.dir, "tenants", t.Name(), d+".db"))
 			if err != nil {
-				return err
+				return fmt.Errorf("store: %w", err)
 			}
 			dst := filepath.Join(dir, "tenants", t.Name())
 			if err := os.MkdirAll(dst, 0o700); err != nil {
 				return fmt.Errorf("store: %w", err)
 			}
 			out := filepath.Join(dst, d+".db")
-			if _, err := os.Stat(out); err == nil {
-				continue // already backed up; past days never change
+			if have, err := os.Stat(out); err == nil && !written.After(have.ModTime()) {
+				continue // already backed up, and nothing came late
+			}
+			db, err := s.day(t.Name(), d)
+			if err != nil {
+				return err
 			}
 			if err := snapshot(ctx, db, out); err != nil {
 				return fmt.Errorf("store: backup %s/%s: %w", t.Name(), d, err)
 			}
+			// the copy is as old as what it was made from: a write during the copy is newer
+			if err := os.Chtimes(out, written, written); err != nil {
+				return fmt.Errorf("store: %w", err)
+			}
 		}
 	}
 	return copyDir(filepath.Join(s.dir, "ca"), filepath.Join(dir, "ca"))
+}
+
+// lastWrite is when a database file was last written to, its write-ahead log included.
+func lastWrite(path string) (time.Time, error) {
+	f, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := f.ModTime()
+	if wal, err := os.Stat(path + "-wal"); err == nil && wal.Size() > 0 && wal.ModTime().After(at) {
+		at = wal.ModTime()
+	}
+	return at, nil
 }
 
 // partSuffix marks a snapshot that is still being written.

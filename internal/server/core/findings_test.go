@@ -29,3 +29,39 @@ func TestAMonthKeepsItsResolvedFindings(t *testing.T) {
 		}
 	}
 }
+
+// Whoever pauses a connector closes its findings. The box learns of it with its next
+// configuration and sends its last reading once more before that: it changes nothing.
+func TestAPausedConnectorFindsNothing(t *testing.T) {
+	f := newEngine(t)
+	ctx := context.Background()
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "02:00:00:00:00:01", IP: "192.0.2.1"}, t0)
+	must(t, err)
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_1", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_1", DeviceID: dev.ID, Kind: wire.ConnectorFortiGate,
+		URL: "https://192.0.2.1", Sealed: "x", SealedAt: t0, IntervalS: 300, CreatedAt: t0}))
+	open := func() int {
+		t.Helper()
+		f.now = f.now.Add(time.Minute)
+		box, err := f.st.Box(ctx, "box_1")
+		must(t, err)
+		_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0"},
+			Connectors: []wire.ConnectorReport{{ID: "con_1", DeviceID: dev.ID, Kind: wire.ConnectorFortiGate, OK: true, CollectedAt: t0, Metrics: map[string]float64{"mem_pct": 97}}}})
+		must(t, err)
+		fs, err := f.st.OpenFindings(ctx, "ten_a")
+		must(t, err)
+		return len(fs)
+	}
+	if n := open(); n == 0 {
+		t.Fatal("the reading finds nothing, the test is worth nothing")
+	}
+	must(t, f.st.SetConnectorDisabled(ctx, "con_1", true))
+	_, err = f.st.ResolveConnectorFindings(ctx, "con_1", f.now)
+	must(t, err)
+	if n := open(); n != 0 {
+		t.Fatalf("%d findings of a connector that is paused, and nothing will ever close them", n)
+	}
+	must(t, f.st.SetConnectorDisabled(ctx, "con_1", false))
+	if n := open(); n == 0 {
+		t.Fatal("switched on again it finds nothing")
+	}
+}

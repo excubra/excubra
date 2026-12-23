@@ -110,3 +110,25 @@ func TestOldAcknowledgementsGetTheirMeasure(t *testing.T) {
 		t.Fatalf("an old acknowledgement does not lapse: %+v", lapsed)
 	}
 }
+
+// The number beside the menu counts what the list shows as open. A finding that got
+// worse after somebody had acknowledged it is open there.
+func TestTheOpenCountKnowsWhatGotWorse(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	t0 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	f := Finding{ID: "fnd_1", TenantID: "ten_a", SiteID: "site_a", DeviceID: "dev_1", ConnectorID: "vuln", Rule: "vuln.known", Key: "tcp/22", Severity: "medium", Title: "x"}
+	count := func(want int) {
+		t.Helper()
+		if n, err := s.OpenFindingCount(ctx); err != nil || n != want {
+			t.Fatalf("open: %d %v, want %d", n, err, want)
+		}
+	}
+	must(t, s.UpsertFinding(ctx, f, t0))
+	count(1)
+	must(t, s.SetAck(ctx, Ack{Kind: AckFinding, TargetID: "fnd_1", Since: t0, Actor: "u", At: t0}))
+	count(0)
+	f.Severity = "high"
+	must(t, s.UpsertFinding(ctx, f, t0.Add(time.Hour)))
+	count(1)
+}
