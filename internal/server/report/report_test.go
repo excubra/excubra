@@ -50,7 +50,7 @@ func month(t *testing.T) (*store.Store, *time.Location) {
 	must(t, st.UpdateBoxHeartbeat(ctx, "box_w", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
 	// a second one that nobody gave a name
 	must(t, st.CreateBox(ctx, store.Box{ID: "box_x7k2m9", SiteID: "site_w", HWID: "hw2", CertSerial: "2", CertNotAfter: t0.Add(1000 * time.Hour), EnrolledAt: t0}))
-	must(t, st.UpdateBoxHeartbeat(ctx, "box_x7k2m9", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
+	must(t, st.UpdateBoxHeartbeat(ctx, "box_x7k2m9", wire.Heartbeat{Agent: wire.AgentInfo{Version: "v0.21.0"}}, t0)) // as a release build says it
 	for _, h := range []store.Host{
 		{ID: "hst_fs", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "fileserver", Address: "192.0.2.10", CreatedAt: t0},
 		{ID: "hst_fw", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "firewall", Address: "192.0.2.1", CreatedAt: t0},
