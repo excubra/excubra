@@ -12,9 +12,9 @@ import (
 
 func TestIs(t *testing.T) {
 	for addr, want := range map[string]bool{
-		"10.1.2.3": true, "172.16.0.1": true, "192.168.1.1": true, "127.0.0.1": true, "::1": true, "fd00::1": true, "fe80::1": true, "169.254.1.1": true,
+		"10.1.2.3": true, "172.16.0.1": true, "192.168.1.1": true, "127.0.0.1": true, "::1": true, "fd00::1": true,
 		"100.64.0.1": true, "100.127.255.254": true, "::ffff:192.168.1.1": true,
-		"100.128.0.1": false, "172.32.0.1": false, "198.51.100.7": false, "2001:db8::1": false, "::ffff:198.51.100.7": false,
+		"100.128.0.1": false, "172.32.0.1": false, "169.254.169.254": false, "fe80::1": false, "0.0.0.0": false, "198.51.100.7": false, "2001:db8::1": false, "::ffff:198.51.100.7": false,
 	} {
 		if got := Is(netip.MustParseAddr(addr)); got != want {
 			t.Errorf("%s: %v, want %v", addr, got, want)

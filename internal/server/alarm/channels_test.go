@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -470,14 +469,6 @@ func TestPush(t *testing.T) {
 
 // Without TLS a connection goes to the own network only, whatever a name stands for.
 func TestClearOnlyAtHome(t *testing.T) {
-	for in, want := range map[string]bool{
-		"10.1.2.3": true, "172.16.0.1": true, "192.168.1.1": true, "127.0.0.1": true, "100.64.0.1": true, "fd00::1": true, "::1": true, "::ffff:10.0.0.1": true,
-		"192.0.2.1": false, "100.128.0.1": false, "169.254.169.254": false, "2001:db8::1": false, "fe80::1": false, "0.0.0.0": false, "172.32.0.1": false,
-	} {
-		if got := private(netip.MustParseAddr(in)); got != want {
-			t.Errorf("private(%s) = %v", in, got)
-		}
-	}
 	s := &Service{}
 	u, err := url.Parse("http://192.0.2.1/x")
 	must(t, err)

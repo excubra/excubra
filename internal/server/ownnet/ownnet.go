@@ -18,10 +18,11 @@ var ErrClear = errors.New("unverschlüsselt (http://) geht es nur zu einer Adres
 var overlay = netip.MustParsePrefix("100.64.0.0/10")
 
 // Is reports whether an address carries no traffic from the internet: RFC 1918 and its
-// IPv6 counterpart, this machine, the link, and the range an overlay hands out.
+// IPv6 counterpart, this machine, and the range an overlay hands out. Not the link: that
+// is where a hoster's metadata service answers, and nobody runs a CRM there.
 func Is(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || overlay.Contains(a)
+	return a.IsPrivate() || a.IsLoopback() || overlay.Contains(a)
 }
 
 // Allowed refuses an http:// address that names a host on the internet by its number.

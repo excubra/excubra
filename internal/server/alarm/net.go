@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/ownnet"
 )
 
 // Where a message or a sign of life may go: encrypted anywhere, in the clear only
@@ -28,13 +29,6 @@ func (t trouble) Error() string { return string(t) }
 
 const errPublicClear = trouble("Unverschlüsselt geht es nur zu einer Adresse im eigenen Netz")
 
-// private says whether an address carries no traffic from the internet: RFC 1918, its
-// IPv6 counterpart, this machine, and the range an overlay hands out (100.64.0.0/10).
-func private(a netip.Addr) bool {
-	a = a.Unmap()
-	return a.IsPrivate() || a.IsLoopback() || netip.MustParsePrefix("100.64.0.0/10").Contains(a)
-}
-
 // address checks the URL of a push topic or a watchdog.
 func address(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -46,10 +40,8 @@ func address(raw string) (*url.URL, error) {
 	case u.Fragment != "":
 		return nil, Refused("Die Adresse endet vor dem #.")
 	}
-	if u.Scheme == "http" {
-		if a, err := netip.ParseAddr(u.Hostname()); err == nil && !private(a) {
-			return nil, Refused("Ohne Verschlüsselung geht es nur zu einer Adresse im eigenen Netz.")
-		}
+	if ownnet.Allowed(u) != nil {
+		return nil, Refused("Ohne Verschlüsselung geht es nur zu einer Adresse im eigenen Netz.")
 	}
 	return u, nil
 }
@@ -64,7 +56,7 @@ func (s *Service) client(u *url.URL) *http.Client {
 		t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: s.roots}
 	} else {
 		dialer.Control = func(_, addr string, _ syscall.RawConn) error {
-			if ap, err := netip.ParseAddrPort(addr); err != nil || !private(ap.Addr()) {
+			if ap, err := netip.ParseAddrPort(addr); err != nil || !ownnet.Is(ap.Addr()) {
 				return errPublicClear
 			}
 			return nil

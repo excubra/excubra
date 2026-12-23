@@ -149,7 +149,7 @@ func ParseEnvFile(r io.Reader) (map[string]string, error) {
 // NetBird hands out (100.64.0.0/10).
 func isPrivateIP(ip net.IP) bool {
 	a, ok := netip.AddrFromSlice(ip)
-	return ok && ownnet.Is(a)
+	return ok && (ownnet.Is(a) || a.Unmap().IsLinkLocalUnicast())
 }
 
 func (c Config) Validate() error {
