@@ -175,8 +175,8 @@ func TestANewPasswordEndsALoginHalfDone(t *testing.T) {
 func TestALockedAccountLosesItsSessions(t *testing.T) {
 	f := newFixture(t)
 	f.login(t)
-	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", true))
-	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", false))
+	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", true, store.EvenLast))
+	must(t, f.st.SetUserDisabled(context.Background(), "usr_1", false, store.EvenLast))
 	if status, _, _ := f.getJSON("/api/me"); status != http.StatusUnauthorized {
 		t.Fatalf("with the session from before: %d, want 401", status)
 	}

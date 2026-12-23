@@ -1,0 +1,41 @@
+{{define "content"}}
+{{with .Data}}
+<section class="login-card">
+  <div class="brand"><img src="/static/wordmark.svg" alt="EX0" width="49" height="22"><span>Konsole</span></div>
+  <div class="steps" aria-hidden="true"><span class="{{if eq .Step "code"}}on{{else}}done{{end}}"></span><span class="{{if eq .Step "password"}}on{{else if eq .Step "totp"}}done{{end}}"></span><span class="{{if eq .Step "totp"}}on{{end}}"></span></div>
+  {{if eq .Step "code"}}
+  <h1>Zugang einrichten</h1>
+  <p class="sub">Der Code steht im Link vom Admin. Er gilt einmal, 48 Stunden lang.</p>
+  {{if .Error}}<div class="flash err" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/setup">
+    <label class="field"><span>Code</span><input class="key" name="code" value="{{.Code}}" required {{if not .Code}}autofocus {{end}}autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button class="pri">Weiter</button>
+  </form>
+  <p class="hint"><a href="/login">Zur Anmeldung</a></p>
+  {{else if eq .Step "password"}}
+  <h1>Passwort festlegen</h1>
+  <p class="sub">{{if .Person}}<b>{{.Person}}</b>, m{{else}}M{{end}}indestens {{.MinLen}} Zeichen. Niemand sonst kennt es, auch der Admin nicht.</p>
+  {{if .Error}}<div class="flash err" role="alert">{{.Error}}</div>{{end}}
+  <form method="post" action="/setup/password">
+    <label class="field"><span>Benutzer</span><input name="user" value="{{.Login}}" readonly tabindex="-1" autocomplete="username"></label>
+    <label class="field"><span>Neues Passwort</span><input name="new" type="password" required minlength="{{.MinLen}}" autofocus autocomplete="new-password"></label>
+    <label class="field"><span>Noch einmal</span><input name="again" type="password" required minlength="{{.MinLen}}" autocomplete="new-password"></label>
+    <button class="pri">Weiter</button>
+  </form>
+  {{else}}
+  <h1>Zweiter Faktor</h1>
+  <p class="sub">Mit einer Authenticator-App scannen, dann die sechs Ziffern eingeben.</p>
+  {{if .Error}}<div class="flash err" role="alert">{{.Error}}</div>{{end}}
+  {{if .QR}}<svg class="qr" viewBox="0 0 {{.QRSize}} {{.QRSize}}" role="img" aria-label="QR-Code für die Authenticator-App" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="{{.QR}}" fill="#000"/></svg>{{end}}
+  <details{{if not .QR}} open{{end}}><summary>Ohne Kamera: Schlüssel eintippen</summary><code>{{.Secret}}</code></details>
+  <form method="post" action="/setup/code">
+    <label class="field"><span>Code</span><input class="code" name="totp" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus autocomplete="one-time-code" placeholder="000 000"></label>
+    <button class="pri">Fertig</button>
+  </form>
+  {{end}}
+  <div class="login-foot">
+    {{if .TLS}}<span>Grünes Schloss: <a href="/ca.crt">EX0-Zertifikat</a> einmal in den Schlüsselbund und dort vertrauen.</span>{{else}}<span>Nur im Overlay erreichbar.</span>{{end}}
+  </div>
+</section>
+{{end}}
+{{end}}

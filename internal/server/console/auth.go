@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/excubra/excubra/internal/auth"
@@ -23,6 +22,7 @@ const (
 	sessionIdle     = 12 * time.Hour
 	sessionAbsolute = 7 * 24 * time.Hour
 	pendingFor      = 5 * time.Minute
+	formBytes       = 16 << 10 // what a form without a session may weigh
 	lockAfter       = 5
 	lockFor         = 15 * time.Minute
 	loginFailedMsg  = "Anmeldung fehlgeschlagen."
@@ -37,11 +37,10 @@ const (
 )
 
 // pendingLogin is a login that passed the password and waits for the second factor.
-// It lives in memory only: a restart simply sends the person back to step one.
 type pendingLogin struct {
 	UserID   string
+	Login    string
 	Password string // the stored hash it was checked against; a new password ends the login
-	Expires  time.Time
 }
 
 func sessionFrom(r *http.Request) store.Session {
@@ -54,13 +53,23 @@ func userFrom(r *http.Request) *store.User {
 	return u
 }
 
+// cookieHash is what a cookie's value is kept under, "" without one.
+func cookieHash(r *http.Request, name string) string {
+	c, err := r.Cookie(name)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	return hashToken(c.Value)
+}
+
 func hashToken(raw string) string {
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
 }
 
-// auth requires a live session and, for state-changing methods, the CSRF token.
-func (s *Server) auth(next http.HandlerFunc) http.Handler {
+// auth requires a live session, for state-changing methods the CSRF token, and an
+// account that may do this (routes.go).
+func (s *Server) auth(need access, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := r.Cookie(cookieName)
 		if err != nil || c.Value == "" {
@@ -75,7 +84,7 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			s.notNow(w, r, err)
 			return
 		}
-		if err != nil || now.Sub(sess.LastSeen) > sessionIdle || now.Sub(sess.CreatedAt) > sessionAbsolute {
+		if err != nil || sessionOver(sess, now) {
 			if err == nil {
 				_ = s.Store.DeleteSession(ctx, hash)
 			}
@@ -117,10 +126,24 @@ func (s *Server) auth(next http.HandlerFunc) http.Handler {
 			}
 		}
 		_ = s.Store.TouchSession(ctx, hash, now)
+		if !need.allows(u.Role) {
+			s.Log.Warn("console: refused", "user", u.Name, "role", u.Role, "method", r.Method, "path", r.URL.Path)
+			const msg = "Das darf nur ein Admin."
+			if wantsJSON(r) {
+				writeJSON(w, http.StatusForbidden, apiErr{Error: msg})
+				return
+			}
+			http.Error(w, msg, http.StatusForbidden)
+			return
+		}
 		ctx = context.WithValue(ctx, sessionKey, sess)
 		ctx = context.WithValue(ctx, userKey, &u)
 		next(w, r.WithContext(ctx))
 	})
+}
+
+func sessionOver(sess store.Session, now time.Time) bool {
+	return now.Sub(sess.LastSeen) > sessionIdle || now.Sub(sess.CreatedAt) > sessionAbsolute
 }
 
 // notNow answers when the session could not be looked up: a database that is busy for
@@ -161,169 +184,53 @@ func (s *Server) setLoginCookie(w http.ResponseWriter, value string, maxAge int)
 	http.SetCookie(w, &http.Cookie{Name: loginCookieName, Value: value, Path: "/login", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
 
-// ---- pending logins (between password and code) -----------------------------------------
-
-var pendingMu sync.Mutex
-
-func (s *Server) putPending(hash string, u store.User, now time.Time) {
-	pendingMu.Lock()
-	defer pendingMu.Unlock()
-	if s.pending == nil {
-		s.pending = map[string]pendingLogin{}
+// startSession is the session a person gets who has shown password and code. The one
+// this browser had before, if any, ends: there is one cookie for it.
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, open func(store.Session) error) error {
+	raw, now := id.Secret(32), s.Now()
+	if err := open(store.Session{TokenHash: hashToken(raw), CSRF: id.Secret(24), CreatedAt: now, LastSeen: now, IP: clientIP(r)}); err != nil {
+		return err
 	}
-	for k, p := range s.pending { // keep the map small
-		if now.After(p.Expires) {
-			delete(s.pending, k)
-		}
+	if c, err := r.Cookie(cookieName); err == nil && c.Value != "" {
+		_ = s.Store.DeleteSession(r.Context(), hashToken(c.Value))
 	}
-	s.pending[hash] = pendingLogin{UserID: u.ID, Password: u.PasswordHash, Expires: now.Add(pendingFor)}
+	s.setCookie(w, raw, int(sessionAbsolute/time.Second))
+	return nil
 }
 
-func (s *Server) takePending(r *http.Request, now time.Time, consume bool) (pendingLogin, bool) {
-	c, err := r.Cookie(loginCookieName)
-	if err != nil || c.Value == "" {
-		return pendingLogin{}, false
+// ---- guessing -------------------------------------------------------------------------------
+
+// mayTry counts a try against the address it comes from. It is asked before the guess
+// is looked at; what it lets through and turns out right is given back.
+func (s *Server) mayTry(r *http.Request) bool {
+	n := s.tries.take(clientIP(r), s.Now())
+	if n == triesPerAddress+1 {
+		_ = s.Store.Audit(r.Context(), s.Now(), "console", "login.slowed", "", clientIP(r))
 	}
-	pendingMu.Lock()
-	defer pendingMu.Unlock()
-	p, ok := s.pending[hashToken(c.Value)]
-	if !ok || now.After(p.Expires) {
-		delete(s.pending, hashToken(c.Value))
-		return pendingLogin{}, false
-	}
-	if consume {
-		delete(s.pending, hashToken(c.Value))
-	}
-	return p, true
+	return n <= triesPerAddress
 }
 
-func (s *Server) dropPending(r *http.Request) {
-	if c, err := r.Cookie(loginCookieName); err == nil && c.Value != "" {
-		pendingMu.Lock()
-		delete(s.pending, hashToken(c.Value))
-		pendingMu.Unlock()
-	}
-}
-
-// ---- pages ----------------------------------------------------------------------------------
-
-type loginData struct {
-	Step  string // credentials | code
-	Error string
-	User  string
-	TLS   bool
-}
-
-func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, d loginData) {
-	d.TLS = s.Secure
-	t := s.pages["login"]
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.ExecuteTemplate(w, "layout.html", page{Title: "Anmelden", Path: r.URL.Path, Data: d}); err != nil {
-		s.Log.Error("console: render login", "err", err)
-	}
-}
-
-// loginPage is step one; opening it starts over.
-func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.dropPending(r)
-	s.setLoginCookie(w, "", -1)
-	s.renderLogin(w, r, loginData{Step: "credentials"})
-}
-
-// loginSubmit checks the password with one generic error for every failure mode and
-// locks the account after repeated failures; a correct password leads to the code step.
-func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
-		return
-	}
-	ctx := r.Context()
-	now := s.Now()
-	name := strings.TrimSpace(r.PostForm.Get("user"))
-	password := r.PostForm.Get("password")
-	u, err := s.Store.UserByName(ctx, name)
-	if err != nil || u.Disabled {
-		// still burn the time a real check would take
-		_ = auth.VerifyPassword("pbkdf2-sha256$600000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", password)
-		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
-		return
-	}
-	if u.LockedUntil != nil && u.LockedUntil.After(now) {
-		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
-		return
+// checkPassword is the one place where a password is held against an account. An
+// account nobody has, one that is disabled, locked or not set up yet and a wrong
+// password all take the same time and get the same answer.
+func (s *Server) checkPassword(r *http.Request, login, password string) (store.User, bool) {
+	defer s.turns.wait(login)()
+	ctx, now := r.Context(), s.Now()
+	u, err := s.Store.UserByName(ctx, login)
+	if err != nil || u.Disabled || !u.Ready() || locked(u, now) {
+		auth.WastePassword(password)
+		_ = s.Store.Audit(ctx, now, "console", "login.failed", u.ID, clientIP(r))
+		return store.User{}, false
 	}
 	if !auth.VerifyPassword(u.PasswordHash, password) {
 		s.noteFailure(ctx, u, now, r)
-		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
-		return
+		return store.User{}, false
 	}
-	raw := id.Secret(32)
-	s.putPending(hashToken(raw), u, now)
-	s.setLoginCookie(w, raw, int(pendingFor/time.Second))
-	http.Redirect(w, r, "/login/code", http.StatusSeeOther)
+	return u, true
 }
 
-// loginCodePage is step two: the code from the authenticator app.
-func (s *Server) loginCodePage(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.takePending(r, s.Now(), false)
-	if !ok {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	u, err := s.Store.User(r.Context(), p.UserID)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	s.renderLogin(w, r, loginData{Step: "code", User: u.Name})
-}
-
-func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	now := s.Now()
-	if err := r.ParseForm(); err != nil {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	p, ok := s.takePending(r, now, false)
-	if !ok {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	u, err := s.Store.User(ctx, p.UserID)
-	if err != nil || u.Disabled || u.PasswordHash != p.Password || (u.LockedUntil != nil && u.LockedUntil.After(now)) {
-		s.dropPending(r)
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	code := strings.TrimSpace(strings.ReplaceAll(r.PostForm.Get("totp"), " ", ""))
-	counter, totpOK := auth.VerifyTOTP(u.TOTPSecret, code, now, u.TOTPLastCounter)
-	if !totpOK {
-		locked := s.noteFailure(ctx, u, now, r)
-		if locked {
-			s.dropPending(r)
-			s.setLoginCookie(w, "", -1)
-			s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
-			return
-		}
-		s.renderLogin(w, r, loginData{Step: "code", User: u.Name, Error: codeFailedMsg})
-		return
-	}
-	if err := s.Store.UpdateUserLoginState(ctx, u.ID, 0, nil, counter); err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	s.takePending(r, now, true)
-	s.setLoginCookie(w, "", -1)
-	raw := id.Secret(32)
-	sess := store.Session{TokenHash: hashToken(raw), UserID: u.ID, CSRF: id.Secret(24), CreatedAt: now, LastSeen: now, IP: clientIP(r)}
-	if err := s.Store.CreateSession(ctx, sess); err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	_ = s.Store.Audit(ctx, now, "console:"+u.Name, "login", u.ID, clientIP(r))
-	s.setCookie(w, raw, int(sessionAbsolute/time.Second))
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+func locked(u store.User, now time.Time) bool {
+	return u.LockedUntil != nil && u.LockedUntil.After(now)
 }
 
 // noteFailure counts a failed password or code and locks after lockAfter of them.
@@ -340,6 +247,122 @@ func (s *Server) noteFailure(ctx context.Context, u store.User, now time.Time, r
 	_ = s.Store.Audit(ctx, now, "console", "login.failed", u.ID, clientIP(r))
 	return locked
 }
+
+// ---- pages ----------------------------------------------------------------------------------
+
+type loginData struct {
+	Step  string // credentials | code
+	Error string
+	User  string
+	TLS   bool
+}
+
+func (s *Server) renderLogin(w http.ResponseWriter, _ *http.Request, d loginData) {
+	d.TLS = s.Secure
+	s.renderPlain(w, "login", "Anmelden", d)
+}
+
+// renderPlain renders a page that belongs to nobody yet.
+func (s *Server) renderPlain(w http.ResponseWriter, name, title string, data any) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.pages[name].ExecuteTemplate(w, "layout.html", page{Title: title, Data: data}); err != nil {
+		s.Log.Error("console: render", "page", name, "err", err)
+	}
+}
+
+// loginPage is step one; opening it starts over.
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	s.logins.drop(cookieHash(r, loginCookieName))
+	s.setLoginCookie(w, "", -1)
+	s.renderLogin(w, r, loginData{Step: "credentials"})
+}
+
+// loginSubmit checks the password with one generic error for every failure mode; a
+// correct one leads to the code step.
+func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, formBytes)
+	if err := r.ParseForm(); err != nil {
+		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
+		return
+	}
+	if !s.mayTry(r) {
+		s.renderLogin(w, r, loginData{Step: "credentials", Error: tooManyMsg})
+		return
+	}
+	u, ok := s.checkPassword(r, strings.TrimSpace(r.PostForm.Get("user")), r.PostForm.Get("password"))
+	if !ok {
+		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
+		return
+	}
+	s.tries.giveBack(clientIP(r))
+	raw, now := id.Secret(32), s.Now()
+	s.logins.put(hashToken(raw), pendingLogin{UserID: u.ID, Login: u.Name, Password: u.PasswordHash}, now, now.Add(pendingFor))
+	s.setLoginCookie(w, raw, int(pendingFor/time.Second))
+	http.Redirect(w, r, "/login/code", http.StatusSeeOther)
+}
+
+// loginCodePage is step two: the code from the authenticator app.
+func (s *Server) loginCodePage(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.logins.get(cookieHash(r, loginCookieName), s.Now())
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	s.renderLogin(w, r, loginData{Step: "code", User: p.Login})
+}
+
+func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
+	ctx, now := r.Context(), s.Now()
+	key := cookieHash(r, loginCookieName)
+	p, ok := s.logins.get(key, now)
+	r.Body = http.MaxBytesReader(w, r.Body, formBytes)
+	if err := r.ParseForm(); err != nil || !ok {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	startOver := func(msg string) {
+		s.logins.drop(key)
+		s.setLoginCookie(w, "", -1)
+		s.renderLogin(w, r, loginData{Step: "credentials", Error: msg})
+	}
+	if !s.mayTry(r) {
+		startOver(tooManyMsg)
+		return
+	}
+	defer s.turns.wait(p.Login)()
+	u, err := s.Store.User(ctx, p.UserID)
+	if err != nil || u.Disabled || u.PasswordHash != p.Password || locked(u, now) {
+		s.logins.drop(key)
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	counter, ok := auth.VerifyTOTP(u.TOTPSecret, plainCode(r.PostForm.Get("totp")), now, u.TOTPLastCounter)
+	if !ok {
+		if s.noteFailure(ctx, u, now, r) {
+			startOver(loginFailedMsg)
+			return
+		}
+		s.renderLogin(w, r, loginData{Step: "code", User: u.Name, Error: codeFailedMsg})
+		return
+	}
+	err = s.startSession(w, r, func(sess store.Session) error { return s.Store.SignIn(ctx, u, counter, sess) })
+	if errors.Is(err, store.ErrNotFound) { // the account changed under our hands
+		startOver(loginFailedMsg)
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	s.tries.giveBack(clientIP(r))
+	s.logins.drop(key)
+	s.setLoginCookie(w, "", -1)
+	_ = s.Store.Audit(ctx, now, "console:"+u.Name, "login", u.ID, clientIP(r))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// plainCode is the six digits as the app shows them, without the gap people type.
+func plainCode(v string) string { return strings.Join(strings.Fields(v), "") }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(cookieName); err == nil {

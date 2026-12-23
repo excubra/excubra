@@ -65,8 +65,12 @@ type Server struct {
 	pages map[string]*template.Template
 
 	flashMu sync.Mutex
-	flashes map[string]string       // session hash → message
-	pending map[string]pendingLogin // login cookie hash → passed step one
+	flashes map[string]string // session hash → message
+
+	logins waiting[pendingLogin] // passed step one, step two pending
+	setups waiting[pendingSetup] // on the way through a set-up link
+	tries  tries
+	turns  turns
 
 	mapMu    sync.Mutex // the tile settings, held briefly: /api/me carries them
 	mapSet   maptiles.Settings
@@ -168,7 +172,7 @@ func (s *Server) funcs() template.FuncMap {
 }
 
 func (s *Server) parseTemplates() error {
-	names := []string{"login", "error"}
+	names := []string{"login", "setup", "password", "error"}
 	s.pages = map[string]*template.Template{}
 	for _, n := range names {
 		t, err := template.New("layout.html").Funcs(s.funcs()).ParseFS(templatesFS, "templates/layout.html", "templates/"+n+".html")
@@ -180,136 +184,6 @@ func (s *Server) parseTemplates() error {
 	return nil
 }
 
-// Handler returns the console routes. Everything but /login and /static needs a session.
-func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	static, _ := fs.Sub(staticFS, "static")
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
-	mux.HandleFunc("GET /login", s.loginPage)
-	mux.HandleFunc("POST /login", s.loginSubmit)
-	mux.HandleFunc("GET /login/code", s.loginCodePage)
-	mux.HandleFunc("POST /login/code", s.loginCodeSubmit)
-	mux.HandleFunc("GET /ca.crt", s.caCert)
-	mux.Handle("POST /logout", s.auth(s.logout))
-
-	mux.Handle("GET /api/me", s.auth(s.apiMe))
-	mux.Handle("GET /api/overview", s.auth(s.apiOverview))
-	mux.Handle("GET /api/search", s.auth(s.apiSearch))
-	mux.Handle("GET /api/sites", s.auth(s.apiSites))
-	mux.Handle("GET /api/tenants", s.auth(s.apiTenants))
-	mux.Handle("GET /api/tenants/{id}", s.auth(s.apiTenant))
-	mux.Handle("GET /api/tenants/{id}/report", s.auth(s.apiTenantReport))
-	mux.Handle("GET /api/tenants/{id}/report.md", s.auth(s.tenantReportMarkdown))
-	mux.Handle("GET /api/tenants/{id}/prevention", s.auth(s.apiPrevention))
-	mux.Handle("GET /api/tenants/{id}/prevention.pdf", s.auth(s.preventionPDF))
-	mux.Handle("POST /api/tenants", s.auth(s.tenantCreate))
-	mux.Handle("POST /api/tenants/{id}/sites", s.auth(s.siteCreate))
-	mux.Handle("GET /api/sites/{id}", s.auth(s.apiSite))
-	mux.Handle("GET /api/devices/{id}", s.auth(s.apiDevice))
-	mux.Handle("POST /api/devices/{id}/watch", s.auth(s.deviceWatch))
-	mux.Handle("POST /api/devices/{id}/monitor", s.auth(s.deviceMonitor))
-	mux.Handle("POST /api/devices/{id}/ignore", s.auth(s.deviceIgnore))
-	mux.Handle("GET /api/hosts/{id}", s.auth(s.apiHost))
-	mux.Handle("POST /api/hosts/{id}", s.auth(s.hostUpdate))
-	mux.Handle("POST /api/hosts/{id}/unwatch", s.auth(s.hostUnwatch))
-	mux.Handle("POST /api/hosts/{id}/uplink", s.auth(s.hostUplink))
-	mux.Handle("POST /api/hosts/{id}/delete", s.auth(s.hostDelete))
-	mux.Handle("POST /api/hosts/{id}/maintenance", s.auth(s.hostMaintenance))
-	mux.Handle("POST /api/hosts/{id}/hours", s.auth(s.hostHours))
-	mux.Handle("GET /api/events", s.auth(s.apiEvents))
-	mux.Handle("GET /api/boxes", s.auth(s.apiBoxes))
-	mux.Handle("GET /api/boxes/{id}", s.auth(s.apiBox))
-	mux.Handle("POST /api/boxes/{id}/assign", s.auth(s.boxAssign))
-	mux.Handle("POST /api/boxes/{id}/settings", s.auth(s.boxSettings))
-	mux.Handle("POST /api/boxes/{id}/netbird", s.auth(s.boxNetbird))
-	mux.Handle("POST /api/boxes/{id}/revoke", s.auth(s.boxRevoke))
-	mux.Handle("POST /api/boxes/{id}/delete", s.auth(s.boxDelete))
-	mux.Handle("GET /api/sites/{id}/remote", s.auth(s.apiSiteRemote))
-	mux.Handle("POST /api/sites/{id}/remote/enable", s.auth(s.remoteEnable))
-	mux.Handle("POST /api/sites/{id}/remote/disable", s.auth(s.remoteDisable))
-	mux.Handle("POST /api/sites/{id}/remote/remove", s.auth(s.remoteRemove))
-	mux.Handle("POST /api/sites/{id}/remote/nets", s.auth(s.remoteNetAdd))
-	mux.Handle("POST /api/sites/{id}/remote/nets/remove", s.auth(s.remoteNetRemove))
-	mux.Handle("GET /api/settings/netbird", s.auth(s.apiRemoteSettings))
-	mux.Handle("POST /api/settings/netbird", s.auth(s.remoteSettingsSave))
-	mux.Handle("POST /api/settings/netbird/test", s.auth(s.remoteSettingsTest))
-	mux.Handle("GET /api/findings", s.auth(s.apiFindings))
-	mux.Handle("GET /api/devices/{id}/findings", s.auth(s.apiDeviceFindings))
-	mux.Handle("GET /api/devices/{id}/logs", s.auth(s.apiDeviceLogs))
-	mux.Handle("GET /api/settings/ai", s.auth(s.apiAISettings))
-	mux.Handle("POST /api/settings/ai", s.auth(s.aiSettingsSave))
-	mux.Handle("POST /api/settings/ai/test", s.auth(s.aiSettingsTest))
-	mux.Handle("GET /api/settings/vuln", s.auth(s.apiVulnSettings))
-	mux.Handle("POST /api/settings/vuln", s.auth(s.vulnSettingsSave))
-	mux.Handle("GET /api/sites/{id}/ai", s.auth(s.apiSiteAI))
-	mux.Handle("POST /api/sites/{id}/ai/assess", s.auth(s.siteAIAssess))
-	mux.Handle("POST /api/tenants/{id}/ai", s.auth(s.tenantAISet))
-	mux.Handle("GET /api/sites/{id}/scan", s.auth(s.apiSiteScan))
-	mux.Handle("POST /api/sites/{id}/scan", s.auth(s.siteScanSet))
-	mux.Handle("POST /api/sites/{id}/outside", s.auth(s.siteOutsideSet))
-	mux.Handle("POST /api/sites/{id}/canary", s.auth(s.siteCanarySet))
-	mux.Handle("POST /api/sites/{id}/cut", s.auth(s.siteCut))
-	mux.Handle("GET /api/sites/{id}/dns", s.auth(s.apiSiteDNS))
-	mux.Handle("POST /api/sites/{id}/dns", s.auth(s.siteDNSSet))
-	mux.Handle("POST /api/sites/{id}/geocode", s.auth(s.siteGeocode))
-	mux.Handle("POST /api/sites/{id}/location", s.auth(s.siteLocationSet))
-	mux.Handle("GET /api/map/tiles/{z}/{x}/{y}", s.auth(s.mapTile))
-	mux.Handle("POST /api/pins", s.auth(s.pinToggle))
-	mux.Handle("GET /api/patches", s.auth(s.apiPatches))
-	mux.Handle("POST /api/patches/credentials", s.auth(s.patchesCredentials))
-	mux.Handle("POST /api/patches/link", s.auth(s.patchesLink))
-	mux.Handle("GET /api/patches/machines", s.auth(s.apiPatchMachines))
-	mux.Handle("POST /api/patches/assign", s.auth(s.patchesAssign))
-	mux.Handle("GET /api/devices/{id}/patch", s.auth(s.apiDevicePatch))
-	mux.Handle("GET /api/sites/{id}/watch/suggestion", s.auth(s.apiSiteWatchSuggestion))
-	mux.Handle("POST /api/sites/{id}/watch/suggested", s.auth(s.siteWatchSuggested))
-	mux.Handle("GET /api/settings/dns", s.auth(s.apiDNSSettings))
-	mux.Handle("POST /api/settings/dns", s.auth(s.dnsSettingsSave))
-	mux.Handle("GET /api/devices/{id}/connectors", s.auth(s.apiDeviceConnectors))
-	mux.Handle("POST /api/devices/{id}/connectors", s.auth(s.connectorCreate))
-	mux.Handle("POST /api/connectors/{id}/secret", s.auth(s.connectorSecret))
-	mux.Handle("POST /api/connectors/{id}/pin", s.auth(s.connectorPin))
-	mux.Handle("POST /api/connectors/{id}/toggle", s.auth(s.connectorToggle))
-	mux.Handle("POST /api/connectors/{id}/delete", s.auth(s.connectorDelete))
-	mux.Handle("GET /api/connectors/{id}/samples", s.auth(s.apiConnectorSamples))
-	mux.Handle("POST /api/boxes/{id}/tasks", s.auth(s.boxTask))
-	mux.Handle("POST /api/boxes/{id}/channel", s.auth(s.boxChannel))
-	mux.Handle("POST /api/sites/{id}/tasks", s.auth(s.siteTask))
-	mux.Handle("GET /api/updates", s.auth(s.apiUpdates))
-	mux.Handle("POST /api/updates/channel", s.auth(s.updatesChannel))
-	mux.Handle("POST /api/updates/rollout", s.auth(s.updatesRollout))
-	mux.Handle("POST /api/updates/catalog", s.auth(s.updatesCatalog))
-	mux.Handle("POST /api/updates/server", s.auth(s.updatesServer))
-	mux.Handle("POST /api/updates/server-channel", s.auth(s.updatesServerChannel))
-	mux.Handle("POST /api/ack", s.auth(s.ackSet))
-	mux.Handle("POST /api/ack/delete", s.auth(s.ackDelete))
-	mux.Handle("GET /api/maintenance", s.auth(s.apiMaintenance))
-	mux.Handle("POST /api/maintenance", s.auth(s.maintenanceCreate))
-	mux.Handle("POST /api/maintenance/{id}/end", s.auth(s.maintenanceEnd))
-	mux.Handle("GET /api/webhooks", s.auth(s.apiWebhooks))
-	mux.Handle("POST /api/webhooks", s.auth(s.webhookCreate))
-	mux.Handle("POST /api/webhooks/{id}", s.auth(s.webhookUpdate))
-	mux.Handle("POST /api/webhooks/{id}/delete", s.auth(s.webhookDelete))
-	mux.Handle("POST /api/webhooks/{id}/test", s.auth(s.webhookTest))
-	mux.Handle("GET /api/keys", s.auth(s.apiKeys))
-	mux.Handle("POST /api/keys", s.auth(s.apiKeysCreate))
-	mux.Handle("POST /api/keys/{id}/revoke", s.auth(s.keyRevoke))
-	mux.Handle("GET /api/tokens", s.auth(s.apiTokens))
-	mux.Handle("POST /api/tokens", s.auth(s.tokenCreate))
-	mux.Handle("POST /api/tokens/{id}/revoke", s.auth(s.tokenRevoke))
-	mux.Handle("POST /api/sources", s.auth(s.sourceCreate))
-	mux.Handle("GET /api/users", s.auth(s.apiUsers))
-	mux.Handle("GET /api/audit", s.auth(s.apiAudit))
-	mux.Handle("POST /api/logout", s.auth(s.logout))
-	// Everything that is not an endpoint above is the app: it routes client-side.
-	// A link from before the merge (/app/…) still lands in the right place.
-	mux.Handle("GET /app/{path...}", s.auth(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/"+r.PathValue("path"), http.StatusMovedPermanently)
-	}))
-	mux.Handle("GET /", s.auth(s.spa))
-	return s.headers(mux)
-}
-
 // headers adds the security headers of ADR-0011 to every response.
 func (s *Server) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +193,7 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		// server and served from this origin (internal/server/maptiles) — so the
 		// policy does not widen when the map is switched on.
 		csp := "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
-		if strings.HasPrefix(r.URL.Path, "/login") || strings.HasPrefix(r.URL.Path, "/static") {
+		if serverRendered(r.URL.Path) {
 			csp = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 		}
 		h.Set("Content-Security-Policy", csp)
@@ -329,6 +203,17 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		h.Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// serverRendered are the pages that ask for a password or a code (ADR-0013): no script
+// and no inline style runs there.
+func serverRendered(path string) bool {
+	for _, p := range []string{"/login", "/setup", "/account/password", "/static"} {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- rendering ---------------------------------------------------------------------

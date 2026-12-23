@@ -174,19 +174,19 @@ func userRun(ctx context.Context, st *store.Store, w io.Writer, rest []string, r
 		}
 		code, hash := auth.NewSetupCode()
 		until := now.Add(auth.SetupFor)
-		if err := st.ResetUser(ctx, u.ID, hash, until); err != nil {
+		if err := st.ResetUser(ctx, u.ID, hash, until, store.EvenLast); err != nil {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user.reset", u.ID, u.Name)
 		say("password and second factor of %s are void, every open session has ended.\n\nset-up code (shown once): %s\nOpen the console at /setup and enter it. It counts once, until %s.\n", u.Name, code, until.Format(time.RFC3339))
 	case "role":
-		if err := st.SetUserRole(ctx, u.ID, rest[2]); err != nil {
+		if err := st.SetUserRole(ctx, u.ID, rest[2], store.EvenLast); err != nil {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user.role", u.ID, u.Name+", "+rest[2])
 		say("user %s is %s\nEvery open session of this user has ended.\n", u.Name, rest[2])
 	case "disable", "enable":
-		if err := st.SetUserDisabled(ctx, u.ID, rest[0] == "disable"); err != nil {
+		if err := st.SetUserDisabled(ctx, u.ID, rest[0] == "disable", store.EvenLast); err != nil {
 			return err
 		}
 		_ = st.Audit(ctx, now, "cli", "user."+rest[0], u.ID, u.Name)

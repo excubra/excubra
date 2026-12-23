@@ -47,6 +47,8 @@ type apiErr struct {
 
 type meData struct {
 	User    string    `json:"user"`
+	Person  string    `json:"person"`
+	Role    string    `json:"role"` // the app hides what this role may not do; the server refuses it (routes.go)
 	CSRF    string    `json:"csrf"`
 	Version string    `json:"version"`
 	Now     string    `json:"now"`
@@ -62,7 +64,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	d := meData{CSRF: sess.CSRF, Version: version.Version, Now: s.Now().In(s.Loc).Format(time.RFC3339), Secure: s.Secure, Map: s.mapConfig(r), Pins: s.pinsFor(r), Nav: s.navCounts(r.Context())}
 	if u := userFrom(r); u != nil {
-		d.User = u.Name
+		d.User, d.Person, d.Role = u.Name, u.Person, u.Role
 	}
 	writeJSON(w, http.StatusOK, d)
 }
@@ -722,31 +724,6 @@ func (s *Server) apiWebhooks(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, webhookRowAPI{ID: t.ID, Name: t.Name, URL: t.URL, Enabled: t.Enabled, CreatedAt: t.CreatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"targets": rows, "failed": d.Failed, "tenants": d.Tenants})
-}
-
-type userRowAPI struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	TOTP         bool       `json:"totp"`
-	Disabled     bool       `json:"disabled"`
-	Locked       bool       `json:"locked"`
-	LockedUntil  *time.Time `json:"lockedUntil"`
-	FailedLogins int        `json:"failedLogins"`
-	CreatedAt    time.Time  `json:"createdAt"`
-}
-
-func (s *Server) apiUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := s.Store.Users(r.Context())
-	if err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	now := s.Now()
-	rows := make([]userRowAPI, 0, len(users))
-	for _, u := range users {
-		rows = append(rows, userRowAPI{ID: u.ID, Name: u.Name, TOTP: u.TOTPSecret != "", Disabled: u.Disabled, Locked: u.LockedUntil != nil && u.LockedUntil.After(now), LockedUntil: u.LockedUntil, FailedLogins: u.FailedLogins, CreatedAt: u.CreatedAt})
-	}
-	writeJSON(w, http.StatusOK, rows)
 }
 
 func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {

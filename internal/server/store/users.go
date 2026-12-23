@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// What an account may do (ADR-0033). An account with anything else may do nothing but
-// look after itself.
+// What an account may do (ADR-0033): everything, or the daily work.
 const (
 	UserAdmin     = "admin"
 	UserTechniker = "techniker"
@@ -20,6 +19,19 @@ func ValidUserRole(r string) bool { return r == UserAdmin || r == UserTechniker 
 
 // ErrLoginTaken means that an account has, or had, this login.
 var ErrLoginTaken = errors.New("store: this login is taken")
+
+// ErrLastAdmin means that nobody could sign in as an admin after the change.
+var ErrLastAdmin = errors.New("store: this is the last admin who can sign in")
+
+// Last says whether a change may leave no admin who can sign in. The console never
+// does; whoever runs the command line is root and has another way back in.
+type Last bool
+
+// The zero value is the careful one.
+const (
+	KeepAdmin Last = false
+	EvenLast  Last = true
+)
 
 // User is a console account (ADR-0011, ADR-0033).
 type User struct {
@@ -147,7 +159,7 @@ func (s *Store) UserNames(ctx context.Context) (map[string]string, error) {
 // disabled nor still waiting to be set up.
 func (s *Store) OtherAdmins(ctx context.Context, userID string) (int, error) {
 	var n int
-	err := s.main.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id <> ? AND role = ? AND disabled = 0 AND deleted_at IS NULL AND password_hash <> ''`, userID, UserAdmin).Scan(&n)
+	err := s.main.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id <> ? AND `+canAdmin, userID).Scan(&n)
 	return n, wrap("other admins", err)
 }
 
@@ -157,10 +169,24 @@ func (s *Store) UpdateUserLoginState(ctx context.Context, userID string, failedL
 		failedLogins, tsp(lockedUntil), totpLastCounter, userID)
 }
 
-// UserSignedIn records a sign-in: the failures are forgotten, the code is spent.
-func (s *Store) UserSignedIn(ctx context.Context, userID string, totpCounter int64, at time.Time) error {
-	return s.exec1(ctx, "user signed in", `UPDATE users SET failed_logins = 0, locked_until = NULL, totp_last_counter = ?, last_login_at = ? WHERE id = ? AND deleted_at IS NULL`,
-		totpCounter, ts(at), userID)
+// SignIn spends a code and opens the session in one step, and only while the account is
+// what it was when password and code were checked. A code that is spent signs nobody in,
+// however close the second try comes.
+func (s *Store) SignIn(ctx context.Context, u User, totpCounter int64, sess Session) error {
+	return s.changeUser(ctx, "sign in", u.ID, `failed_logins = 0, locked_until = NULL, totp_last_counter = ?, last_login_at = ?`,
+		`disabled = 0 AND password_hash = ? AND totp_secret = ? AND totp_last_counter < ?`, addSession(sess),
+		totpCounter, ts(sess.CreatedAt), u.PasswordHash, u.TOTPSecret, totpCounter)
+}
+
+// ChangePassword is a person's own change: every session ends but the one it opens. It
+// counts only while the password is still the one that was checked.
+func (s *Store) ChangePassword(ctx context.Context, u User, hash string, sess Session) error {
+	return s.changeUser(ctx, "change password", u.ID, `password_hash = ?, failed_logins = 0`, `disabled = 0 AND password_hash = ?`, func(ctx context.Context, tx *sql.Tx, userID string) error {
+		if err := endSessions(ctx, tx, userID); err != nil {
+			return err
+		}
+		return addSession(sess)(ctx, tx, userID)
+	}, hash, u.PasswordHash)
 }
 
 // SetUserPerson changes the name people know, nothing about who may sign in.
@@ -171,33 +197,33 @@ func (s *Store) SetUserPerson(ctx context.Context, userID, person string) error 
 // SetUserDisabled locks or unlocks an account. Either way its sessions end: one that
 // was not used while the account was locked must not come back with it (ADR-0011). A
 // set-up link that waits is void for the same reason.
-func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled bool) error {
-	return s.setUser(ctx, "disable user", userID, `disabled = ?, setup_hash = '', setup_expires_at = NULL`, boolInt(disabled))
+func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled bool, last Last) error {
+	return s.setUser(ctx, "disable user", userID, last || !Last(disabled), `disabled = ?, setup_hash = '', setup_expires_at = NULL`, boolInt(disabled))
 }
 
 // SetUserPassword replaces the password hash and ends the user's sessions: whoever
 // was logged in with the old password is out (ADR-0011).
 func (s *Store) SetUserPassword(ctx context.Context, userID, hash string) error {
-	return s.setUser(ctx, "set password", userID, `password_hash = ?`, hash)
+	return s.setUser(ctx, "set password", userID, EvenLast, `password_hash = ?`, hash)
 }
 
 // SetUserRole changes what an account may do; its sessions end with the old role.
-func (s *Store) SetUserRole(ctx context.Context, userID, role string) error {
+func (s *Store) SetUserRole(ctx context.Context, userID, role string, last Last) error {
 	if !ValidUserRole(role) {
 		return fmt.Errorf("store: set role: %q is no role", role)
 	}
-	return s.setUser(ctx, "set role", userID, `role = ?`, role)
+	return s.setUser(ctx, "set role", userID, last || role == UserAdmin, `role = ?`, role)
 }
 
 // ResetUser takes the password and the second factor away and leaves a set-up link in
 // their place. The one before it, if any, is void.
-func (s *Store) ResetUser(ctx context.Context, userID, setupHash string, expires time.Time) error {
-	return s.setUser(ctx, "reset user", userID, `password_hash = '', totp_secret = '', totp_last_counter = 0, failed_logins = 0, locked_until = NULL, setup_hash = ?, setup_expires_at = ?`, setupHash, ts(expires))
+func (s *Store) ResetUser(ctx context.Context, userID, setupHash string, expires time.Time, last Last) error {
+	return s.setUser(ctx, "reset user", userID, last, `password_hash = '', totp_secret = '', totp_last_counter = 0, failed_logins = 0, locked_until = NULL, setup_hash = ?, setup_expires_at = ?`, setupHash, ts(expires))
 }
 
 // CompleteSetup is the only way a set-up link is used up: password and second factor
 // go in together, and only while the link still counts and the account is not disabled.
-func (s *Store) CompleteSetup(ctx context.Context, setupHash, passwordHash, totpSecret string, totpCounter int64, now time.Time) error {
+func (s *Store) CompleteSetup(ctx context.Context, setupHash, passwordHash, totpSecret string, now time.Time) error {
 	if setupHash == "" || passwordHash == "" || totpSecret == "" {
 		return ErrNotFound
 	}
@@ -205,27 +231,42 @@ func (s *Store) CompleteSetup(ctx context.Context, setupHash, passwordHash, totp
 	if err != nil {
 		return err
 	}
-	return s.changeUser(ctx, "complete set-up", u.ID, `password_hash = ?, totp_secret = ?, totp_last_counter = ?, failed_logins = 0, locked_until = NULL, setup_hash = '', setup_expires_at = NULL`,
-		`disabled = 0 AND setup_hash = ? AND setup_expires_at > ?`, passwordHash, totpSecret, totpCounter, setupHash, ts(now))
+	return s.changeUser(ctx, "complete set-up", u.ID, `password_hash = ?, totp_secret = ?, totp_last_counter = 0, failed_logins = 0, locked_until = NULL, setup_hash = '', setup_expires_at = NULL`,
+		`disabled = 0 AND setup_hash = ? AND setup_expires_at > ?`, endSessions, passwordHash, totpSecret, setupHash, ts(now))
 }
 
 // DeleteUser ends an account for good. The row stays with the login, so that the audit
 // log goes on naming the person; secrets, sessions and pins go.
-func (s *Store) DeleteUser(ctx context.Context, userID string, at time.Time) error {
-	if err := s.setUser(ctx, "delete user", userID, `deleted_at = ?, disabled = 1, password_hash = '', totp_secret = '', setup_hash = '', setup_expires_at = NULL`, ts(at)); err != nil {
+func (s *Store) DeleteUser(ctx context.Context, userID string, at time.Time, last Last) error {
+	if err := s.setUser(ctx, "delete user", userID, last, `deleted_at = ?, disabled = 1, password_hash = '', totp_secret = '', setup_hash = '', setup_expires_at = NULL`, ts(at)); err != nil {
 		return err
 	}
 	_, err := s.main.ExecContext(ctx, `DELETE FROM pins WHERE user_id = ?`, userID)
 	return wrap("delete user", err)
 }
 
-func (s *Store) setUser(ctx context.Context, what, userID, set string, args ...any) error {
-	return s.changeUser(ctx, what, userID, set, `1 = 1`, args...)
+// setUser is changeUser for an admin's change to somebody's account.
+func (s *Store) setUser(ctx context.Context, what, userID string, last Last, set string, args ...any) error {
+	where := `1 = 1`
+	if last == KeepAdmin {
+		where = `(NOT ` + canAdmin + ` OR EXISTS (SELECT 1 FROM (SELECT * FROM users WHERE ` + canAdmin + `) o WHERE o.id <> users.id))`
+	}
+	err := s.changeUser(ctx, what, userID, set, where, endSessions, args...)
+	if last == KeepAdmin && errors.Is(err, ErrNotFound) {
+		if _, gone := s.User(ctx, userID); gone == nil {
+			return ErrLastAdmin
+		}
+	}
+	return err
 }
 
-// changeUser changes who may sign in, how, or as what, and ends the user's sessions
-// with it, in one transaction. set and where are code, never input; args fill set, then where.
-func (s *Store) changeUser(ctx context.Context, what, userID, set, where string, args ...any) error {
+// canAdmin is an account that can sign in as an admin.
+const canAdmin = `(role = '` + UserAdmin + `' AND disabled = 0 AND deleted_at IS NULL AND password_hash <> '')`
+
+// changeUser changes an account and, in the same transaction, where it is signed in. set
+// and where are code, never input; args fill set, then where. ErrNotFound: there is no
+// such account, or where does not hold.
+func (s *Store) changeUser(ctx context.Context, what, userID, set, where string, sessions func(context.Context, *sql.Tx, string) error, args ...any) error {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
 		return wrap(what, err)
@@ -238,13 +279,27 @@ func (s *Store) changeUser(ctx context.Context, what, userID, set, where string,
 	if n, _ := res.RowsAffected(); n != 1 {
 		return wrap(what, ErrNotFound)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+	if err := sessions(ctx, tx, userID); err != nil {
 		return wrap(what, err)
 	}
 	return wrap(what, tx.Commit())
 }
 
+func endSessions(ctx context.Context, tx *sql.Tx, userID string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID)
+	return err
+}
+
+func addSession(sess Session) func(context.Context, *sql.Tx, string) error {
+	return func(ctx context.Context, tx *sql.Tx, userID string) error {
+		_, err := tx.ExecContext(ctx, insertSession, sess.TokenHash, userID, sess.CSRF, ts(sess.CreatedAt), ts(sess.LastSeen), sess.IP)
+		return err
+	}
+}
+
 // ---- sessions ------------------------------------------------------------------------
+
+const insertSession = `INSERT INTO sessions (token_hash, user_id, csrf, created_at, last_seen, ip) VALUES (?, ?, ?, ?, ?, ?)`
 
 const sessionCols = `token_hash, user_id, csrf, created_at, last_seen, ip`
 
@@ -258,7 +313,7 @@ func scanSession(sc interface{ Scan(...any) error }) (Session, error) {
 
 // CreateSession stores a login session (hash only).
 func (s *Store) CreateSession(ctx context.Context, sess Session) error {
-	_, err := s.main.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, csrf, created_at, last_seen, ip) VALUES (?, ?, ?, ?, ?, ?)`,
+	_, err := s.main.ExecContext(ctx, insertSession,
 		sess.TokenHash, sess.UserID, sess.CSRF, ts(sess.CreatedAt), ts(sess.LastSeen), sess.IP)
 	return wrap("create session", err)
 }
