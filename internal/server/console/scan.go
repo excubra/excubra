@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/server/store"
@@ -41,6 +43,71 @@ func (s *Server) deviceServices(ctx context.Context, deviceID string) []serviceV
 		out = append(out, row)
 	}
 	return out
+}
+
+// outpostTarget is one public address an outpost looks at (ADR-0018 §5).
+type outpostTarget struct {
+	SiteID   string     `json:"siteId"`
+	Site     string     `json:"site"`
+	Tenant   string     `json:"tenant"`
+	IP       string     `json:"ip"`
+	DeviceID string     `json:"deviceId"` // stands for the address, "" until the first round
+	Last     *time.Time `json:"last"`
+	Ports    int        `json:"ports"`
+	Findings int        `json:"findings"`
+}
+
+// apiOutpost lists what an outpost sees: every site whose outside view is on.
+func (s *Server) apiOutpost(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	targets, err := s.Store.ScanTargets(ctx)
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	tm, sm, err := s.lookups(ctx)
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	open, err := s.Store.OpenFindings(ctx, "")
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	found := map[string]int{}
+	for _, f := range open {
+		if f.ConnectorID == "wan" {
+			found[f.SiteID]++
+		}
+	}
+	out := []outpostTarget{}
+	for _, t := range targets {
+		v := outpostTarget{SiteID: t.SiteID, Site: sm[t.SiteID].Name, Tenant: tm[sm[t.SiteID].TenantID].Name, IP: t.IP, Findings: found[t.SiteID]}
+		if rounds, err := s.Store.ScanRounds(ctx, t.SiteID, 10); err == nil {
+			for _, rd := range rounds {
+				if rd.External {
+					v.Last = &rd.StartedAt
+					break
+				}
+			}
+		}
+		if ext, err := s.Store.ExternalDevice(ctx, t.SiteID); err == nil {
+			v.DeviceID = ext.ID
+			if svcs, err := s.Store.ServicesForDevice(ctx, ext.ID); err == nil {
+				for _, sv := range svcs {
+					if sv.GoneAt == nil {
+						v.Ports++
+					}
+				}
+			}
+		}
+		out = append(out, v)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Tenant+" "+out[i].Site) < strings.ToLower(out[j].Tenant+" "+out[j].Site)
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"targets": out})
 }
 
 // scanView is a site's scan as the app shows it: the inside (the box in the LAN)

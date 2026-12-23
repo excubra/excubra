@@ -396,3 +396,52 @@ func TestALongNoteStaysReadable(t *testing.T) {
 		}
 	}
 }
+
+// The box of a site may be an outpost: it looks at other sites from outside. The switches
+// that would search its own network did nothing there and said "an".
+func TestAnOutpostHasNoSwitchesThatDoNothing(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	now := time.Now()
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_op", Name: "Muster Betreiber", CreatedAt: now}))
+	must(t, f.eng.CreateSite(ctx, store.Site{ID: "site_op", TenantID: "ten_op", Name: "Außenposten", CreatedAt: now}, "test"))
+	must(t, f.st.CreateBox(ctx, store.Box{ID: "box_op", SiteID: "site_op", Name: "aussenposten", HWID: "hwop", CertSerial: "op", CertNotAfter: now.Add(time.Hour), EnrolledAt: now, LastSeen: now}))
+	must(t, f.st.SetBoxRole(ctx, "box_op", store.RoleOutpost))
+	for _, sw := range []string{"scan", "outside", "canary", "dns"} {
+		if status, body := f.postJSON("/api/sites/site_op/"+sw, url.Values{"enabled": {"1"}}, f.csrf); status != http.StatusConflict || !strings.Contains(body, "Außenposten") {
+			t.Errorf("%s on: %d %s", sw, status, body)
+		}
+		if status, body := f.postJSON("/api/sites/site_op/"+sw, url.Values{"enabled": {"0"}}, f.csrf); status != http.StatusOK { // what was on can always go off
+			t.Errorf("%s off: %d %s", sw, status, body)
+		}
+	}
+	if status, body := f.postJSON("/api/sites/site_x/scan", url.Values{"enabled": {"1"}}, f.csrf); status != http.StatusOK {
+		t.Fatalf("a site with a box: %d %s", status, body)
+	}
+
+	// what it does instead: one row for every address it looks at
+	boxes, err := f.st.Boxes(ctx, "site_x")
+	must(t, err)
+	must(t, f.st.SetBoxPublicIP(ctx, boxes[0].ID, "203.0.113.7"))
+	must(t, f.eng.SetSiteOutside(ctx, "site_x", true, "test"))
+	ext, err := f.st.EnsureExternalDevice(ctx, "ten_x", "site_x", "203.0.113.7", now)
+	must(t, err)
+	_, _, err = f.st.UpsertServices(ctx, ext.ID, []store.Service{{DeviceID: ext.ID, Port: 443, Proto: "tcp", Name: "https"}, {DeviceID: ext.ID, Port: 3389, Proto: "tcp", Name: "rdp"}}, now)
+	must(t, err)
+	must(t, f.st.UpsertFinding(ctx, store.Finding{ID: "fnd_wan", TenantID: "ten_x", SiteID: "site_x", DeviceID: ext.ID, ConnectorID: "wan", Rule: "wan.rdp", Key: "tcp/3389", Severity: "high", Title: "x", Detail: "x"}, now))
+	must(t, f.st.SetScanRound(ctx, store.ScanRound{ID: "r1", BoxID: "box_op", SiteID: "site_x", StartedAt: now, FinishedAt: &now, Hosts: 1, Services: 2, External: true}))
+	status, _, body := f.getJSON("/api/outpost")
+	var d struct {
+		Targets []struct {
+			SiteID, IP, DeviceID string
+			Last                 *time.Time
+			Ports, Findings      int
+		}
+	}
+	must(t, json.Unmarshal([]byte(body), &d))
+	if status != 200 || len(d.Targets) != 1 || d.Targets[0].SiteID != "site_x" || d.Targets[0].IP != "203.0.113.7" || d.Targets[0].DeviceID != ext.ID || d.Targets[0].Last == nil || d.Targets[0].Ports != 2 || d.Targets[0].Findings != 1 {
+		t.Fatalf("%d %s", status, body)
+	}
+}

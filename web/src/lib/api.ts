@@ -89,6 +89,8 @@ export type Week = { days: number[]; from: string; to: string }[]
 export interface BoxState { ID: string; Status: string; LastHeartbeat: string; SilentSince: string; AgentVersion: string }
 export interface BoxRow {
   ID: string; SiteID: string; Name: string; HWID: string; AgentVersion: string; OS: string; Arch: string; CertSerial: string; CertNotAfter: string
+  /** "outpost": it looks at other sites from outside and does nothing where it stands (ADR-0018 §5). */
+  Role?: string
   Channel: string; DiscoveryMode: string; DiscoverySubnets: string[] | null; NetbirdStatus: string; NetbirdIP: string; NetbirdOpStatus?: string; NetbirdOpIP?: string; OverlayDomains?: string[] | null; LAN?: string[] | null; Canary?: number[] | null; LANIP?: string; DNS?: DNSReport | null; Caps?: string[] | null
   DiskTotalBytes: number; DiskFreeBytes: number; UptimeS: number; LastSeen: string; EnrolledAt: string; RevokedAt: string | null
   SealKey?: string
@@ -167,6 +169,8 @@ export interface TLSInfo { subject: string; issuer: string; not_after: string; s
 export interface ServiceRow { DeviceID: string; Port: number; Proto: string; Name: string; Product: string; Version: string; Banner: string; Title: string; TLSInfo: TLSInfo | null; FirstSeen: string; LastSeen: string; GoneAt: string | null; New: boolean }
 export interface ScanRound { ID: string; BoxID: string; SiteID: string; StartedAt: string; FinishedAt: string | null; Hosts: number; Services: number; Errors: number; External: boolean }
 export interface WanView { ip: string; deviceId: string; last: ScanRound | null; services: number; findings: number; outpost: boolean }
+/** One public address an outpost looks at. */
+export interface OutpostTarget { siteId: string; site: string; tenant: string; ip: string; deviceId: string; last: string | null; ports: number; findings: number }
 export interface DNSReport { listening?: string; error?: string; list_version?: string; list_size: number; upstream?: string; queries: number; blocked: number; nxdomain: number; failed: number; clients: number; refused?: number }
 export interface DNSDay { SiteID: string; Day: string; Queries: number; Blocked: number; NXDomain: number; Failed: number }
 /** The DNS blocklist: size and age, and — when the sources did not answer — since when, why, and whether the abuse.ch Auth-Key is what is missing. */

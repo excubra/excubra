@@ -1778,6 +1778,32 @@ func (e *Engine) reassessServices(ctx context.Context, judge func(ctx context.Co
 	}
 }
 
+// ErrOutpost says that a site's box is an outpost: it looks at other sites from
+// outside and does nothing in the network it stands in (ADR-0018 §5).
+var ErrOutpost = errors.New("an outpost does not do this in the network it stands in")
+
+// notAnOutpost refuses a switch that would do nothing.
+func (e *Engine) notAnOutpost(ctx context.Context, siteID string) error {
+	boxes, err := e.Store.Boxes(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	outpost := false
+	for _, b := range boxes {
+		if b.RevokedAt != nil {
+			continue
+		}
+		if b.Role != store.RoleOutpost {
+			return nil
+		}
+		outpost = true
+	}
+	if outpost {
+		return ErrOutpost
+	}
+	return nil
+}
+
 // SetSiteScan switches the service scan of a site; the box picks it up with its
 // next config pull.
 func (e *Engine) SetSiteScan(ctx context.Context, siteID string, enabled bool, actor string) error {
@@ -1786,6 +1812,11 @@ func (e *Engine) SetSiteScan(ctx context.Context, siteID string, enabled bool, a
 	site, ok := e.sites[siteID]
 	if !ok {
 		return store.ErrNotFound
+	}
+	if enabled {
+		if err := e.notAnOutpost(ctx, siteID); err != nil {
+			return err
+		}
 	}
 	if err := e.Store.SetSiteScan(ctx, siteID, enabled); err != nil {
 		return err
@@ -1807,6 +1838,11 @@ func (e *Engine) SetSiteOutside(ctx context.Context, siteID string, enabled bool
 	site, ok := e.sites[siteID]
 	if !ok {
 		return store.ErrNotFound
+	}
+	if enabled {
+		if err := e.notAnOutpost(ctx, siteID); err != nil {
+			return err
+		}
 	}
 	if err := e.Store.SetSiteOutside(ctx, siteID, enabled); err != nil {
 		return err
@@ -1859,6 +1895,11 @@ func (e *Engine) SetSiteDNS(ctx context.Context, siteID string, enabled, block b
 	if !ok {
 		return store.ErrNotFound
 	}
+	if enabled {
+		if err := e.notAnOutpost(ctx, siteID); err != nil {
+			return err
+		}
+	}
 	if err := e.Store.SetSiteDNS(ctx, siteID, enabled, block, upstreams); err != nil {
 		return err
 	}
@@ -1881,6 +1922,11 @@ func (e *Engine) SetSiteCanary(ctx context.Context, siteID string, enabled bool,
 	site, ok := e.sites[siteID]
 	if !ok {
 		return store.ErrNotFound
+	}
+	if enabled {
+		if err := e.notAnOutpost(ctx, siteID); err != nil {
+			return err
+		}
 	}
 	if err := e.Store.SetSiteCanary(ctx, siteID, enabled); err != nil {
 		return err

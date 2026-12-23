@@ -327,3 +327,39 @@ func TestAnthropicRequestAndStopReasons(t *testing.T) {
 		})
 	}
 }
+
+// The model is told what a person sees: the name somebody gave a device, whether it is
+// watched, and that an outpost is one. Without that it recommended to switch on a scan
+// that does not exist there.
+func TestThePacketKnowsNamesStatesAndOutposts(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	must(t, err)
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	must(t, st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, st.SetTenantAI(ctx, "ten_a", store.AIScopeFacts))
+	must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Außenposten", CreatedAt: now}))
+	must(t, st.SetSiteScan(ctx, "site_a", true)) // switched on before anybody refused it
+	must(t, st.CreateBox(ctx, store.Box{ID: "box_a", SiteID: "site_a", Name: "aussen", HWID: "hw", CertSerial: "1", CertNotAfter: now.Add(time.Hour), EnrolledAt: now, LastSeen: now}))
+	dev, _, _, err := st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "00:11:22:33:44:55", IP: "192.0.2.1", LastSeen: now}, now)
+	must(t, err)
+	must(t, st.CreateHost(ctx, store.Host{ID: "host_a", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_a", DeviceID: dev.ID, Name: "Gateway des Anbieters", Address: "192.0.2.1", CreatedAt: now}))
+	s := New(st, nil, time.UTC)
+	s.Now = func() time.Time { return now }
+
+	pk, err := s.Packet(ctx, "site_a")
+	must(t, err)
+	if len(pk.Devices) != 1 || pk.Devices[0].Name != "Gateway des Anbieters" || pk.Devices[0].Watched != "unknown" || pk.Box.Role != "" || !pk.Scan.Enabled {
+		t.Fatalf("a box: %+v %+v", pk.Box, pk.Devices)
+	}
+	must(t, st.SetBoxRole(ctx, "box_a", store.RoleOutpost))
+	pk, err = s.Packet(ctx, "site_a")
+	must(t, err)
+	if pk.Box.Role != "outpost" || pk.Scan.Enabled {
+		t.Fatalf("an outpost: %+v %+v", pk.Box, pk.Scan)
+	}
+	if !strings.Contains(systemPrompt, `box.role auf "outpost"`) {
+		t.Fatal("the model is not told what that means")
+	}
+}

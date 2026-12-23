@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Activity, Bot, Box, Clock, Eye, EyeOff, LayoutGrid, List, MonitorSmartphone, MoonStar, Network, Plus, Radar, SlidersHorizontal, Wrench, X } from "lucide-react"
+import { Activity, Bot, Box, Clock, Eye, EyeOff, LayoutGrid, List, MonitorSmartphone, MoonStar, Network, Plus, Radar, SatelliteDish, SlidersHorizontal, Wrench, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -19,6 +19,7 @@ import { BoxTech } from "@/components/box-tech"
 import { TaskMenu } from "@/components/task-menu"
 import { RemoteAccessCard } from "@/components/remote-access"
 import { ScanCard } from "@/components/scan-card"
+import { OutpostCard } from "@/components/outpost-card"
 import { CanaryCard } from "@/components/canary-card"
 import { DNSCard } from "@/components/dns-card"
 import { AICard } from "@/components/ai-card"
@@ -99,6 +100,7 @@ export default function SitePage() {
   if (!d && q.error) return <Waiting q={q} />
   if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</StatGrid><Skeleton className="h-96" /></div>
   const online = !!d.Box && d.Online
+  const outpost = d.Box?.Role === "outpost" // it looks at other sites; what would search this network does not exist here
   const held = online ? "" : d.Box?.HeldBy ?? "" // away, and that is fine now
   const away = held === "maintenance" ? "in Wartung" : held ? `ruht bis ${fmtClock(d.Box?.HeldUntil)}` : "Box schweigt"
   const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was
@@ -109,7 +111,7 @@ export default function SitePage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.Tenant.Name, to: `/tenants/${d.Tenant.ID}` }, { label: d.Site.Name }]}
-        title={<>{d.Site.Name}{d.Box ? <span className="flex items-center gap-2 text-sm font-medium">{held ? (held === "maintenance" ? <Wrench className="size-4 text-muted-foreground" /> : <MoonStar className="size-4 text-muted-foreground" />) : <LiveDot ok={online} />}{online ? "online" : away}</span> : <Badge variant="secondary">keine Box</Badge>}</>}
+        title={<>{d.Site.Name}{d.Box ? <span className="flex items-center gap-2 text-sm font-medium">{held ? (held === "maintenance" ? <Wrench className="size-4 text-muted-foreground" /> : <MoonStar className="size-4 text-muted-foreground" />) : <LiveDot ok={online} />}{online ? "online" : away}{outpost && <Badge variant="outline"><SatelliteDish />Außenposten</Badge>}</span> : <Badge variant="secondary">keine Box</Badge>}</>}
         extra={<CopyId id={d.Site.ID} label="Kennung des Standorts" />}
         actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<MaintenanceDialog scope="site" targetId={d.Site.ID} targetName={d.Site.Name} onDone={refresh} trigger={<Button variant="outline" size="sm"><Wrench />Wartung</Button>} /></>} />
 
@@ -182,10 +184,12 @@ export default function SitePage() {
         </TabsContent>
 
         <TabsContent value="technik" className="mt-4 flex flex-col gap-6">
-          <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /></div></Section>
-          <Section title="Zugang"><RemoteAccessCard siteId={id} /></Section>
+          {outpost ? <OutpostCard /> : <>
+            <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /></div></Section>
+            <Section title="Zugang"><RemoteAccessCard siteId={id} /></Section>
+          </>}
           <Section title="Box">{d.Box ? <BoxTech key={[d.Box.ID, d.Box.Name, d.Box.Channel, d.Box.DiscoveryMode, d.Subnets].join("|")} box={d.Box} site={d.Site} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} /> : noBox}</Section>
-          <Section title="Leitung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CutCard site={d.Site} /></div></Section>
+          {!outpost && <Section title="Leitung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CutCard site={d.Site} /></div></Section>}
           <Section title="Karte"><SiteLocationCard site={d.Site} map={me.data?.map} onChanged={refresh} /></Section>
         </TabsContent>
       </Tabs>

@@ -17,6 +17,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/pki"
+	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/installer"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/rules"
@@ -285,6 +286,9 @@ func (s *Server) apiSite(w http.ResponseWriter, r *http.Request) {
 func statusFor(err error) int {
 	if errors.Is(err, store.ErrNotFound) {
 		return http.StatusNotFound
+	}
+	if errors.Is(err, core.ErrOutpost) {
+		return http.StatusConflict
 	}
 	return http.StatusInternalServerError
 }

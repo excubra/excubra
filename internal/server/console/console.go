@@ -245,6 +245,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/sites/{id}/ai/assess", s.auth(s.siteAIAssess))
 	mux.Handle("POST /api/tenants/{id}/ai", s.auth(s.tenantAISet))
 	mux.Handle("GET /api/sites/{id}/scan", s.auth(s.apiSiteScan))
+	mux.Handle("GET /api/outpost", s.auth(s.apiOutpost))
 	mux.Handle("POST /api/sites/{id}/scan", s.auth(s.siteScanSet))
 	mux.Handle("POST /api/sites/{id}/outside", s.auth(s.siteOutsideSet))
 	mux.Handle("POST /api/sites/{id}/canary", s.auth(s.siteCanarySet))
@@ -388,6 +389,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error, status 
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		msg = "Nicht gefunden."
+	}
+	if errors.Is(err, core.ErrOutpost) {
+		msg = "Ein Außenposten tut das nicht in dem Netz, in dem er steht."
 	}
 	if wantsJSON(r) {
 		writeJSON(w, status, apiErr{Error: msg})

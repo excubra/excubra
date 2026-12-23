@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -32,6 +33,8 @@ type Packet struct {
 
 type PBox struct {
 	Name     string `json:"name"`
+	Role     string `json:"role,omitempty"` // "outpost": it looks at other sites from outside
+	Silent   bool   `json:"silent,omitempty"`
 	Version  string `json:"agent_version"`
 	LastSeen string `json:"last_seen"`
 	Netbird  string `json:"customer_vpn"`
@@ -56,6 +59,7 @@ type PDevice struct {
 	LastSeen  string     `json:"last_seen"`
 	Gone      string     `json:"gone_since,omitempty"`
 	Ignored   bool       `json:"ignored,omitempty"`
+	Watched   string     `json:"watched,omitempty"` // up, down or unknown when somebody has it watched
 	Services  []PService `json:"services,omitempty"`
 }
 
@@ -113,16 +117,21 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 	pk := Packet{Now: now.In(s.Loc).Format(time.RFC3339), Tenant: tenant.Name, Site: site.Name, Devices: []PDevice{}, Findings: []PFinding{}, Events: []PEvent{}}
 	devices := map[string]bool{}
 	boxes, _ := s.Store.Boxes(ctx, site.ID)
+	boxStates, _ := s.Store.BoxStates(ctx)
 	for _, b := range boxes {
 		if b.RevokedAt != nil {
 			continue
 		}
-		pk.Box = &PBox{Name: firstNonEmpty(b.Name, b.ID), Version: b.AgentVersion, LastSeen: rel(b.LastSeen, now), Netbird: b.NetbirdStatus, Operator: b.NetbirdOpStatus, LAN: strings.Join(b.LAN, ", ")}
+		role := ""
+		if b.Role == store.RoleOutpost {
+			role = b.Role
+		}
+		pk.Box = &PBox{Role: role, Silent: boxStates[b.ID].Status == state.Silent, Name: firstNonEmpty(b.Name, b.ID), Version: b.AgentVersion, LastSeen: rel(b.LastSeen, now), Netbird: b.NetbirdStatus, Operator: b.NetbirdOpStatus, LAN: strings.Join(b.LAN, ", ")}
 	}
 	if ra, err := s.Store.RemoteAccess(ctx, site.ID); err == nil {
 		pk.RemoteAccess = ra.State + " " + ra.CIDR
 	}
-	pk.Scan.Enabled = site.ScanEnabled
+	pk.Scan.Enabled = site.ScanEnabled && (pk.Box == nil || pk.Box.Role == "")
 	if rounds, err := s.Store.ScanRounds(ctx, site.ID, 10); err == nil {
 		for _, r := range rounds {
 			if r.External && pk.Scan.LastOutside == "" {
@@ -143,12 +152,28 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 		n++
 		byDevice[sv.DeviceID] = append(byDevice[sv.DeviceID], PService{Port: sv.Port, Name: sv.Name, Product: sv.Product, Version: sv.Version, Title: sv.Title, Banner: sv.Banner, TLS: tlsText(sv.TLS), Since: rel(sv.FirstSeen, now)})
 	}
+	// what a person called a device and has watched is what it is called here too
+	watched := map[string]store.Host{}
+	if hosts, err := s.Store.Hosts(ctx, tenant.ID, ""); err == nil {
+		for _, h := range hosts {
+			if h.DeviceID != "" {
+				watched[h.DeviceID] = h
+			}
+		}
+	}
+	states, _ := s.Store.HostStates(ctx)
 	devs, _ := s.Store.Devices(ctx, tenant.ID, site.ID, now.Add(-30*24*time.Hour))
 	for i, d := range devs {
 		if i >= maxDevices {
 			break
 		}
 		pd := PDevice{ID: d.ID, Name: firstNonEmpty(cleanHost(d.Hostname), d.Vendor, d.IP, d.MAC), IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, FirstSeen: rel(d.FirstSeen, now), LastSeen: rel(d.LastSeen, now), Ignored: d.Ignored, Services: byDevice[d.ID]}
+		if h, ok := watched[d.ID]; ok {
+			pd.Name, pd.Watched = firstNonEmpty(h.Name, pd.Name), string(states[h.ID].Reported)
+			if pd.Watched == "" {
+				pd.Watched = string(state.Unknown)
+			}
+		}
 		if d.GoneAt != nil {
 			pd.Gone = rel(*d.GoneAt, now)
 		}
