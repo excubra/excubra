@@ -292,7 +292,7 @@ func seedPreview(t *testing.T) *fixture {
 	well.Updates.Pending, well.TempC, well.Kernel = 2, &warm, "6.12.57+deb13-amd64"
 	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-5 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25060}, System: well,
 		Netbird: wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.91.0.4", Version: "0.78.1"}, NetbirdOperator: &wire.NetbirdInfo{Status: wire.NetbirdConnected, IP: "100.90.0.7", Version: "0.78.1"},
-		Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: self.IP}, Hosts: off}); err != nil {
+		Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: self.IP}, Hosts: off, Syslog: &wire.SyslogReport{}}); err != nil {
 		t.Fatal(err)
 	}
 
