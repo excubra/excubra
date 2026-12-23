@@ -43,12 +43,7 @@ func TestPreviewServe(t *testing.T) {
 	}
 	f := seedPreview(t)
 	u, _ := url.Parse(f.srv.URL)
-	var raw string
-	for _, c := range f.client.Jar.Cookies(u) {
-		if c.Name == "excubra_session" {
-			raw = c.Value
-		}
-	}
+	raw, tech := sessionOf(f, u), sessionOf(seedAccounts(t, f), u)
 	if addr := os.Getenv("EX0_PREVIEW_ADDR"); addr != "" {
 		proxy := httputil.NewSingleHostReverseProxy(u)
 		go func() { _ = http.ListenAndServe(addr, proxy) }()
@@ -56,7 +51,33 @@ func TestPreviewServe(t *testing.T) {
 	}
 	t.Logf("PREVIEW_URL=%s/", f.srv.URL)
 	t.Logf("PREVIEW_COOKIE=excubra_session=%s", raw)
+	t.Logf("PREVIEW_COOKIE_TECHNIKER=excubra_session=%s", tech)
 	time.Sleep(d)
+}
+
+func sessionOf(f *fixture, u *url.URL) (raw string) {
+	for _, c := range f.client.Jar.Cookies(u) {
+		if c.Name == "excubra_session" {
+			raw = c.Value
+		}
+	}
+	return raw
+}
+
+// seedAccounts makes accounts in every state and returns the browser of a technician.
+func seedAccounts(t *testing.T, f *fixture) *fixture {
+	t.Helper()
+	invite := func(login, person, role string) link {
+		l := f.invite(login, role)
+		must(t, f.st.SetUserPerson(context.Background(), f.user(login).ID, person))
+		return l
+	}
+	b := f.browser()
+	b.setUp(invite("alex.muster", "Alex Muster", store.UserTechniker).Code, time.Now())
+	f.browser().setUp(invite("kim.beispiel", "Kim Beispiel", store.UserAdmin).Code, time.Now())
+	must(t, f.st.SetUserDisabled(context.Background(), f.user("kim.beispiel").ID, true, store.KeepAdmin))
+	invite("robin.muster", "Robin Muster", store.UserTechniker)
+	return b
 }
 
 // seedPreview builds a logged-in fixture with a customer whose box sees a few

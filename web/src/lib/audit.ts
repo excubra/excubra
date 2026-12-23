@@ -3,7 +3,9 @@ import { Bot, Box, Building2, Download, Globe, KeyRound, MapPin, Monitor, Networ
 // The audit log keeps action names; a person reads sentences. The name itself stands in
 // the tooltip, and an action nobody has named here yet still shows as what it is.
 const WORDS: Record<string, string> = {
-  "login": "Angemeldet", "login.failed": "Anmeldung abgelehnt", "user.add": "Benutzer angelegt", "user.passwd": "Passwort gesetzt", "user.disable": "Benutzer gesperrt", "user.enable": "Benutzer entsperrt", "setting.set": "Einstellung gesetzt",
+  "login": "Angemeldet", "login.failed": "Anmeldung abgelehnt", "login.slowed": "Anmeldungen gebremst",
+  "user.add": "Benutzer angelegt", "user.setup": "Zugang eingerichtet", "user.name": "Name geändert", "user.role": "Rolle geändert", "user.reset": "Zugang zurückgesetzt", "user.passwd": "Passwort gesetzt", "user.sessions": "Andere Sitzungen beendet", "user.disable": "Benutzer gesperrt", "user.enable": "Benutzer entsperrt", "user.delete": "Benutzer gelöscht",
+  "setting.set": "Einstellung gesetzt",
   "tenant.create": "Kunde angelegt", "tenant.add": "Kunde angelegt", "site.add": "Standort angelegt", "tenant.ai": "KI-Auswertung geschaltet", "site.create": "Standort angelegt", "site.location": "Adresse geändert",
   "site.local_nets": "Eigenes Netz erklärt", "site.watch.suggested": "Vorschlag beobachtet", "site.scan": "Schwachstellen-Scan geschaltet", "site.scan.consent": "Einwilligung zum Scan",
   "site.outside": "Außenansicht geschaltet", "site.dns": "DNS-Sensor geändert", "site.canary": "Live-Erkennung geschaltet", "site.cut": "Zwangstrennung geändert",

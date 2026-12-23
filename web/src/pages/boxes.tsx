@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Split } from "@/components/sign"
 import { get, type BoxRow, type BoxesData } from "@/lib/api"
 import { gb } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 const quiet = { className: "hidden md:table-cell" }
 
@@ -32,7 +33,7 @@ export default function BoxesPage() {
     { id: "nb", header: "Techniker-Zugang", accessorFn: (r) => r.NetbirdOpStatus ?? "", meta: quiet, cell: ({ row }) => row.original.NetbirdOpStatus === "connected" ? <span className="flex items-center gap-1.5 font-mono text-xs"><Headset className="size-4 text-primary" />{row.original.NetbirdOpIP}</span> : <span className="text-muted-foreground">nicht verbunden</span> },
     { id: "disk", header: "Platte", accessorFn: (r) => (r.DiskTotalBytes ? r.DiskFreeBytes / r.DiskTotalBytes : 1), meta: { className: "hidden lg:table-cell" }, cell: ({ row }) => { const b = row.original, free = b.DiskTotalBytes ? b.DiskFreeBytes / b.DiskTotalBytes : 1, tight = free < 0.1; return b.DiskTotalBytes ? <span className="flex items-center gap-2"><Split className="w-16" parts={[{ n: Math.round((1 - free) * 100), tone: tight ? "bad" : "plain", label: "% belegt" }, { n: Math.round(free * 100), tone: "none", label: "% frei" }]} /><span className={tight ? "font-semibold text-destructive" : "text-muted-foreground"}>{gb(b.DiskFreeBytes)} GB frei</span></span> : <span className="text-muted-foreground">–</span> } },
   ]
-  const add = <Button asChild size="sm"><Link to="/keys"><Plus />Neue Box</Link></Button>
+  const add = useAdmin() && <Button asChild size="sm"><Link to="/keys"><Plus />Neue Box</Link></Button>
   return (
     <>
       <PageHeader crumbs={[{ label: "Boxen" }]} title="Boxen" actions={add} />

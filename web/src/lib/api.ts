@@ -77,9 +77,11 @@ export interface PatchMachinesData { machines: PatchMachine[] | null; devices?: 
 /** A device's patch state: either a machine, or the machines still free to pick. */
 export interface DevicePatch { linked: boolean; machine?: PatchMachine; free?: PatchMachine[] | null }
 
+/** What an account may do: everything, or the daily work (ADR-0033). */
+export type Role = "admin" | "techniker"
 /** One thing an operator pinned to the top of the sidebar. */
 export interface Pin { kind: "tenant" | "site"; id: string; name: string; sub: string; pinnedAt: string }
-export interface Me { user: string; csrf: string; version: string; now: string; secure: boolean; map?: MapConfig; pins?: Pin[] | null; Nav: { Tenants: number; Sites: number; Boxes: number; Unassigned: number; Attention: number; Findings: number } }
+export interface Me { user: string; person: string; role: Role; csrf: string; version: string; now: string; secure: boolean; map?: MapConfig; pins?: Pin[] | null; Nav: { Tenants: number; Sites: number; Boxes: number; Unassigned: number; Attention: number; Findings: number } }
 /** One candidate the geocoder returned for an address. */
 export interface Place { label: string; lat: number; lon: number }
 
@@ -210,7 +212,11 @@ export interface SiteOption { id: string; name: string; tenant: string }
 export interface LogRow { eventId: string; occurredAt: string; receivedAt: string; kind: string; actor: string; ip: string; target: string; summary: string }
 export interface DeviceLogs { entries: LogRow[] | null; source: boolean; days: number; lastContact: string }
 export interface WebhookRow { id: string; name: string; url: string; enabled: boolean; createdAt: string }
-export interface UserRow { id: string; name: string; totp: boolean; disabled: boolean; locked: boolean; lockedUntil: string | null; failedLogins: number; createdAt: string }
+/** An account. "waiting": its set-up link is out and valid; "expired": it ran out unused. */
+export interface UserRow { id: string; login: string; person: string; role: Role; self: boolean; totp: boolean; state: "active" | "locked" | "disabled" | "waiting" | "expired"; setupUntil?: string; lastLogin: string | null; createdAt: string }
+/** The answer that carries the code of a set-up link, the one time it exists in the open. */
+export interface SetupLink { ok: boolean; message: string; code: string; until: string }
+export interface Account { login: string; person: string; role: Role; totp: boolean; lastLogin: string | null; sessions: { here: boolean; ip: string; createdAt: string; lastSeen: string }[] }
 export interface AuditRow { ID: number; At: string; Actor: string; Action: string; Target: string; Summary: string; TargetName?: string; TargetHref?: string }
 export interface SearchHit { kind: string; id: string; title: string; sub: string; href: string; tenant: string }
 export interface ConnectorView {

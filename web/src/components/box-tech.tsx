@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { post, type BoxRow, type Site } from "@/lib/api"
 import { fmtDateTime, gb, humanDur, platform } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 const none = (s: string) => <span className="text-muted-foreground">{s}</span>
 
@@ -29,6 +30,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
   box: BoxRow; site?: Site; sites: Site[]; tenantNames: Record<string, string>; fingerprint: string; netbird: { ManagementURL: string; ClaimedAt: string | null } | null; subnets: string; onChanged: () => void
 }) {
   const navigate = useNavigate()
+  const admin = useAdmin()
   const saved = { name: box.Name, channel: box.Channel || "stable", mode: box.DiscoveryMode || "sweep", subs: subnets }
   const [v, setV] = useState(saved)
   const now = site?.ID ?? box.SiteID ?? ""
@@ -56,7 +58,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
     </StatGrid>
     <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
       <Card>
-        <CardHead icon={BoxIcon} title="Box" badge={<CopyId id={box.ID} label="Kennung der Box" />} action={
+        <CardHead icon={BoxIcon} title="Box" badge={<CopyId id={box.ID} label="Kennung der Box" />} action={admin &&
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label="Mehr zur Box"><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
@@ -69,12 +71,12 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           <Fact k={<span className="flex items-center gap-1.5">Kunden-VPN<Hint>Hat der Kunde ein eigenes NetBird, verbindet ein Setup-Key die Box damit. Sie holt ihn genau einmal ab.</Hint></span>}>
             <span className="flex flex-wrap items-center gap-2">
               {box.NetbirdStatus === "connected" ? <><StateBadge cls="ok" label="verbunden" /><span className="font-mono text-[13px]">{box.NetbirdIP}</span></> : netbird ? none(netbird.ClaimedAt ? "Key abgeholt" : "Key wartet auf die Box") : box.NetbirdStatus && box.NetbirdStatus !== "not_configured" ? none(box.NetbirdStatus) : none("keines")}
-              <FormDialog trigger={<Button variant="outline" size="xs"><KeyRound />{netbird || box.NetbirdStatus === "connected" ? "Ändern" : "Verbinden"}</Button>} title="Kunden-VPN" submit="Hinterlegen" ready={!!vpn.management_url.trim() && !!vpn.setup_key.trim()} onOpen={() => setVpn({ management_url: netbird?.ManagementURL ?? "", setup_key: "" })}
+              {admin && <FormDialog trigger={<Button variant="outline" size="xs"><KeyRound />{netbird || box.NetbirdStatus === "connected" ? "Ändern" : "Verbinden"}</Button>} title="Kunden-VPN" submit="Hinterlegen" ready={!!vpn.management_url.trim() && !!vpn.setup_key.trim()} onOpen={() => setVpn({ management_url: netbird?.ManagementURL ?? "", setup_key: "" })}
                 onSubmit={async () => { const r = await post(`/api/boxes/${box.ID}/netbird`, vpn); onChanged(); return r }}>
                 <div className="grid gap-2"><Label htmlFor="nb-mgmt">Management-URL</Label><Input id="nb-mgmt" value={vpn.management_url} onChange={(e) => setVpn({ ...vpn, management_url: e.target.value })} placeholder="https://kunde.vpn.example.test" className="font-mono" /></div>
                 <div className="grid gap-2"><Label htmlFor="nb-setup">Setup-Key</Label><Input id="nb-setup" type="password" autoComplete="off" data-1p-ignore value={vpn.setup_key} onChange={(e) => setVpn({ ...vpn, setup_key: e.target.value })} className="font-mono" /></div>
                 {netbird && <Confirm title="Hinterlegten Key entfernen?" action="Entfernen" onConfirm={() => m.mutate({ path: `/api/boxes/${box.ID}/netbird`, form: { action: "clear" } })} trigger={<Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive"><Trash2 />Hinterlegten Key entfernen</Button>}>{netbird.ClaimedAt ? "Die Box hat ihn schon abgeholt und bleibt verbunden." : "Die Box hat ihn noch nicht abgeholt und verbindet sich dann nicht."}</Confirm>}
-              </FormDialog>
+              </FormDialog>}
             </span>
           </Fact>
           <Fact k="Netz">{box.LAN?.length ? <span className="font-mono text-[13px]">{box.LAN.join(", ")}</span> : none("noch nicht gemeldet")}</Fact>
@@ -92,7 +94,17 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           </Fold>
         </CardContent>
       </Card>
-      <div className="grid gap-4">
+      {!admin ? (
+        <Card>
+          <CardHead icon={SlidersHorizontal} title="Einstellungen" />
+          <CardContent className="flex flex-col gap-3">
+            <Fact k="Standort">{options.find((o) => o.id === now)?.label ?? none("ohne Standort")}</Fact>
+            <Fact k="Netz absuchen">{saved.mode === "passive" ? "Mithören" : "Aktiv"}</Fact>
+            <Fact k="Updates">{saved.channel === "canary" ? "Canary" : "Stable"}</Fact>
+            <Fact k="Weitere Netze" mono>{subnets.split("\n").filter(Boolean).join(", ") || "–"}</Fact>
+          </CardContent>
+        </Card>
+      ) : <div className="grid gap-4">
         <Card className={now ? "" : "ring-2 ring-primary/50"}>
           <CardHead icon={MapPin} title="Standort" />
           <CardContent className="flex flex-wrap gap-2">
@@ -121,7 +133,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
             </form>
           </CardContent>
         </Card>
-      </div>
+      </div>}
       <Confirm open={ask === "revoke"} onOpenChange={(o) => { if (!o) setAsk(null) }} title="Box sperren?" action="Sperren" onConfirm={() => m.mutate({ path: `/api/boxes/${box.ID}/revoke` })}>Sie kann sich danach nicht mehr melden. Zurück geht es nur mit einem neuen Key.</Confirm>
       <Confirm open={ask === "delete"} onOpenChange={(o) => { if (!o) setAsk(null) }} title="Box löschen?" action="Löschen" onConfirm={() => m.mutate({ path: `/api/boxes/${box.ID}/delete` })}>Alles, was sie beobachtet, wird mit gelöscht. Die Geräteliste des Standorts bleibt.</Confirm>
     </div>

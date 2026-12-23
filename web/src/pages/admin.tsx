@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { ChevronRight, Clock, MoonStar, MoreHorizontal, Pencil, Plus, Send, Trash2, X } from "lucide-react"
+import { Ban, ChevronRight, Clock, MoonStar, MoreHorizontal, Pencil, Plus, RotateCcw, Send, ShieldCheck, Trash2, Unlock, UserRound, Wrench, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
@@ -17,7 +17,7 @@ import { MaintenanceDialog, SCOPES } from "@/components/maintenance-dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -26,10 +26,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { actorName, auditWords } from "@/lib/audit"
 import { HoursDialog, WeekLines, useSaveHours, type QuietKind } from "@/components/quiet"
-import { Sign } from "@/components/sign"
+import { Sign, type Icon } from "@/components/sign"
+import { slugOf } from "@/components/create"
 import { weekText } from "@/lib/week"
-import { get, post, type Week, type AuditRow, type InstallerCommand, type KeyRow, type KeysData, type MaintenanceData, type MaintenanceWindow, type SiteOption, type TokenRow, type UserRow, type WebhookRow } from "@/lib/api"
+import { get, post, type Week, type AuditRow, type InstallerCommand, type KeyRow, type KeysData, type MaintenanceData, type MaintenanceWindow, type Role, type SetupLink, type SiteOption, type TokenRow, type UserRow, type WebhookRow } from "@/lib/api"
 import { fmtDateTime, fmtShort } from "@/lib/format"
+import { ROLES, needsAdmin, useAdmin } from "@/lib/role"
 
 const quiet = { className: "hidden md:table-cell" }
 const Quiet = ({ children }: { children: ReactNode }) => <span className="text-muted-foreground">{children}</span>
@@ -225,34 +227,126 @@ export function WebhooksPage() {
 
 // ---- Benutzer, Audit, Wartung -------------------------------------------------------------
 
+const ROLE_ICON: Record<Role, Icon> = { admin: ShieldCheck, techniker: Wrench }
+
+const ACCOUNT_STATE: Record<UserRow["state"], { cls: string; label: string }> = {
+  active: { cls: "ok", label: "aktiv" }, locked: { cls: "bad", label: "zu viele Fehlversuche" }, disabled: { cls: "suppressed", label: "gesperrt" },
+  waiting: { cls: "wait", label: "wartet auf Einrichtung" }, expired: { cls: "bad", label: "Link abgelaufen" },
+}
+
+/** "Alex Muster" → "alex.muster"; what is typed by hand stays. */
+const loginOf = (name: string) => slugOf(name).replace(/-/g, ".").slice(0, 32).replace(/\.+$/, "")
+
+function RolePick({ value, onChange }: { value: Role; onChange: (r: Role) => void }) {
+  return (
+    <Field id="u-role" label="Rolle" hint={<><p><span className="font-medium">Techniker:</span> alles für den Alltag. Sieht alles, quittiert, plant Wartung, beobachtet Geräte, gibt der Box Aufgaben.</p><p><span className="font-medium">Admin:</span> dazu Benutzer, Einstellungen, Zugangsdaten, neue Boxen, Updates, Fernzugriff und alles, was Daten nach außen gibt oder löscht.</p></>}>
+      <ToggleGroup id="u-role" type="single" variant="outline" value={value} onValueChange={(r) => r && onChange(r as Role)}>
+        {(["techniker", "admin"] as const).map((r) => { const I = ROLE_ICON[r]; return <ToggleGroupItem key={r} value={r}><I />{ROLES[r]}</ToggleGroupItem> })}
+      </ToggleGroup>
+    </Field>
+  )
+}
+
+function CreateUser({ trigger, onMade }: { trigger: ReactNode; onMade: (name: string, l: SetupLink) => void }) {
+  const [name, setName] = useState("")
+  const [own, setOwn] = useState<string | null>(null)
+  const [role, setRole] = useState<Role>("techniker")
+  const login = own ?? loginOf(name)
+  return (
+    <FormDialog trigger={trigger} title="Neuer Benutzer" submit="Anlegen" ready={!!name.trim() && login.length > 1} onOpen={() => { setName(""); setOwn(null); setRole("techniker") }}
+      onSubmit={async () => { const r = await post<SetupLink>("/api/users", { person: name.trim(), login, role }); onMade(name.trim(), r); return r }}>
+      <Field id="u-name" label="Name"><Input id="u-name" autoFocus autoComplete="off" data-1p-ignore maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Alex Muster" /></Field>
+      <Field id="u-login" label="Benutzer" hint="Damit meldet sich die Person an. Er bleibt für immer und steht im Audit-Log."><Input id="u-login" autoComplete="off" data-1p-ignore spellCheck={false} maxLength={32} value={login} onChange={(e) => setOwn(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""))} placeholder="alex.muster" className="font-mono" /></Field>
+      <RolePick value={role} onChange={setRole} />
+    </FormDialog>
+  )
+}
+
+function RenameUser({ user, onClose, onDone }: { user: UserRow; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(user.person)
+  return (
+    <FormDialog open onOpenChange={(o) => { if (!o) onClose() }} title={user.login} submit="Speichern" ready={!!name.trim()} onSubmit={async () => { const r = await post(`/api/users/${user.id}`, { person: name.trim() }); onDone(); return r }}>
+      <Field id="u-rename" label="Name"><Input id="u-rename" autoFocus autoComplete="off" data-1p-ignore maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    </FormDialog>
+  )
+}
+
+type Ask = { what: "name" | "role" | "reset" | "disable" | "delete"; user: UserRow }
+
 export function UsersPage() {
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: ["users"], queryFn: () => get<UserRow[]>("/api/users") })
+  const act = useAct([["users"]])
+  const [fresh, setFresh] = useState<{ name: string; link: string; until: string } | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
+  const [open, setOpen] = useState(false) // apart from `ask`, so a dialog keeps its words while it fades
+  const about = (what: Ask["what"], user: UserRow) => { setAsk({ what, user }); setOpen(true) }
+  const refresh = () => qc.invalidateQueries({ queryKey: ["users"] })
+  const made = (name: string, l: SetupLink) => { setFresh({ name, link: `${window.location.origin}/setup/${l.code}`, until: l.until }); refresh() }
+  const reset = useMutation({
+    mutationFn: (u: UserRow) => post<SetupLink>(`/api/users/${u.id}/reset`),
+    onSuccess: (r, u) => { toast.success(r.message); made(u.person || u.login, r) },
+    onError: (e) => toast.error(e.message),
+  })
+  const u = ask?.user, called = u?.person || u?.login || "", next: Role = u?.role === "admin" ? "techniker" : "admin"
+  const confirm = (what: Ask["what"]) => ({ open: open && ask?.what === what, onOpenChange: setOpen })
   const cols: ColumnDef<UserRow, unknown>[] = [
-    { id: "name", header: "Name", accessorFn: (r) => r.name, cell: ({ row }) => <span className="font-medium">{row.original.name}</span> },
-    { id: "state", header: "Zustand", accessorFn: (r) => (r.disabled ? "deaktiviert" : r.locked ? "gesperrt" : "aktiv"), cell: ({ row, getValue }) => { const s = String(getValue()); return s === "aktiv" ? <StateBadge cls="ok" label="aktiv" /> : <StateBadge cls="bad" label={s === "gesperrt" ? `gesperrt bis ${fmtDateTime(row.original.lockedUntil)}` : s} /> } },
-    { id: "totp", header: "Zweiter Faktor", accessorFn: (r) => r.totp, cell: ({ getValue }) => getValue() ? <StateBadge cls="ok" label="an" /> : <StateBadge cls="bad" label="fehlt" /> },
-    { id: "failed", header: "Fehlversuche", accessorFn: (r) => r.failedLogins, meta: { align: "right", ...quiet } },
-    { id: "created", header: "Angelegt", accessorFn: (r) => r.createdAt, meta: quiet, cell: ({ getValue }) => <Quiet>{fmtDateTime(String(getValue()))}</Quiet> },
+    { id: "name", header: "Name", accessorFn: (r) => r.person || r.login, cell: ({ row }) => { const r = row.original; return <span className="flex items-center gap-3"><Sign icon={ROLE_ICON[r.role]} label={ROLES[r.role]} /><span className="min-w-0 whitespace-normal"><span className="flex items-center gap-2 font-medium wrap-anywhere">{r.person || r.login}{r.self && <Badge variant="secondary">mein Zugang</Badge>}</span>{r.person && <span className="block font-mono text-xs text-muted-foreground">{r.login}</span>}<span className="mt-1 block sm:hidden"><AccountState r={r} /></span></span></span> } },
+    { id: "state", header: "Zustand", accessorFn: (r) => ACCOUNT_STATE[r.state].label, meta: { className: "hidden sm:table-cell" }, cell: ({ row }) => <AccountState r={row.original} /> },
+    { id: "last", header: "Letzte Anmeldung", accessorFn: (r) => r.lastLogin ?? "", meta: quiet, cell: ({ row }) => <Quiet>{row.original.lastLogin ? <Ago t={row.original.lastLogin} /> : "noch nie"}</Quiet> },
+    { id: "totp", header: "Zweiter Faktor", accessorFn: (r) => r.totp, meta: quiet, cell: ({ row }) => row.original.totp ? <StateBadge cls="ok" label="an" /> : <StateBadge cls={row.original.state === "active" ? "bad" : "wait"} label="fehlt" /> },
+    { id: "created", header: "Angelegt", accessorFn: (r) => r.createdAt, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <Quiet>{fmtDateTime(String(getValue()))}</Quiet> },
+    { id: "act", header: "", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => {
+      const r = row.original, unused = r.state === "waiting" || r.state === "expired"
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={`Mehr zu ${r.person || r.login}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem onSelect={() => about("name", r)}><Pencil />Name ändern</DropdownMenuItem>
+            {r.self ? <DropdownMenuItem asChild><Link to="/account"><UserRound />Mein Zugang</Link></DropdownMenuItem> : <>
+            <DropdownMenuItem onSelect={() => about("role", r)}>{r.role === "admin" ? <Wrench /> : <ShieldCheck />}{r.role === "admin" ? "Zum Techniker machen" : "Zum Admin machen"}</DropdownMenuItem>
+            {r.state !== "disabled" && <DropdownMenuItem onSelect={() => (unused ? reset.mutate(r) : about("reset", r))}><RotateCcw />{unused ? "Neuer Link" : "Zugang zurücksetzen"}</DropdownMenuItem>}
+            <DropdownMenuSeparator />
+            {r.state === "disabled"
+              ? <DropdownMenuItem onSelect={() => act.mutate({ path: `/api/users/${r.id}/enable` })}><Unlock />Entsperren</DropdownMenuItem>
+              : <DropdownMenuItem variant="destructive" onSelect={() => about("disable", r)}><Ban />Sperren</DropdownMenuItem>}
+            <DropdownMenuItem variant="destructive" onSelect={() => about("delete", r)}><Trash2 />Löschen</DropdownMenuItem></>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )
+    } },
   ]
   return (
     <>
-      <PageHeader crumbs={[{ label: "Benutzer" }]} title="Benutzer" hint="Passwörter gehen nie durch die Konsole. Deshalb legt man Benutzer auf dem Server an." />
-      <DataTable columns={cols} data={q.data ?? []} query={q} emptyTitle="Noch kein Benutzer" />
-      <section className="grid gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-        <h2 className="font-medium">Auf dem Server</h2>
-        <CopyBlock label="Benutzer anlegen" value="excubra server user add <name>" />
-        <CopyBlock label="Passwort setzen" value="excubra server user passwd <name>" />
-        <CopyBlock label="Benutzer sperren" value="excubra server user disable <name>" />
-      </section>
+      <PageHeader crumbs={[{ label: "Benutzer" }]} title="Benutzer" hint={<><p>Jede Person hat einen eigenen Zugang. Passwort und zweiten Faktor legt sie selbst fest, über einen Link, der einmal gilt.</p><p>Geht jemand, den Zugang sperren oder löschen. Das Audit-Log behält den Namen. NetBird, SSH und API-Tokens gehören nicht dazu und enden eigens.</p></>}
+        actions={<CreateUser onMade={made} trigger={<Button size="sm"><Plus />Benutzer anlegen</Button>} />} />
+      {fresh && (
+        <OnceShown key={fresh.link} title={fresh.name} onClose={() => setFresh(null)}>
+          <CopyBlock label="Link für die Einrichtung" value={fresh.link} />
+          <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">Gilt einmal, bis {fmtShort(fresh.until)}.<Hint><p>EX0 verschickt ihn nicht. Persönlich übergeben oder auf einem Weg, den sonst niemand liest: Wer den Link zuerst öffnet und einrichtet, hat den Zugang.</p><p>Die Konsole erreicht nur, wer im Techniker-Netz ist.</p></Hint></p>
+        </OnceShown>
+      )}
+      <DataTable columns={cols} data={q.data ?? []} query={q} initialSort={[{ id: "name", desc: false }]} rowClass={(r) => (r.state === "disabled" ? "opacity-60" : "")} emptyTitle="Noch kein Benutzer" />
+      {u && open && ask?.what === "name" && <RenameUser key={u.id} user={u} onClose={() => setOpen(false)} onDone={refresh} />}
+      <Confirm {...confirm("role")} danger={false} title={`${called} zum ${ROLES[next]} machen?`} action="Rolle ändern" onConfirm={() => u && act.mutate({ path: `/api/users/${u.id}/role`, form: { role: next } })}>{next === "admin" ? "Ein Admin darf alles, auch andere Zugänge ändern." : "Einstellungen, Zugangsdaten und Benutzer sind dann zu."} Die Person meldet sich danach neu an.</Confirm>
+      <Confirm {...confirm("reset")} title={`Zugang von ${called} zurücksetzen?`} action="Zurücksetzen" onConfirm={() => u && reset.mutate(u)}>Passwort und zweiter Faktor gelten sofort nicht mehr, alle Sitzungen enden. Es gibt einen neuen Link.</Confirm>
+      <Confirm {...confirm("disable")} title={`${called} sperren?`} action="Sperren" onConfirm={() => u && act.mutate({ path: `/api/users/${u.id}/disable` })}>Alle Sitzungen enden sofort. Entsperren geht jederzeit.</Confirm>
+      <Confirm {...confirm("delete")} title={`${called} löschen?`} action="Löschen" onConfirm={() => u && act.mutate({ path: `/api/users/${u.id}/delete` })}>Der Zugang ist weg, alle Sitzungen enden sofort. Das Audit-Log behält den Namen, „{u?.login}“ wird nicht neu vergeben.</Confirm>
     </>
   )
 }
 
+function AccountState({ r }: { r: UserRow }) {
+  const s = ACCOUNT_STATE[r.state]
+  return <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><StateBadge cls={s.cls} label={s.label} />{r.state === "waiting" && <span className="text-xs text-muted-foreground">bis {fmtShort(r.setupUntil)}</span>}</span>
+}
+
 export function AuditPage() {
+  const admin = useAdmin()
   const q = useQuery({ queryKey: ["audit"], queryFn: () => get<AuditRow[]>("/api/audit", { limit: "500" }) })
   const cols: ColumnDef<AuditRow, unknown>[] = [
     { id: "action", header: "Was", accessorFn: (r) => auditWords(r.Action).label, cell: ({ row }) => { const w = auditWords(row.original.Action); return <span className="flex items-center gap-2 font-medium" title={row.original.Action}><w.icon className="size-4 shrink-0 text-muted-foreground" /><span>{w.label}<span className="block text-xs font-normal text-muted-foreground md:hidden">{fmtShort(row.original.At)}</span></span></span> } },
-    { id: "target", header: "Woran", accessorFn: (r) => r.TargetName || r.Target, cell: ({ row }) => { const r = row.original; const name = <span title={r.Target} className={`line-clamp-2 max-w-md whitespace-normal ${r.TargetName ? "break-words" : "font-mono text-xs break-all"}`}>{r.TargetName || r.Target || "–"}</span>; return r.TargetHref ? <Link className="underline underline-offset-2" to={r.TargetHref}>{name}</Link> : name } },
+    { id: "target", header: "Woran", accessorFn: (r) => r.TargetName || r.Target, cell: ({ row }) => { const r = row.original; const name = <span title={r.Target} className={`line-clamp-2 max-w-md whitespace-normal ${r.TargetName ? "break-words" : "font-mono text-xs break-all"}`}>{r.TargetName || r.Target || "–"}</span>; return r.TargetHref && (admin || !needsAdmin(r.TargetHref)) ? <Link className="underline underline-offset-2" to={r.TargetHref}>{name}</Link> : name } },
     { id: "actor", header: "Wer", accessorFn: (r) => actorName(r.Actor), meta: quiet, cell: ({ row }) => <span title={row.original.Actor}>{actorName(row.original.Actor)}</span> },
     { id: "at", header: "Wann", accessorFn: (r) => r.At, meta: quiet, cell: ({ getValue }) => <Quiet>{fmtShort(String(getValue()))}</Quiet> },
     { id: "summary", header: "Details", accessorFn: (r) => r.Summary, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="line-clamp-2 max-w-xl break-words whitespace-normal text-muted-foreground" title={String(getValue())}>{String(getValue())}</span> },

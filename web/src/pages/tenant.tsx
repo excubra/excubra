@@ -16,11 +16,14 @@ import { CreateSite } from "@/components/create"
 import { Hint } from "@/components/hint"
 import { siteColumns } from "@/components/site-state"
 import { Waiting } from "@/components/waiting"
+import { OnOff } from "@/components/status"
 import { get, post, type Me, type TenantDetail } from "@/lib/api"
+import { useAdmin } from "@/lib/role"
 
 export default function TenantPage() {
   const { id = "" } = useParams()
   const qc = useQueryClient()
+  const admin = useAdmin()
   const me = useQuery({ queryKey: ["me"], queryFn: () => get<Me>("/api/me") })
   const q = useQuery({ queryKey: ["tenant", id], queryFn: () => get<TenantDetail>(`/api/tenants/${id}`) })
   const aiSet = useMutation({
@@ -49,14 +52,14 @@ export default function TenantPage() {
         <h2 className="flex items-center gap-2 text-base font-semibold"><Activity className="size-4" />Ereignisse, letzte 24 Stunden</h2>
         <EventList events={d.events ?? []} footer={<Link className="underline" to={`/events?tenant=${d.tenant.ID}`}>Alle Ereignisse</Link>} />
       </section>
-      <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />
+      {admin && <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />}
       <PatchMachines tenantId={d.tenant.ID} />
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-foreground/10">
         <span className="flex items-center gap-2 font-medium"><Bot className="size-4" />KI-Auswertung<Hint>
           <p><span className="font-medium">An:</span> Das Modell sieht Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen. Nie Zugangsdaten oder Logs.</p>
           <p><span className="font-medium">Aus:</span> Nichts verlässt den Server.</p>
         </Hint></span>
-        {aiOn
+        {!admin ? <OnOff on={aiOn} /> : aiOn
           ? <Switch checked disabled={aiSet.isPending} aria-label="KI-Auswertung" onCheckedChange={() => aiSet.mutate("off")} />
           : <Confirm danger={false} title={`KI-Auswertung für ${d.tenant.Name} einschalten?`} action="Zustimmung liegt vor, einschalten" onConfirm={() => aiSet.mutate("facts")}
               trigger={<Switch checked={false} disabled={aiSet.isPending} aria-label="KI-Auswertung" />}>Dafür braucht es die Zustimmung des Kunden und einen Vertrag zur Auftragsverarbeitung mit dem KI-Anbieter.</Confirm>}

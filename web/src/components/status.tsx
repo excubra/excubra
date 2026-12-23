@@ -26,6 +26,9 @@ export function StateBadge({ cls, label, className }: { cls: string; label?: str
   }
 }
 
+/** What a switch says to somebody who may not turn it. */
+export const OnOff = ({ on }: { on: boolean }) => <StateBadge cls={on ? "ok" : "off"} label={on ? "an" : "aus"} />
+
 export function Dot({ cls, className }: { cls: string; className?: string }) {
   const color = cls === "up" || cls === "ok" || cls === "online" ? "bg-primary" : cls === "down" || cls === "bad" || cls === "silent" ? "bg-destructive" : "bg-muted-foreground"
   return <span className={cn("inline-block size-2 rounded-full", color, className)} />
