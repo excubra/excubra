@@ -52,6 +52,9 @@ type Input struct {
 	// Local are networks outside RFC 1918 the site's operator declared to be its
 	// LAN (ADR-0024): an address in one of them is inside, not on the internet.
 	Local []netip.Prefix
+	// Hypervisors are the guests the customer's Proxmox VE connectors know, for a
+	// backup server to compare its machines with (ADR-0034 §6).
+	Hypervisors []Hypervisor
 }
 
 // LicenceWarnDays is how early an expiring licence becomes a finding.
@@ -69,6 +72,8 @@ func Evaluate(in Input) []Finding {
 		out = append(out, fortigate(in)...)
 	case "proxmox":
 		out = append(out, proxmox(in)...)
+	case "pbs":
+		out = append(out, pbs(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {
