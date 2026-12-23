@@ -17,7 +17,7 @@ function useCopy(value: string) {
 export function CopyId({ id, label = "Kennung", className }: { id: string; label?: string; className?: string }) {
   const { done, copy } = useCopy(id)
   return (
-    <Button variant="ghost" size="icon-xs" title={`${label} kopieren: ${id}`} aria-label={`${label} ${id} kopieren`} onClick={copy} className={cn("text-muted-foreground", className)}>
+    <Button type="button" variant="ghost" size="icon-xs" title={`${label} kopieren: ${id}`} aria-label={`${label} ${id} kopieren`} onClick={copy} className={cn("text-muted-foreground", className)}>
       {done ? <Check className="text-primary" /> : <Copy />}
     </Button>
   )
@@ -30,7 +30,7 @@ export function CopyBlock({ label, value }: { label: string; value: string }) {
     <div className="grid gap-1.5">
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">{label}</span>
-        <Button size="sm" variant="outline" onClick={copy}>{done ? <Check className="text-primary" /> : <Copy />}{done ? "Kopiert" : "Kopieren"}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={copy}>{done ? <Check className="text-primary" /> : <Copy />}{done ? "Kopiert" : "Kopieren"}</Button>
       </div>
       <code translate="no" className="max-h-40 overflow-auto rounded-md border bg-muted/50 p-2.5 font-mono text-xs break-all whitespace-pre-wrap select-all">{value}</code>
     </div>

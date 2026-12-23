@@ -217,8 +217,18 @@ export interface ConnectorView {
   id: string; deviceId: string; kind: string; kindLabel: string; url: string; sealedBy: string; sealedAt: string; intervalS: number
   tlsFingerprint: string; seenFingerprint: string; disabled: boolean; lastOk: boolean | null; lastError: string; lastAt: string | null
   facts: Record<string, unknown>; factsAt: string | null; metrics: Record<string, number>; class: "ok" | "failed" | "paused" | "pending"
+  /** what the server makes of a backup server's machines (ADR-0034) */
+  backups?: BackupsView
 }
-export interface KindMode { id: string; label: string; hint: string; fields: string[] }
+export interface BackupsView {
+  /** by datastore[/namespace]/type/id */
+  machines: Record<string, { state: "fresh" | "late" | "rests" | "unknown"; name: string; lateAt: string }>
+  /** guests in use that have no backup here; compared is how many were looked at */
+  missing: { ref: string; name: string }[]; compared: number
+  /** the token sees the whole server */
+  sure: boolean
+}
+export interface KindMode { id: string; label: string; hint: string; why?: string; fields: string[]; commands?: string[]; optional?: string; extra?: string[] }
 export interface KindOption { kind: string; label: string; fields: string[]; modes?: KindMode[] }
 export interface DeviceConnectors { box: BoxRow | null; sealKey: string; fingerprint: string; online: boolean; kinds: KindOption[]; connectors: ConnectorView[] }
 export interface FindingView {

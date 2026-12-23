@@ -14,12 +14,14 @@ import (
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/seal"
+	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
 
 // connectorLabels are the German names of the closed connector list.
-var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE"}
+var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
 
 // ConnectorLabel names a kind for people.
 func ConnectorLabel(kind string) string {
@@ -49,6 +51,47 @@ type connectorView struct {
 	FactsAt         *time.Time         `json:"factsAt"`
 	Metrics         map[string]float64 `json:"metrics"`
 	Class           string             `json:"class"` // ok | failed | paused | pending
+	Backups         *backupView        `json:"backups,omitempty"`
+}
+
+// backupView is what the server makes of a backup server's machines (ADR-0034): the
+// state and the name of each, which the rules decide, and the guests that have none.
+type backupView struct {
+	Machines map[string]backupMachine `json:"machines"` // by datastore[/namespace]/type/id
+	Missing  []backupGuest            `json:"missing"`  // guests in use without a backup here
+	Compared int                      `json:"compared"` // guests that were looked at; 0: nothing to compare with
+	Sure     bool                     `json:"sure"`     // the token sees the whole server
+}
+
+type backupMachine struct {
+	State  string    `json:"state"` // fresh | late | rests | unknown
+	Name   string    `json:"name"`
+	LateAt time.Time `json:"lateAt"` // without a new backup it is late from then on
+}
+
+type backupGuest struct {
+	Ref  string `json:"ref"`
+	Name string `json:"name"`
+}
+
+// viewBackups judges a backup server's last reading the way the findings do, now.
+func viewBackups(c store.Connector, cons []store.Connector, now time.Time) *backupView {
+	facts := map[string]any{}
+	if json.Unmarshal(c.Facts, &facts) != nil {
+		return nil
+	}
+	in := rules.Input{Kind: c.Kind, Facts: facts, Now: now, Hypervisors: core.Hypervisors(cons, now)}
+	v := &backupView{Machines: map[string]backupMachine{}, Missing: []backupGuest{}}
+	machines := rules.PBSMachines(in)
+	for _, m := range machines {
+		v.Machines[m.Key] = backupMachine{State: m.State, Name: m.Name, LateAt: m.Late}
+	}
+	gaps := rules.PBSMissing(in, machines)
+	v.Compared, v.Sure = gaps.InUse, gaps.Sure
+	for _, g := range gaps.Guests {
+		v.Missing = append(v.Missing, backupGuest{Ref: g.Ref(), Name: g.Name})
+	}
+	return v
 }
 
 func viewConnector(c store.Connector) connectorView {
@@ -97,6 +140,12 @@ type kindMode struct {
 	Label  string   `json:"label"`
 	Hint   string   `json:"hint"`
 	Fields []string `json:"fields"`
+	Why    string   `json:"why,omitempty"` // what stands behind the ⓘ
+	// Commands make the credential on the device, one per line, to be copied. Extra are
+	// further ones that only some need; Optional asks whether this is one of them.
+	Commands []string `json:"commands,omitempty"`
+	Extra    []string `json:"extra,omitempty"`
+	Optional string   `json:"optional,omitempty"`
 }
 
 var kindOptions = []kindOption{
@@ -108,6 +157,24 @@ var kindOptions = []kindOption{
 	// not even once (ADR-0027 §2). One connector reads the whole cluster.
 	{Kind: wire.ConnectorProxmox, Label: "Proxmox VE", Fields: []string{"token_id", "secret"}, Modes: []kindMode{
 		{ID: "token", Label: "API-Token, das nur lesen darf (PVEAuditor)", Hint: "Auf einem Knoten als root: »pveum user add ex0@pve«, dann »pveum acl modify / --users ex0@pve --roles PVEAuditor«, dann »pveum user token add ex0@pve ex0 --privsep 0«. Der letzte Befehl zeigt das Geheimnis genau einmal. Die Rolle liest und kann nichts starten, ändern oder löschen. Ein Konnektor je Cluster genügt; als Adresse einen Knoten angeben (Port 8006).", Fields: []string{"token_id", "secret"}},
+	}},
+	// Proxmox Backup Server: the role that sees the lists and no contents. The box
+	// refuses a token that may do more (ADR-0034 §2).
+	{Kind: wire.ConnectorPBS, Label: "Proxmox Backup Server", Fields: []string{"token_id", "secret"}, Modes: []kindMode{
+		{ID: "token", Label: "API-Token, das nur Listen sieht (DatastoreAudit)", Hint: "Auf dem Backup-Server als root ausführen. Der zweite Befehl zeigt das Geheimnis genau einmal.",
+			Why: "Die Rolle DatastoreAudit sieht, was wann gesichert wurde, aber keinen Inhalt, und sie darf nichts löschen. Benutzer und Token brauchen sie beide. Ein Token, das mehr darf, lehnt EX0 ab. Sichern auf diesem Server mehrere Kunden, statt /datastore nur den Namespace dieses Kunden angeben, zum Beispiel /datastore/main/muster.",
+			Commands: []string{
+				"proxmox-backup-manager user create ex0@pbs",
+				"proxmox-backup-manager user generate-token ex0@pbs ex0",
+				"proxmox-backup-manager acl update /datastore DatastoreAudit --auth-id ex0@pbs",
+				"proxmox-backup-manager acl update /datastore DatastoreAudit --auth-id 'ex0@pbs!ex0'",
+			},
+			Optional: "Holt er Sicherungen von einem anderen Backup-Server?",
+			Extra: []string{
+				"proxmox-backup-manager acl update /remote RemoteAudit --auth-id ex0@pbs",
+				"proxmox-backup-manager acl update /remote RemoteAudit --auth-id 'ex0@pbs!ex0'",
+			},
+			Fields: []string{"token_id", "secret"}},
 	}},
 }
 
@@ -156,7 +223,16 @@ func (s *Server) apiDeviceConnectors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, c := range cons {
-		d.Connectors = append(d.Connectors, viewConnector(c))
+		v := viewConnector(c)
+		if c.Kind == wire.ConnectorPBS && len(c.Facts) > 0 {
+			tenant, err := s.Store.Connectors(ctx, c.TenantID)
+			if err != nil {
+				s.fail(w, r, err, http.StatusInternalServerError)
+				return
+			}
+			v.Backups = viewBackups(c, tenant, s.Now())
+		}
+		d.Connectors = append(d.Connectors, v)
 	}
 	writeJSON(w, http.StatusOK, d)
 }
