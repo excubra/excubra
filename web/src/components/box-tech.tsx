@@ -41,7 +41,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
     onError: (e) => toast.error(e.message),
   })
   const changed = v.name !== saved.name || v.channel !== saved.channel || v.mode !== saved.mode || v.subs !== saved.subs
-  const cls = boxClass(box.State.Status, box.State.LastHeartbeat), linked = box.NetbirdOpStatus === "connected", free = box.DiskFreeBytes, full = !!box.DiskTotalBytes && free / box.DiskTotalBytes < 0.1
+  const cls = boxClass(box.State.Status, box.State.LastHeartbeat, box.HeldBy), linked = box.NetbirdOpStatus === "connected", free = box.DiskFreeBytes, full = !!box.DiskTotalBytes && free / box.DiskTotalBytes < 0.1
   const old = !!box.Caps?.length && !box.Caps.includes("CAP_NET_BIND_SERVICE")
   const options = sites.map((s) => ({ id: s.ID, label: `${tenantNames[s.TenantID] ?? ""} · ${s.Name}` })).sort((a, b) => a.label.localeCompare(b.label, "de"))
   return (

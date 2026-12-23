@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Box, EyeOff, HeartPulse, History, Monitor, Radar, Wrench } from "lucide-react"
+import { Box, EyeOff, HeartPulse, History, Monitor, MoonStar, Radar, Wrench } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -13,16 +13,17 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { CardHead } from "@/components/card-head"
+import { CardHead, Fact } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { Hint } from "@/components/hint"
 import { Hours } from "@/components/hours"
+import { HostHours } from "@/components/quiet"
 import { MaintenanceDialog, SCOPES } from "@/components/maintenance-dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent } from "@/components/ui/card"
 import { Waiting } from "@/components/waiting"
 import { get, post, type HostData } from "@/lib/api"
-import { fmtDateTime, n, share } from "@/lib/format"
+import { fmtClock, fmtDateTime, n, share, why } from "@/lib/format"
 
 export default function HostPage() {
   const { id = "" } = useParams()
@@ -60,11 +61,12 @@ export default function HostPage() {
       <StatGrid>
         <StatCard icon={History} bar={d.Rounds ? [{ n: d.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: d.Rounds - d.Failed, tone: "ok", label: "beantwortet" }] : undefined} label="Letzte 24 h" value={share(d.Availability)} tone={d.Availability >= 99.5 ? "ok" : d.Availability >= 0 && d.Availability < 90 ? "bad" : undefined} line={d.Rounds ? `${d.Failed} von ${n(d.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
         {v.State.Since.startsWith("0001") ? <StatCard icon={HeartPulse} label="Zustand" value={d.Row.StateLabel} line="noch nicht geprüft" />
+          : d.Row.StateClass === "quiet" ? <StatCard icon={MoonStar} label="Ruhezeit" value={`bis ${fmtClock(v.QuietUntil)}`} line={<>aus <Ago t={v.State.Since} bare /></>} />
           : <StatCard icon={HeartPulse} label={d.Row.StateLabel} value={<Ago t={v.State.Since} />} line={fmtDateTime(v.State.Since)} tone={d.Row.StateClass === "down" ? "bad" : undefined} />}
         <StatCard icon={Radar} label="Geprüft" value={!v.State.LastBoxTime || v.State.LastBoxTime.startsWith("0001") ? "noch nicht" : <Ago t={v.State.LastBoxTime} />} line={d.Row.Checks} />
-        <StatCard icon={Box} label="Box" value={<Ago t={d.Box.LastSeen} />} line={v.Suppressed ? `unterdrückt: ${v.Suppressed}` : behind ? `hinter ${behind}` : "gemeldet"} to={`/boxes/${d.Box.ID}`} />
+        <StatCard icon={Box} label="Box" value={<Ago t={d.Box.LastSeen} />} line={(v.Suppressed !== "quiet" && why(v.Suppressed)) || (behind ? `hinter ${behind}` : "gemeldet")} to={`/boxes/${d.Box.ID}`} />
       </StatGrid>
-      <Card><CardHead title="Erreichbarkeit" sub="je Stunde" /><CardContent><Hours hours={d.Hours ?? []} /></CardContent></Card>
+      <Card><CardHead title="Erreichbarkeit" sub="je Stunde" /><CardContent className="flex flex-col gap-4"><Hours hours={d.Hours ?? []} /><Fact k="Betriebszeit"><HostHours id={v.ID} name={v.Name} week={v.Hours} /></Fact></CardContent></Card>
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
         <section className="flex flex-col gap-3"><h2 className="text-sm font-medium text-muted-foreground">Ereignisse, letzte 24 Stunden</h2><EventList events={d.Events ?? []} showWhere={false} emptyTitle="Keine" /></section>
         <section className="flex flex-col gap-3"><h2 className="text-sm font-medium text-muted-foreground">Prüfung</h2>

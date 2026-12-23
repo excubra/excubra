@@ -21,6 +21,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { CardHead, Fact } from "@/components/card-head"
 import { CopyId } from "@/components/copy"
 import { Hours } from "@/components/hours"
+import { HostHours } from "@/components/quiet"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { get, post, type DeviceDetail, type DevicePatch, type ServiceRow } from "@/lib/api"
@@ -28,7 +29,7 @@ import { ConnectorPanel } from "@/components/connector-panel"
 import { DeviceFindings } from "@/components/device-findings"
 import { SourceLogs } from "@/components/source-logs"
 import { Waiting } from "@/components/waiting"
-import { fmtDateTime, fmtShort, n, share } from "@/lib/format"
+import { fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
 
 export default function DevicePage() {
   const { id = "" } = useParams()
@@ -128,7 +129,8 @@ export default function DevicePage() {
               <CardContent className="flex flex-col gap-4"><Hours hours={host.Avail.Hours} />
                 <Fact k="Prüfung">{host.Checks}</Fact>
                 {(host.IsUplink || host.UplinkName) && <Fact k="Uplink">{host.IsUplink ? "ist selbst einer" : `hängt hinter ${host.UplinkName}`}</Fact>}
-                {host.Suppressed && <Fact k="Unterdrückt">{host.Suppressed}</Fact>}
+                <Fact k="Betriebszeit"><HostHours id={host.ID} name={dev.Name} week={host.Hours} /></Fact>
+                {host.Suppressed && <Fact k="Meldet gerade nicht">{why(host.Suppressed, host.QuietUntil)}</Fact>}
               </CardContent>
             </Card>
           ) : (

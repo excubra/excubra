@@ -1,8 +1,9 @@
-import { CheckCircle2, CircleAlert, CircleDashed, Wrench, PauseCircle } from "lucide-react"
+import { CheckCircle2, CircleAlert, CircleDashed, MoonStar, Wrench, PauseCircle } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
-// One vocabulary for state everywhere: green = alive, red = outage, grey = unknown/waiting.
+// One vocabulary for state everywhere: green = alive, red = outage, grey = unknown/waiting,
+// a moon = off or away in a time in which that is fine.
 export function StateBadge({ cls, label, className }: { cls: string; label?: string; className?: string }) {
   const base = "gap-1 font-medium"
   switch (cls) {
@@ -16,6 +17,8 @@ export function StateBadge({ cls, label, className }: { cls: string; label?: str
       return <Badge variant="outline" className={cn(base, "border-destructive/40 bg-destructive/10 text-destructive", className)}><CircleAlert className="size-3" />{label ?? "ausgefallen"}</Badge>
     case "maint":
       return <Badge variant="outline" className={cn(base, "text-muted-foreground", className)}><Wrench className="size-3" />{label ?? "Wartung"}</Badge>
+    case "quiet":
+      return <Badge variant="outline" className={cn(base, "text-muted-foreground", className)}><MoonStar className="size-3" />{label ?? "Ruhezeit"}</Badge>
     case "suppressed":
       return <Badge variant="outline" className={cn(base, "text-muted-foreground", className)}><PauseCircle className="size-3" />{label ?? "unterdrückt"}</Badge>
     default:
@@ -37,8 +40,9 @@ export function LiveDot({ ok }: { ok: boolean }) {
   )
 }
 
-export function boxClass(status: string, lastHeartbeat: string): string {
-  if (status === "silent") return "silent"
+/** The class of a box; one that is silent while that is fine counts as quiet or in maintenance. */
+export function boxClass(status: string, lastHeartbeat: string, heldBy?: string): string {
+  if (status === "silent") return heldBy === "maintenance" ? "maint" : heldBy ? "quiet" : "silent"
   if (!lastHeartbeat || lastHeartbeat.startsWith("0001")) return "never"
   return "online"
 }

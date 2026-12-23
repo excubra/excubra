@@ -16,9 +16,9 @@ export function Sign({ icon: I, tone = "plain", label, className, children }: { 
   )
 }
 
-export interface Part { n: number; tone: Tone | "none"; label: string }
+export interface Part { n: number; tone: Tone | "none" | "rest"; label: string }
 
-const FILL: Record<Part["tone"], string> = { ok: "bg-primary", bad: "bg-destructive", plain: "bg-muted-foreground/60", none: "bg-muted-foreground/25" }
+const FILL: Record<Part["tone"], string> = { ok: "bg-primary", bad: "bg-destructive", plain: "bg-muted-foreground/60", none: "bg-muted-foreground/25", rest: "border border-muted-foreground/70" }
 const say = (parts: Part[]) => parts.filter((p) => p.n > 0).map((p) => `${p.n} ${p.label}`).join(", ")
 
 /** A whole as one bar, split by how its parts are. Even one in a hundred stays visible. */
@@ -50,9 +50,9 @@ export function Cells({ parts, max = 16, bare, className }: { parts: Part[]; max
 
 /** The watched devices of a site or customer by how they are. A box that is silent sees
  *  nothing, so nothing behind it counts as fine. */
-export function watched({ up, down, total, blind }: { up: number; down: number; total: number; blind?: boolean }): Part[] {
-  const ok = blind ? 0 : up
-  return [{ n: down, tone: "bad", label: "ausgefallen" }, { n: ok, tone: "ok", label: "erreichbar" }, { n: Math.max(0, total - down - ok), tone: "none", label: blind ? "ohne Prüfung" : "noch offen" }]
+export function watched({ up, down, quiet = 0, total, blind }: { up: number; down: number; quiet?: number; total: number; blind?: boolean }): Part[] {
+  const ok = blind ? 0 : up, rest = blind ? 0 : quiet
+  return [{ n: down, tone: "bad", label: "ausgefallen" }, { n: ok, tone: "ok", label: "erreichbar" }, { n: rest, tone: "rest", label: "in Ruhezeit" }, { n: Math.max(0, total - down - ok - rest), tone: "none", label: blind ? "ohne Prüfung" : "noch offen" }]
 }
 
 const LEVEL = { high: { n: 3, label: "hoch", cls: "bg-destructive" }, medium: { n: 2, label: "mittel", cls: "bg-foreground/80" }, low: { n: 1, label: "niedrig", cls: "bg-muted-foreground" } }

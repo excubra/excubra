@@ -24,6 +24,22 @@ export function fmtShort(t?: string | null): string {
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
 }
 
+/** A time soon to come: "07:00", with its day when that is not the next one. */
+export function fmtClock(t?: string | null): string {
+  if (isZero(t)) return "auf Weiteres"
+  const d = new Date(t as string)
+  const time = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+  return d.getTime() - Date.now() < 20 * 3_600_000 ? time : `${d.toLocaleDateString("de-DE", { weekday: "short" }).replace(".", "")} ${time}`
+}
+
+/** Why EX0 reports nothing about a device right now, or nothing when it would. */
+export function why(suppressed: string, until?: string): string {
+  if (suppressed === "quiet") return `Ruhezeit bis ${fmtClock(until)}`
+  if (suppressed === "maintenance") return "Wartung"
+  if (suppressed === "box_silent") return "die Box schweigt"
+  return suppressed.startsWith("uplink:") ? "der Uplink ist ausgefallen" : ""
+}
+
 export function humanDur(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s} s`

@@ -83,6 +83,9 @@ export interface Me { user: string; csrf: string; version: string; now: string; 
 /** One candidate the geocoder returned for an address. */
 export interface Place { label: string; lat: number; lon: number }
 
+/** A weekly timetable: 1 is Monday, 7 Sunday; a range that ends before it begins ends the next day. */
+export type Week = { days: number[]; from: string; to: string }[]
+
 export interface BoxState { ID: string; Status: string; LastHeartbeat: string; SilentSince: string; AgentVersion: string }
 export interface BoxRow {
   ID: string; SiteID: string; Name: string; HWID: string; AgentVersion: string; OS: string; Arch: string; CertSerial: string; CertNotAfter: string
@@ -90,6 +93,8 @@ export interface BoxRow {
   DiskTotalBytes: number; DiskFreeBytes: number; UptimeS: number; LastSeen: string; EnrolledAt: string; RevokedAt: string | null
   SealKey?: string
   State: BoxState; SiteName: string; TenantName: string; Assigned: boolean
+  /** Silent and not reported: "quiet" (its line may be cut now) or "maintenance", and until when. */
+  HeldBy?: string; HeldUntil?: string
 }
 export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string }
 export interface Site {
@@ -97,11 +102,15 @@ export interface Site {
   ScanEnabled?: boolean; CanaryEnabled?: boolean; DNSEnabled?: boolean; DNSBlock?: boolean; DNSUpstreams?: string[] | null
   // Where the site is. Lat/Lon mean nothing unless Located is true.
   Address?: string; Lat?: number; Lon?: number; Located?: boolean
+  /** When the line may be cut without an outage. */
+  CutHours?: Week | null
 }
 export interface HostState { Observed: string; Reported: string; Failures: number; Successes: number; Since: string; LastBoxTime?: string }
 export interface HostRow {
   ID: string; TenantID: string; SiteID: string; BoxID: string; DeviceID: string; Name: string; Address: string; MAC: string; Vendor: string
   ParentID: string; IsUplink: boolean; Checks: string; CreatedAt: string; State: HostState; Suppressed: string; StateClass: string; StateLabel: string
+  /** When it is meant to run; empty is always. QuietUntil is set while it is outside these hours. */
+  Hours?: Week | null; QuietUntil?: string
 }
 export interface HourBucket { Label: string; Rounds: number; Failed: number; Pct: number; Class: string; Height: number }
 export interface Availability { Rounds: number; Failed: number; Pct: number; Hours: HourBucket[] }
@@ -115,20 +124,20 @@ export interface EventRow {
 }
 export interface SiteRow extends SiteCard { findings: number }
 export interface SiteCard {
-  Site: Site; Tenant: Tenant; Box: BoxRow | null; HasBox: boolean; Online: boolean; Monitored: number; Up: number; Down: number; Devices: number
+  Site: Site; Tenant: Tenant; Box: BoxRow | null; HasBox: boolean; Online: boolean; Monitored: number; Up: number; Down: number; Quiet: number; Devices: number
   Class: string; Last: EventRow | null; Hosts: HostRow[] | null
 }
 export interface ChartBucket { Label: string; At: string; OK: number; Failed: number }
 export interface ChartData { Range: string; AxisLabels: string[]; Buckets: ChartBucket[]; Rounds: number; Failed: number; Pct: number; Hosts: number }
 export interface Overview {
-  Up: number; Down: number; Unknown: number; Maint: number; Silent: number; Total: number; Boxes: number; Recent: EventRow[] | null
-  Cards: SiteCard[] | null; Unassigned: BoxRow[] | null; Devices: number; SitesOnline: number; SitesWithBox: number; SitesTotal: number; Events24h: number
+  Up: number; Down: number; Unknown: number; Maint: number; Quiet: number; Silent: number; Total: number; Boxes: number; Recent: EventRow[] | null
+  Cards: SiteCard[] | null; Unassigned: BoxRow[] | null; Devices: number; SitesOnline: number; SitesHeld: number; SitesWithBox: number; SitesTotal: number; Events24h: number
   Chart: ChartData
   attention: Attention[] | null
 }
 export interface AckView { actor: string; at: string; note: string }
 export interface Attention { kind: string; since: string; tenant: string; tenantId: string; site: string; siteId: string; name: string; address: string; id: string; href: string; detail: string; ack?: AckView }
-export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; hosts: number; up: number; down: number; devices: number; attention: number }
+export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; boxesHeld: number; hosts: number; up: number; down: number; quiet: number; devices: number; attention: number }
 export interface TenantDetail { tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean
@@ -150,7 +159,7 @@ export interface KindCount { Key: string; Label: string; N: number }
 export interface SiteData {
   Site: Site; Tenant: Tenant; Boxes: BoxRow[] | null; Box: BoxRow | null; Online: boolean
   Devices: DeviceCard[] | null; Kinds: KindCount[] | null; Ignored: number
-  Hosts: HostCard[] | null; Up: number; Down: number; Unknown: number; Maint: number; Monitored: number
+  Hosts: HostCard[] | null; Up: number; Down: number; Unknown: number; Maint: number; Quiet: number; Monitored: number
   Events: EventRow[] | null; Red: number; Tab: string; Chart: ChartData
   Sites: Site[] | null; TenantNames: Record<string, string>; Fingerprint: string; Netbird: { ManagementURL: string; ClaimedAt: string | null } | null; Subnets: string
 }
@@ -190,7 +199,7 @@ export interface HostData {
   Events: EventRow[] | null; Hours: HourBucket[] | null; Tab: string
 }
 export interface MaintenanceWindow { ID: string; Scope: string; TargetID: string; Until: string; Reason: string; SetBy: string; StartedAt?: string }
-export interface MaintenanceData { Windows: (MaintenanceWindow & { TargetName?: string })[] | null; Tenants: { ID: string; Name: string }[] | null; Sites: { ID: string; Name: string; TenantID: string }[] | null; Hosts: { ID: string; Name: string; Address: string }[] | null }
+export interface MaintenanceData { Windows: (MaintenanceWindow & { TargetName?: string })[] | null; Tenants: { ID: string; Name: string }[] | null; Sites: { ID: string; Name: string; TenantID: string; CutHours?: Week | null }[] | null; Hosts: { ID: string; Name: string; Address: string; SiteID?: string; Hours?: Week | null }[] | null }
 export interface KeyRow { id: string; note: string; siteId: string; siteName: string; createdAt: string; expiresAt: string; usedAt: string | null; usedBy: string; revokedAt: string | null }
 export interface KeysData { keys: KeyRow[]; sites: { ID: string; Name: string }[] | null }
 export interface InstallerCommand { title: string; cmd: string }
@@ -243,7 +252,7 @@ export interface SiteAI { available: boolean; scope: string; latest: AIBriefView
 
 // The monthly report of a customer (GET /api/tenants/{id}/report?month=YYYY-MM); durations in seconds.
 export interface ReportOutage { id: string; name: string; from: string; to: string; open: boolean; duration: number }
-export interface ReportHost { id: string; name: string; address: string; watched: number; down: number; outages: number; measured: boolean; uptime: number; sinceDay?: string }
+export interface ReportHost { id: string; name: string; address: string; watched: number; down: number; outages: number; measured: boolean; uptime: number; sinceDay?: string; hours?: string }
 export interface ReportSite { id: string; name: string; boxes: { id: string; name: string; version: string }[] | null; hosts: ReportHost[] | null; outages: ReportOutage[] | null; silences: ReportOutage[] | null; maintenance: number; newDevices: number; measured: number; uptime: number; downTotal: number; silentTotal: number }
 export interface MonthlyReport {
   tenantId: string; tenantName: string; month: string; from: string; to: string; partial: boolean; generated: string; sites: ReportSite[]

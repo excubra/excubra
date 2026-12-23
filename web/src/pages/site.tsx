@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Activity, Bot, Box, Eye, EyeOff, LayoutGrid, List, MonitorSmartphone, Network, Plus, Radar, SlidersHorizontal, Wrench, X } from "lucide-react"
+import { Activity, Bot, Box, Clock, Eye, EyeOff, LayoutGrid, List, MonitorSmartphone, MoonStar, Network, Plus, Radar, SlidersHorizontal, Wrench, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { EventList } from "@/components/event-list"
@@ -33,6 +33,7 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empt
 import { CopyId } from "@/components/copy"
 import { Hours } from "@/components/hours"
 import { MaintenanceDialog } from "@/components/maintenance-dialog"
+import { CutCard, HoursDialog } from "@/components/quiet"
 import { SiteLocationCard } from "@/components/site-location-card"
 import { ConnectIP } from "@/components/connect"
 import { PingCell } from "@/components/ping-bar"
@@ -40,7 +41,7 @@ import { SuggestWatchButton } from "@/components/suggest-watch"
 import { PinButton } from "@/components/pin-button"
 import { Waiting } from "@/components/waiting"
 import { get, post, type DeviceCard, type HostCard, type Me, type SiteData } from "@/lib/api"
-import { fmtShort, share } from "@/lib/format"
+import { count, fmtClock, fmtShort, share } from "@/lib/format"
 
 const quiet = { className: "hidden md:table-cell" }
 
@@ -98,6 +99,8 @@ export default function SitePage() {
   if (!d && q.error) return <Waiting q={q} />
   if (!d) return <div className="flex flex-col gap-6"><Skeleton className="h-16" /><StatGrid>{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</StatGrid><Skeleton className="h-96" /></div>
   const online = !!d.Box && d.Online
+  const held = online ? "" : d.Box?.HeldBy ?? "" // away, and that is fine now
+  const away = held === "maintenance" ? "in Wartung" : held ? `ruht bis ${fmtClock(d.Box?.HeldUntil)}` : "Box schweigt"
   const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was
   const noBox = !d.Box && (
     <Empty className="border py-8"><EmptyHeader><EmptyMedia variant="icon"><Radar /></EmptyMedia><EmptyTitle>Noch keine Box an diesem Standort</EmptyTitle></EmptyHeader>
@@ -106,15 +109,15 @@ export default function SitePage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.Tenant.Name, to: `/tenants/${d.Tenant.ID}` }, { label: d.Site.Name }]}
-        title={<>{d.Site.Name}{d.Box ? <span className="flex items-center gap-2 text-sm font-medium"><LiveDot ok={online} />{online ? "online" : "Box schweigt"}</span> : <Badge variant="secondary">keine Box</Badge>}</>}
+        title={<>{d.Site.Name}{d.Box ? <span className="flex items-center gap-2 text-sm font-medium">{held ? (held === "maintenance" ? <Wrench className="size-4 text-muted-foreground" /> : <MoonStar className="size-4 text-muted-foreground" />) : <LiveDot ok={online} />}{online ? "online" : away}</span> : <Badge variant="secondary">keine Box</Badge>}</>}
         extra={<CopyId id={d.Site.ID} label="Kennung des Standorts" />}
         actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<MaintenanceDialog scope="site" targetId={d.Site.ID} targetName={d.Site.Name} onDone={refresh} trigger={<Button variant="outline" size="sm"><Wrench />Wartung</Button>} /></>} />
 
       <StatGrid>
-        <StatCard icon={Box} label="Box" value={d.Box ? (online ? "online" : "schweigt") : "keine"} tone={d.Box ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
+        <StatCard icon={Box} label="Box" value={d.Box ? (online ? "online" : held ? (held === "maintenance" ? "Wartung" : "Ruhezeit") : "schweigt") : "keine"} tone={d.Box && !held ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
         <StatCard icon={MonitorSmartphone} label="Geräte" value={d.Devices?.length ?? 0} active={tab === "netz"} onClick={() => setTab("netz")} line={d.Kinds?.length ? <span className="flex items-center gap-3">{[...d.Kinds].sort((a, b) => b.N - a.N).slice(0, 4).map((k) => <span key={k.Key} className="flex items-center gap-1 tabular-nums" title={`${k.N} ${k.Label}`}><KindIcon kind={k.Key} className="size-3.5" />{k.N}</span>)}</span> : "noch keine"} />
-        <StatCard icon={Eye} bar={d.Monitored ? watched({ up: d.Up, down: d.Down, total: d.Monitored, blind }) : undefined} label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
-          line={blind ? "niemand prüft" : !d.Monitored ? "noch nichts" : `${d.Up} von ${d.Monitored} erreichbar${d.Maint ? `, ${d.Maint} in Wartung` : d.Unknown ? `, ${d.Unknown} offen` : ""}`} />
+        <StatCard icon={Eye} bar={d.Monitored ? watched({ up: d.Up, down: d.Down, quiet: d.Quiet, total: d.Monitored, blind }) : undefined} label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
+          line={blind ? "niemand prüft" : !d.Monitored ? "noch nichts" : `${d.Up} von ${d.Monitored} erreichbar${d.Quiet ? `, ${d.Quiet} in Ruhezeit` : d.Maint ? `, ${d.Maint} in Wartung` : d.Unknown ? `, ${d.Unknown} offen` : ""}`} />
         <StatCard icon={Activity} label="Ereignisse 24 h" value={d.Events?.length ?? 0} tone={d.Red ? "bad" : undefined} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.Events?.[0] ? <>{d.Events[0].Title} <Ago t={d.Events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
 
@@ -157,6 +160,7 @@ export default function SitePage() {
                   <span className="mr-auto tabular-nums">{selected.length} ausgewählt</span>
                   {selected.some((x) => !x.Monitored && x.IP) && <Button size="sm" onClick={() => bulk((x) => (!x.Monitored && x.IP ? post(`/api/devices/${x.ID}/watch`) : null))}><Eye />Beobachten</Button>}
                   {selected.some((x) => x.Monitored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Monitored ? post(`/api/hosts/${x.HostID}/unwatch`) : null))}><EyeOff />Nicht mehr beobachten</Button>}
+                  {selected.some((x) => x.Monitored) && <HoursDialog kind="run" name={count(selected.filter((x) => x.Monitored).length, "Gerät", "Geräte")} save={(hours) => bulk((x) => (x.Monitored ? post(`/api/hosts/${x.HostID}/hours`, { hours }) : null))} trigger={<Button size="sm" variant="outline"><Clock />Betriebszeit</Button>} />}
                   {selected.some((x) => !x.Ignored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Ignored ? null : post(`/api/devices/${x.ID}/ignore`, { ignored: "1" })))}>Ignorieren</Button>}
                   {selected.some((x) => x.Ignored) && <Button size="sm" variant="outline" onClick={() => bulk((x) => (x.Ignored ? post(`/api/devices/${x.ID}/ignore`, { ignored: "0" }) : null))}>Nicht mehr ignorieren</Button>}
                   <Button size="icon-sm" variant="ghost" aria-label="Auswahl aufheben" onClick={() => setTicked([])}><X /></Button>
@@ -181,6 +185,7 @@ export default function SitePage() {
           <Section title="Erkennung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CanaryCard siteId={id} /><DNSCard siteId={id} /><ScanCard siteId={id} /></div></Section>
           <Section title="Zugang"><RemoteAccessCard siteId={id} /></Section>
           <Section title="Box">{d.Box ? <BoxTech key={[d.Box.ID, d.Box.Name, d.Box.Channel, d.Box.DiscoveryMode, d.Subnets].join("|")} box={d.Box} site={d.Site} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} /> : noBox}</Section>
+          <Section title="Leitung"><div className="grid items-start gap-4 @4xl/main:grid-cols-2"><CutCard site={d.Site} /></div></Section>
           <Section title="Karte"><SiteLocationCard site={d.Site} map={me.data?.map} onChanged={refresh} /></Section>
         </TabsContent>
       </Tabs>

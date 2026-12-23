@@ -16,8 +16,8 @@ const quiet = { className: "hidden md:table-cell" }
 
 /** The state of a box in one badge. */
 export function BoxState({ b }: { b: BoxRow }) {
-  const c = boxClass(b.State.Status, b.State.LastHeartbeat)
-  return c === "online" ? <StateBadge cls="ok" label="online" /> : c === "silent" ? <StateBadge cls="silent" label="schweigt" /> : <Badge variant="secondary">noch nie gemeldet</Badge>
+  const c = boxClass(b.State.Status, b.State.LastHeartbeat, b.HeldBy)
+  return c === "online" ? <StateBadge cls="ok" label="online" /> : c === "silent" ? <StateBadge cls="silent" label="schweigt" /> : c === "quiet" || c === "maint" ? <StateBadge cls={c} /> : <Badge variant="secondary">noch nie gemeldet</Badge>
 }
 
 // A box is known by where it stands, so that is what a row starts with.
@@ -26,7 +26,7 @@ export default function BoxesPage() {
   const all = [...(q.data?.Unassigned ?? []), ...(q.data?.Assigned ?? [])]
   const cols: ColumnDef<BoxRow, unknown>[] = [
     { id: "site", header: "Standort", accessorFn: (r) => (r.Assigned ? `${r.TenantName} ${r.SiteName}` : ""), cell: ({ row }) => { const r = row.original; return r.Assigned ? <><span className="block font-medium">{r.TenantName}</span><span className="block text-xs text-muted-foreground">{r.SiteName}</span></> : <><StateBadge cls="bad" label="ohne Standort" /><span className="mt-0.5 block font-mono text-xs text-muted-foreground">{r.Name || r.ID}</span></> } },
-    { id: "state", header: "Zustand", accessorFn: (r) => boxClass(r.State.Status, r.State.LastHeartbeat), cell: ({ row }) => <BoxState b={row.original} /> },
+    { id: "state", header: "Zustand", accessorFn: (r) => boxClass(r.State.Status, r.State.LastHeartbeat, r.HeldBy), cell: ({ row }) => <BoxState b={row.original} /> },
     { id: "hb", header: "Gemeldet", accessorFn: (r) => r.State.LastHeartbeat, meta: quiet, cell: ({ row }) => <span className="text-muted-foreground"><Ago t={row.original.State.LastHeartbeat} /></span> },
     { id: "agent", header: "Version", accessorFn: (r) => r.AgentVersion, meta: quiet, cell: ({ row }) => <span className="flex items-center gap-1.5"><span className="font-mono text-xs">{row.original.AgentVersion || "–"}</span>{row.original.Channel && row.original.Channel !== "stable" && <Badge variant="secondary">{row.original.Channel}</Badge>}</span> },
     { id: "nb", header: "Techniker-Zugang", accessorFn: (r) => r.NetbirdOpStatus ?? "", meta: quiet, cell: ({ row }) => row.original.NetbirdOpStatus === "connected" ? <span className="flex items-center gap-1.5 font-mono text-xs"><Headset className="size-4 text-primary" />{row.original.NetbirdOpIP}</span> : <span className="text-muted-foreground">nicht verbunden</span> },
@@ -36,7 +36,7 @@ export default function BoxesPage() {
   return (
     <>
       <PageHeader crumbs={[{ label: "Boxen" }]} title="Boxen" actions={add} />
-      <DataTable columns={cols} data={all} query={q} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP} ${r.NetbirdOpIP ?? ""}`} searchPlaceholder="Kunde, Standort oder Adresse" rowTo={(r) => `/boxes/${r.ID}`} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || r.State.Status === "silent" ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyAction={add} />
+      <DataTable columns={cols} data={all} query={q} search={(r) => `${r.Name} ${r.ID} ${r.TenantName} ${r.SiteName} ${r.NetbirdIP} ${r.NetbirdOpIP ?? ""}`} searchPlaceholder="Kunde, Standort oder Adresse" rowTo={(r) => `/boxes/${r.ID}`} initialSort={[{ id: "site", desc: false }]} rowClass={(r) => !r.Assigned || (r.State.Status === "silent" && !r.HeldBy) ? "border-l-2 border-l-destructive" : ""} emptyTitle="Noch keine Box" emptyAction={add} />
     </>
   )
 }

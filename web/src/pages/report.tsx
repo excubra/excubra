@@ -90,7 +90,7 @@ export default function ReportPage() {
               <h2 className="font-medium">{s.name}</h2>
               <p className="text-sm text-muted-foreground">{s.boxes?.length ? s.boxes.map((b) => `Box ${b.name || b.id}, EX0 ${b.version || "unbekannt"}`).join(" · ") : "Keine Box an diesem Standort."} · Wartungsfenster: {s.maintenance} · Neue Geräte im Netz: {s.newDevices}</p>
               <h3 className="text-sm font-medium">Verfügbarkeit</h3>
-              {s.hosts?.length ? <Table head={["System", "Adresse", "Verfügbarkeit", "Ausfälle", "Ausfallzeit"]} right={[2, 3, 4]} rows={s.hosts.map((h) => [<span key={h.id}>{h.name}{h.sinceDay && <span className="text-muted-foreground"> (seit {h.sinceDay})</span>}</span>, <span key="a" className="font-mono text-xs">{h.address}</span>, h.measured ? pct(h.uptime, true) : "nicht gemessen", h.outages, dur(h.down)])} /> : <p className="text-sm text-muted-foreground">Keine Systeme in der Überwachung.</p>}
+              {s.hosts?.length ? <Table head={["System", "Adresse", "Verfügbarkeit", "Ausfälle", "Ausfallzeit"]} right={[2, 3, 4]} rows={s.hosts.map((h) => [<span key={h.id}>{h.name}{h.sinceDay && <span className="text-muted-foreground"> (seit {h.sinceDay})</span>}{h.hours && <span className="block text-xs text-muted-foreground">{h.hours}</span>}</span>, <span key="a" className="font-mono text-xs">{h.address}</span>, h.measured ? pct(h.uptime, true) : "nicht gemessen", h.outages, dur(h.down)])} /> : <p className="text-sm text-muted-foreground">Keine Systeme in der Überwachung.</p>}
               <h3 className="text-sm font-medium">Ausfälle</h3>
               {s.outages?.length ? <Table head={["System", "von", "bis", "Dauer"]} right={[3]} rows={outageRows(s.outages)} /> : <p className="text-sm text-muted-foreground">Keine.</p>}
               {s.silences?.length ? <>
@@ -107,7 +107,7 @@ export default function ReportPage() {
             <h3 className="text-sm font-medium">Offene Befunde</h3>
             {r.security.open?.length ? <Table head={["Stufe", "Was", "Gerät", "Standort", "seit"]} rows={r.security.open.map((f) => [sev[f.severity] ?? f.severity, f.title, f.device || "–", siteName(f.siteId), day(f.firstSeen)])} /> : <p className="text-sm text-muted-foreground">Keine.</p>}
           </section>
-          <p className="text-xs text-muted-foreground">Verfügbarkeit ist der Anteil der überwachten Zeit, in der ein System erreichbar war. Geplante Wartungsfenster zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag.</p>
+          <p className="text-xs text-muted-foreground">Verfügbarkeit ist der Anteil der überwachten Zeit, in der ein System erreichbar war. Geplante Wartungsfenster zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag.{r.sites.some((s) => s.hosts?.some((h) => h.hours)) && " Wo Betriebszeiten stehen, zählen nur diese."}</p>
         </article></PrintSheet>
       )}
     </>

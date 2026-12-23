@@ -20,7 +20,7 @@ const rank = (r: SiteRow) => (!r.HasBox ? 1 : !r.Online ? 3 : r.Down > 0 ? 2 : 0
 
 // The same four states the badges use, so a marker on the map and a badge in the
 // list never disagree about a site.
-const tone = (r: SiteRow): MapPoint["tone"] => (!r.HasBox ? "none" : !r.Online ? "silent" : r.Down > 0 ? "bad" : "ok")
+const tone = (r: SiteRow): MapPoint["tone"] => (!r.HasBox || (!r.Online && r.Box?.HeldBy) ? "none" : !r.Online ? "silent" : r.Down > 0 ? "bad" : "ok")
 
 export default function SitesPage() {
   const navigate = useNavigate()

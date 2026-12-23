@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { ChevronRight, MoreHorizontal, Plus, Send, Trash2, X } from "lucide-react"
+import { ChevronRight, Clock, MoonStar, MoreHorizontal, Pencil, Plus, Send, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
@@ -25,7 +25,10 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { actorName, auditWords } from "@/lib/audit"
-import { get, post, type AuditRow, type InstallerCommand, type KeyRow, type KeysData, type MaintenanceData, type MaintenanceWindow, type SiteOption, type TokenRow, type UserRow, type WebhookRow } from "@/lib/api"
+import { HoursDialog, WeekLines, useSaveHours, type QuietKind } from "@/components/quiet"
+import { Sign } from "@/components/sign"
+import { weekText } from "@/lib/week"
+import { get, post, type Week, type AuditRow, type InstallerCommand, type KeyRow, type KeysData, type MaintenanceData, type MaintenanceWindow, type SiteOption, type TokenRow, type UserRow, type WebhookRow } from "@/lib/api"
 import { fmtDateTime, fmtShort } from "@/lib/format"
 
 const quiet = { className: "hidden md:table-cell" }
@@ -262,9 +265,27 @@ export function AuditPage() {
   )
 }
 
+interface Regular { id: string; kind: QuietKind; name: string; where: string; to: string; week: Week }
+
+/** Every timetable somebody has set, in one list: what may be off or away, and when. */
+function regular(d?: MaintenanceData): Regular[] {
+  const tenant = new Map((d?.Tenants ?? []).map((t) => [t.ID, t.Name])), site = new Map((d?.Sites ?? []).map((s) => [s.ID, [tenant.get(s.TenantID), s.Name].filter(Boolean).join(" · ")]))
+  return [
+    ...(d?.Sites ?? []).filter((s) => s.CutHours?.length).map((s) => ({ id: s.ID, kind: "cut" as const, name: s.Name, where: tenant.get(s.TenantID) ?? "", to: `/sites/${s.ID}?tab=technik`, week: s.CutHours as Week })),
+    ...(d?.Hosts ?? []).filter((h) => h.Hours?.length).map((h) => ({ id: h.ID, kind: "run" as const, name: h.Name, where: site.get(h.SiteID ?? "") ?? "", to: `/hosts/${h.ID}`, week: h.Hours as Week })),
+  ]
+}
+
 export function MaintenancePage() {
   const q = useQuery({ queryKey: ["maintenance"], queryFn: () => get<MaintenanceData>("/api/maintenance") })
   const act = useAct([["maintenance"], ["overview"], ["site"], ["host"]])
+  const save = useSaveHours()
+  const plan = regular(q.data)
+  const planCols: ColumnDef<Regular, unknown>[] = [
+    { id: "target", header: "Wofür", accessorFn: (r) => r.name, cell: ({ row }) => <span className="flex items-center gap-2.5"><Sign icon={row.original.kind === "cut" ? MoonStar : Clock} label={row.original.kind === "cut" ? "Leitung darf getrennt sein" : "Betriebszeit"} /><span className="min-w-0 whitespace-normal"><span className="block font-medium wrap-anywhere">{row.original.name}</span><span className="block text-xs text-muted-foreground">{row.original.where}</span></span></span> },
+    { id: "when", header: "Zeiten", accessorFn: (r) => weekText(r.week), cell: ({ row }) => <><WeekLines className="min-w-24 whitespace-normal" week={row.original.week} /><span className="block text-xs text-muted-foreground">{row.original.kind === "cut" ? "darf getrennt sein" : "läuft"}</span></> },
+    { id: "act", header: "", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => { const r = row.original; return <HoursDialog kind={r.kind} name={r.name} week={r.week} save={(h) => save(r.kind === "cut" ? `/api/sites/${r.id}/cut` : `/api/hosts/${r.id}/hours`, h)} trigger={<Button variant="outline" size="xs"><Pencil />Ändern</Button>} /> } },
+  ]
   const cols: ColumnDef<MaintenanceWindow & { TargetName?: string }, unknown>[] = [
     { id: "target", header: "Wofür", accessorFn: (r) => r.TargetName ?? r.TargetID, cell: ({ row }) => <><span className="block font-medium">{row.original.TargetName ?? row.original.TargetID}</span><span className="block text-xs text-muted-foreground">{SCOPES[row.original.Scope] ?? row.original.Scope}</span></> },
     { id: "until", header: "Endet", accessorFn: (r) => r.Until, cell: ({ getValue }) => <><span className="block"><Ago t={String(getValue())} /></span><span className="block text-xs text-muted-foreground">{fmtShort(String(getValue()))}</span></> },
@@ -276,6 +297,7 @@ export function MaintenancePage() {
     <>
       <PageHeader crumbs={[{ label: "Wartung" }]} title="Wartung" hint="Solange eine Wartung läuft, meldet EX0 für das Ziel keine Ausfälle." actions={!!q.data?.Windows?.length && <MaintenanceDialog trigger={<Button size="sm"><Plus />Wartung starten</Button>} />} />
       <DataTable columns={cols} data={q.data?.Windows ?? []} query={q} emptyTitle="Gerade läuft keine Wartung" emptyAction={<MaintenanceDialog trigger={<Button size="sm"><Plus />Wartung starten</Button>} />} />
+      {plan.length > 0 && <section className="flex flex-col gap-3"><h2 className="text-sm font-medium text-muted-foreground">Regelmäßige Ruhezeiten</h2><DataTable columns={planCols} data={plan} rowTo={(r) => r.to} initialSort={[{ id: "target", desc: false }]} emptyTitle="Keine" /></section>}
     </>
   )
 }
