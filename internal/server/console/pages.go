@@ -57,7 +57,7 @@ func (s *Server) navCounts(ctx context.Context) navCounts {
 				if since.IsZero() {
 					since = st.LastHeartbeat
 				}
-				if ackFor(acks, "box_silent", b.ID, since) == nil {
+				if by, _ := s.Engine.BoxHeld(b.ID); by == "" && ackFor(acks, "box_silent", b.ID, since) == nil {
 					n.Attention++
 				}
 			}
@@ -249,8 +249,8 @@ type siteData struct {
 	Kinds   []kindCount
 	Ignored int
 
-	Hosts                               []hostCard
-	Up, Down, Unknown, Maint, Monitored int
+	Hosts                                      []hostCard
+	Up, Down, Unknown, Maint, Quiet, Monitored int
 
 	Events []recentEvent
 	Red    int
@@ -335,6 +335,8 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 			d.Down++
 		case "maint":
 			d.Maint++
+		case "quiet":
+			d.Quiet++
 		default:
 			d.Unknown++
 		}
@@ -457,7 +459,7 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		return siteData{}, err
 	}
 	for _, ev := range evs {
-		re := recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
+		re := recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)}
 		if re.Class == "down" {
 			d.Red++
 		}
@@ -626,8 +628,9 @@ type siteCard struct {
 	Monitored int
 	Up        int
 	Down      int
+	Quiet     int // off, and outside their hours
 	Devices   int
-	Class     string // ok | bad | (empty for no box)
+	Class     string // ok | bad | quiet | (empty for no box)
 	Last      *recentEvent
 	Hosts     []hostRow // down first, then uplinks, then by name
 }
@@ -662,6 +665,8 @@ func (s *Server) siteCards(ctx context.Context, d *statusData) error {
 					c.Up++
 				case "down":
 					c.Down++
+				case "quiet":
+					c.Quiet++
 				}
 			}
 			devs, err := s.Store.Devices(ctx, sb.Site.TenantID, sb.Site.ID, time.Time{})
@@ -678,11 +683,15 @@ func (s *Server) siteCards(ctx context.Context, d *statusData) error {
 				d.SitesWithBox++
 				if c.Online {
 					d.SitesOnline++
+				} else if c.Box.HeldBy != "" {
+					d.SitesHeld++
 				}
 			}
 			switch {
 			case !c.HasBox:
 				c.Class = ""
+			case !c.Online && c.Box.HeldBy != "":
+				c.Class = "quiet"
 			case c.Down > 0 || !c.Online:
 				c.Class = "bad"
 			default:
@@ -694,7 +703,7 @@ func (s *Server) siteCards(ctx context.Context, d *statusData) error {
 				return err
 			}
 			for _, ev := range last {
-				c.Last = &recentEvent{Event: ev, TenantName: tb.Tenant.Name, SiteName: sb.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
+				c.Last = &recentEvent{Event: ev, TenantName: tb.Tenant.Name, SiteName: sb.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)}
 			}
 			d.Cards = append(d.Cards, c)
 		}

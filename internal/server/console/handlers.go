@@ -37,6 +37,10 @@ type boxRow struct {
 	SiteName   string
 	TenantName string
 	Assigned   bool
+	// A silent box nobody was told about, and until when: "quiet" while its line may be
+	// cut, "maintenance" during one (ADR-0004).
+	HeldBy    string
+	HeldUntil time.Time
 }
 
 type siteBlock struct {
@@ -56,6 +60,7 @@ type statusData struct {
 	Down    int
 	Unknown int
 	Maint   int
+	Quiet   int // off, and outside their hours
 	Silent  int
 	Total   int
 	Boxes   int
@@ -65,6 +70,7 @@ type statusData struct {
 	Unassigned   []boxRow
 	Devices      int
 	SitesOnline  int
+	SitesHeld    int // cut off in a time in which they may be
 	SitesWithBox int
 	SitesTotal   int
 	Events24h    int
@@ -84,9 +90,15 @@ type recentEvent struct {
 	Info       string // the one detail worth a line: failed checks, silence duration
 }
 
-func eventInfo(ev event.Event) string {
+func (s *Server) eventInfo(ev event.Event) string {
 	if ev.Details == nil {
 		return ""
+	}
+	if from := expectedSince(ev); !from.IsZero() { // it was away before, and nobody minded
+		if ev.Type == event.BoxSilent {
+			return "auch nach " + from.In(s.Loc).Format("15:04") + " Uhr noch weg"
+		}
+		return "auch nach " + from.In(s.Loc).Format("15:04") + " Uhr noch aus"
 	}
 	switch ev.Type {
 	case event.HostDown:
@@ -118,6 +130,19 @@ func eventInfo(ev event.Event) string {
 		}
 	}
 	return ""
+}
+
+// expectedSince is when a quiet time ended for something that was still away then:
+// the event says so in its details, as a time or, once stored, as text.
+func expectedSince(ev event.Event) time.Time {
+	switch v := ev.Details["expected_since"].(type) {
+	case time.Time:
+		return v
+	case string:
+		t, _ := time.Parse(time.RFC3339Nano, v)
+		return t
+	}
+	return time.Time{}
 }
 
 func toInt64(v any) int64 {
@@ -204,6 +229,8 @@ func classify(v core.HostView) (string, string) {
 		return "suppressed", "Uplink ausgefallen"
 	case v.State.Observed == state.Up:
 		return "up", "erreichbar"
+	case v.State.Observed == state.Down && v.Suppressed == state.ByQuiet:
+		return "quiet", "Ruhezeit"
 	case v.State.Observed == state.Down:
 		return "down", "ausgefallen"
 	default:
@@ -242,6 +269,7 @@ func (s *Server) boxRow(b store.Box, sites map[string]store.Site, tenants map[st
 	r := boxRow{Box: b}
 	if st, ok := s.Engine.BoxState(b.ID); ok {
 		r.State = st
+		r.HeldBy, r.HeldUntil = s.Engine.BoxHeld(b.ID)
 	}
 	if site, ok := sites[b.SiteID]; ok {
 		r.SiteName = site.Name
@@ -306,7 +334,7 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 			continue
 		}
 		r := s.boxRow(b, sm, tm)
-		if r.State.Status == state.Silent {
+		if r.State.Status == state.Silent && r.HeldBy == "" {
 			d.Silent++
 		}
 		boxesBySite[b.SiteID] = append(boxesBySite[b.SiteID], r)
@@ -322,6 +350,8 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 			d.Down++
 		case "maint":
 			d.Maint++
+		case "quiet":
+			d.Quiet++
 		default:
 			d.Unknown++
 		}
@@ -349,7 +379,7 @@ func (s *Server) buildStatus(ctx context.Context, rng string) (statusData, error
 		}
 		d.Events24h += total
 		for _, ev := range evs {
-			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
+			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)}
 			if site, ok := sm[ev.SiteID]; ok {
 				re.SiteName = site.Name
 			}
@@ -587,7 +617,7 @@ func (s *Server) buildHost(ctx context.Context, hostID, tab string) (hostData, e
 		return hostData{}, err
 	}
 	for _, ev := range evs {
-		d.Events = append(d.Events, recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: d.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)})
+		d.Events = append(d.Events, recentEvent{Event: ev, TenantName: d.Tenant.Name, SiteName: d.Site.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)})
 	}
 	d.Tab = tab
 	if d.Tab != "verlauf" && d.Tab != "einstellungen" {

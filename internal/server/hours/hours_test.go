@@ -130,6 +130,10 @@ func TestParseCleanText(t *testing.T) {
 			t.Errorf("Text = %q, want %q", w.Text(), text)
 		}
 	}
+	// the same times twice are one range, whoever typed them in two lines
+	if w, err := Parse(`[{"days":[6,1],"from":"07:00","to":"18:00"},{"days":[3],"from":"08:00","to":"12:00"},{"days":[2,6],"from":"07:00","to":"18:00"}]`); err != nil || w.Text() != "Mo, Di, Sa 07:00–18:00, Mi 08:00–12:00" {
+		t.Errorf("same times: %q %v", w.Text(), err)
+	}
 	for name, s := range map[string]string{
 		"not json": `{`, "no days": `[{"days":[],"from":"07:00","to":"08:00"}]`, "day 0": `[{"days":[0],"from":"07:00","to":"08:00"}]`, "day 8": `[{"days":[8],"from":"07:00","to":"08:00"}]`,
 		"24:00": `[{"days":[1],"from":"07:00","to":"24:00"}]`, "7:00": `[{"days":[1],"from":"7:00","to":"08:00"}]`, "empty": `[{"days":[1],"from":"","to":"08:00"}]`,

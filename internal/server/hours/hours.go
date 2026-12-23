@@ -44,7 +44,8 @@ func Parse(s string) (Week, error) {
 	return w.Clean()
 }
 
-// Clean checks a timetable and returns it with its days in order, each once.
+// Clean checks a timetable and returns it with its days in order, each once, and one
+// range for each pair of times.
 func (w Week) Clean() (Week, error) {
 	if len(w) > MaxRanges {
 		return nil, fmt.Errorf("%w: more than %d ranges", ErrBad, MaxRanges)
@@ -62,6 +63,12 @@ func (w Week) Clean() (Week, error) {
 		days = slices.Compact(days)
 		if len(days) == 0 || days[0] < 1 || days[len(days)-1] > 7 {
 			return nil, fmt.Errorf("%w: days are 1 (Monday) to 7 (Sunday)", ErrBad)
+		}
+		if i := slices.IndexFunc(out, func(o Range) bool { return o.From == r.From && o.To == r.To }); i >= 0 {
+			days = append(days, out[i].Days...)
+			slices.Sort(days)
+			out[i].Days = slices.Compact(days)
+			continue
 		}
 		out = append(out, Range{Days: days, From: r.From, To: r.To})
 	}

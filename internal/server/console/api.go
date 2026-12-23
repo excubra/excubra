@@ -97,7 +97,7 @@ func (s *Server) buildAttention(ctx context.Context, d statusData, now time.Time
 		s.Log.Error("acks", "err", err)
 	}
 	for _, c := range d.Cards {
-		if c.HasBox && !c.Online {
+		if c.HasBox && !c.Online && c.Box.HeldBy == "" {
 			a := attention{Kind: "box_silent", Since: c.Box.State.SilentSince, Tenant: c.Tenant.Name, TenantID: c.Tenant.ID, Site: c.Site.Name, SiteID: c.Site.ID,
 				Name: firstNonEmpty(c.Box.Name, c.Box.ID), ID: c.Box.ID, Href: "/sites/" + c.Site.ID + "?tab=technik", Detail: "Box meldet sich nicht"}
 			if a.Since.IsZero() {
@@ -178,6 +178,8 @@ type tenantRowAPI struct {
 	Sites       int `json:"sites"`
 	Boxes       int `json:"boxes"`
 	BoxesOnline int `json:"boxesOnline"`
+	BoxesHeld   int `json:"boxesHeld"` // cut off in a time in which they may be
+	Quiet       int `json:"quiet"`     // devices that are off, and outside their hours
 	Hosts       int `json:"hosts"`
 	Up          int `json:"up"` // as last heard; a silent box counts nothing here
 	Down        int `json:"down"`
@@ -213,11 +215,14 @@ func (s *Server) apiTenants(w http.ResponseWriter, r *http.Request) {
 			t.Boxes++
 			if c.Online {
 				t.BoxesOnline++
+			} else if c.Box.HeldBy != "" {
+				t.BoxesHeld++
 			} else {
 				t.Attention++
 			}
 		}
 		t.Attention += c.Down
+		t.Quiet += c.Quiet
 	}
 	rows := make([]tenantRowAPI, 0, len(order))
 	for _, id := range order {
@@ -261,7 +266,7 @@ func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
 		siteNames[c.Site.ID] = c.Site.Name
 	}
 	for _, ev := range evs {
-		out.Events = append(out.Events, recentEvent{Event: ev, TenantName: t.Name, SiteName: siteNames[ev.SiteID], Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)})
+		out.Events = append(out.Events, recentEvent{Event: ev, TenantName: t.Name, SiteName: siteNames[ev.SiteID], Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -414,7 +419,7 @@ func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		total += n
 		for _, ev := range evs {
-			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: eventInfo(ev)}
+			re := recentEvent{Event: ev, TenantName: t.Name, Class: eventClass(ev), Title: eventTitle(ev), Info: s.eventInfo(ev)}
 			if site, ok := sm[ev.SiteID]; ok {
 				re.SiteName = site.Name
 			}

@@ -205,6 +205,45 @@ func seedPreview(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
+	// Quiet times (ADR-0004): a third place whose line is cut around now, and two
+	// PCs at the first one that are off after work.
+	post("/api/tenants/ten_kanzlei/sites", url.Values{"slug": {"zweigstelle"}, "name": {"Zweigstelle"}})
+	zbox := store.Box{ID: "box_q3v8k5t2w7hn", HWID: "a18f3c52d7e9406b", CertSerial: "c2e86f10b5a94d37e8f1a60c9b3d7254",
+		CertNotAfter: now.Add(89 * 24 * time.Hour), EnrolledAt: now.Add(-30 * 24 * time.Hour), Channel: "stable", DiscoveryMode: "sweep", OS: "linux", Arch: "arm64"}
+	must(t, f.st.CreateBox(ctx, zbox))
+	f.eng.RegisterBox(store.Box{ID: zbox.ID})
+	post("/api/boxes/"+zbox.ID+"/assign", url.Values{"site_id": {"site_zweigstelle"}})
+	post("/api/sites/site_zweigstelle/location", url.Values{"address": {"Beispielallee 3, Hamburg"}, "lat": {"53.55"}, "lon": {"9.99"}})
+	post("/api/sites/site_zweigstelle/cut", url.Values{"hours": {daily(-time.Hour, 5*time.Hour)}})
+	zbox, err = f.st.Box(ctx, zbox.ID)
+	must(t, err)
+	f.eng.Now = func() time.Time { return now.Add(-10 * time.Minute) } // the last anybody heard of it
+	if _, err := f.eng.Heartbeat(ctx, zbox, wire.Heartbeat{SentAt: now.Add(-10 * time.Minute), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 900_000},
+		Box:       wire.BoxInfo{DiskTotalBytes: 8_000_000_000, DiskFreeBytes: 6_500_000_000, LANIP: "192.0.2.140"},
+		Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: "02:00:00:33:21:01", IP: "192.0.2.129", Vendor: "Fortinet, Inc.", LastSeen: now.Add(-11 * time.Minute)}}}}); err != nil {
+		t.Fatal(err)
+	}
+	f.eng.Now = time.Now
+	must(t, f.eng.Tick(ctx))
+	var off []wire.HostReport
+	for i, pc := range []string{"pc-empfang", "pc-werkstatt"} {
+		ip, id := fmt.Sprintf("192.168.20.%d", 41+i), "host_"+strings.ReplaceAll(pc, "-", "_")
+		if _, _, _, err := f.st.UpsertSighting(ctx, "ten_muster", "site_geschaeftsstelle", wire.Sighting{MAC: fmt.Sprintf("02:00:00:41:00:%02x", 41+i), IP: ip, Vendor: "Dell Inc.", Hostname: pc}, now.Add(-2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		must(t, f.eng.CreateHost(ctx, store.Host{ID: id, TenantID: "ten_muster", SiteID: "site_geschaeftsstelle", BoxID: box.ID, Name: pc, Address: ip, Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: now.Add(-72 * time.Hour)}, "test"))
+		post("/api/hosts/"+id+"/hours", url.Values{"hours": {daily(9*time.Hour, 20*time.Hour)}})
+		var rounds []wire.Round
+		for n := range 4 {
+			rounds = append(rounds, wire.Round{At: now.Add(time.Duration(n-4) * 20 * time.Second), Checks: []wire.CheckResult{{Type: "icmp", Error: "timeout"}}})
+		}
+		off = append(off, wire.HostReport{HostID: id, Rounds: rounds})
+	}
+	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-5 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25060},
+		Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: self.IP}, Hosts: off}); err != nil {
+		t.Fatal(err)
+	}
+
 	// VIIDOC reports itself from the private network.
 	post("/api/tenants", url.Values{"slug": {"viico"}, "name": {"VIICO GmbH"}})
 	post("/api/tenants/ten_viico/sites", url.Values{"slug": {"rechenzentrum"}, "name": {"Rechenzentrum"}})
