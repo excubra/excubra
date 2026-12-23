@@ -1,22 +1,25 @@
-package vuln
+// Package debver compares versions of Debian and Ubuntu packages: the server asks
+// whether a fix is in a version (ADR-0018), the box whether an update is waiting
+// (ADR-0031).
+package debver
 
 import "strings"
 
-// newer says whether a Debian or Ubuntu package version is later than another, in
+// Newer says whether a Debian or Ubuntu package version is later than another, in
 // the order dpkg uses: epoch, upstream version, revision; numbers count as numbers
 // (deb12u10 is later than deb12u9), and "~" sorts before everything, also the end.
-func newer(a, b string) bool {
-	ae, au, ar := debParts(a)
-	be, bu, br := debParts(b)
+func Newer(a, b string) bool {
+	ae, au, ar := parts(a)
+	be, bu, br := parts(b)
 	for _, p := range [][2]string{{ae, be}, {au, bu}, {ar, br}} {
-		if c := debCompare(p[0], p[1]); c != 0 {
+		if c := compare(p[0], p[1]); c != 0 {
 			return c > 0
 		}
 	}
 	return false
 }
 
-func debParts(v string) (epoch, upstream, revision string) {
+func parts(v string) (epoch, upstream, revision string) {
 	epoch, upstream, ok := strings.Cut(v, ":")
 	if !ok {
 		epoch, upstream = "", v
@@ -27,7 +30,7 @@ func debParts(v string) (epoch, upstream, revision string) {
 	return epoch, upstream, revision
 }
 
-func debCompare(a, b string) int {
+func compare(a, b string) int {
 	digit := func(s string, i int) bool { return i < len(s) && s[i] >= '0' && s[i] <= '9' }
 	order := func(s string, i int) int {
 		switch {
