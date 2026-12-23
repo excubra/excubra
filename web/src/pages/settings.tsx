@@ -1,12 +1,11 @@
-import { useState, type ReactNode } from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Bot, Bug, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
-import { toast } from "sonner"
+import { useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Bot, Bug, ExternalLink, ListX, MonitorCheck, PlugZap, Settings2, Waypoints } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { CardHead } from "@/components/card-head"
-import { Confirm } from "@/components/confirm"
+import { AlarmCard } from "@/components/alarm-card"
 import { FormDialog } from "@/components/form-dialog"
-import { Hint } from "@/components/hint"
+import { Field, RemoveSecret, SecretInput, missing, setup, useRun } from "@/components/settings-parts"
 import { StateBadge } from "@/components/status"
 import { Ago } from "@/components/clock"
 import { Waiting } from "@/components/waiting"
@@ -14,11 +13,10 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { get, post, type AISettings, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
+import { get, post, type AISettings, type AlarmData, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
 import { count, isZero, n } from "@/lib/format"
 
 // What the server itself is connected to: one card per service, its state, and one button
@@ -30,12 +28,14 @@ export default function SettingsPage() {
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
+  const ql = useQuery({ queryKey: ["settings-alarm"], queryFn: () => get<AlarmData>("/api/settings/alarm") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
   const d = q.data, a = qa.data, v = qv.data, dn = qd.data
-  if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
+  if (!d || !a || !v || !dn || !ql.data) return <Waiting q={[q, qa, qv, qd, ql].find((x) => !x.data && x.error) ?? q} className="h-64" />
   return (
     <>
       <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" />
+      {ql.data.available && <AlarmCard d={ql.data} onSaved={() => { saved("settings-alarm")(); saved("overview")() }} />}
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
         {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
         {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={saved("settings-dns")} />}
@@ -47,27 +47,8 @@ export default function SettingsPage() {
   )
 }
 
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {
-  return <div className="grid min-w-0 gap-2"><span className="flex items-center gap-1.5"><Label htmlFor={id}>{label}</Label>{hint && <Hint>{hint}</Hint>}</span>{children}</div>
-}
-
-/** A field for something secret: it never shows what is stored, only that something is. */
-function SecretInput({ id, value, onChange, stored }: { id: string; value: string; onChange: (v: string) => void; stored: boolean }) {
-  return <Input id={id} type="password" autoComplete="off" spellCheck={false} data-1p-ignore value={value} onChange={(e) => onChange(e.target.value)} placeholder={stored ? "•••••••• hinterlegt" : ""} className="font-mono" />
-}
-
-function useRun(onSaved: () => void) {
-  return useMutation({
-    mutationFn: ({ path, form }: { path: string; form?: Record<string, string> }) => post(path, form),
-    onSuccess: (r) => { toast.success(r.message); onSaved() },
-    onError: (e) => toast.error(e.message),
-  })
-}
-
 const TestButton = ({ run, path, disabled }: { run: ReturnType<typeof useRun>; path: string; disabled?: boolean }) =>
   <Button size="sm" variant="outline" onClick={() => run.mutate({ path })} disabled={run.isPending || disabled}>{run.isPending ? <Spinner /> : <PlugZap />}Prüfen</Button>
-const setup = (done: boolean) => <Button size="sm" variant={done ? "outline" : "default"}><Settings2 />{done ? "Ändern" : "Einrichten"}</Button>
-const missing = <Badge variant="secondary">nicht eingerichtet</Badge>
 
 function NetbirdCard({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }) {
   const [v, setV] = useState({ url: "", token: "", tech_group: "", lan_group: "", box_group: "" })
@@ -123,10 +104,6 @@ function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; 
       </CardContent>
     </Card>
   )
-}
-
-function RemoveSecret({ title, children, onConfirm }: { title: string; children: ReactNode; onConfirm: () => void }) {
-  return <Confirm title={title} action="Entfernen" onConfirm={onConfirm} trigger={<Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive"><Trash2 />Hinterlegtes entfernen</Button>}>{children}</Confirm>
 }
 
 const PROVIDERS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI-kompatibel", off: "aus" }

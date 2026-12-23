@@ -1,4 +1,4 @@
-import { Bot, Box, Building2, Download, Globe, KeyRound, MapPin, Monitor, Network, Plug, Radar, ScrollText, Settings2, ShieldCheck, User, Webhook, Wrench, type LucideIcon } from "lucide-react"
+import { BellRing, Bot, Box, Building2, Download, Globe, KeyRound, MapPin, Monitor, Network, Plug, Radar, ScrollText, Settings2, ShieldCheck, User, Webhook, Wrench, type LucideIcon } from "lucide-react"
 
 // The audit log keeps action names; a person reads sentences. The name itself stands in
 // the tooltip, and an action nobody has named here yet still shows as what it is.
@@ -14,6 +14,8 @@ const WORDS: Record<string, string> = {
   "connector.create": "Konnektor eingerichtet", "connector.update": "Konnektor geändert", "connector.toggle": "Konnektor geschaltet", "connector.pin": "Zertifikat bestätigt", "connector.delete": "Konnektor gelöscht",
   "remote.enable": "Fernzugriff an", "remote.disable": "Fernzugriff aus", "remote.remove": "Fernzugriff entfernt", "remote.net_add": "Netz freigegeben", "remote.net_remove": "Netz entfernt", "netbird.set": "NetBird-Key gesetzt", "netbird.clear": "NetBird-Key entfernt", "netbird.claim": "NetBird-Key abgeholt",
   "settings.ai": "KI eingestellt", "settings.dns": "Blockliste eingestellt", "settings.vuln": "CVE-Abgleich eingestellt", "settings.patches": "Patch-Quelle eingestellt", "settings.netbird": "NetBird eingestellt",
+  "settings.alarm": "Alarm eingestellt", "settings.alarm.mail": "Mailserver eingestellt", "settings.alarm.life": "Lebenszeichen eingestellt",
+  "alarm.recipient.create": "Empfänger angelegt", "alarm.recipient.update": "Empfänger geändert", "alarm.recipient.delete": "Empfänger gelöscht", "alarm.recipient.test": "Testnachricht geschickt",
   "patches.link": "Patch-Organisation verknüpft", "patches.unlink": "Patch-Organisation getrennt", "patches.assign": "Maschine zugeordnet", "patches.unassign": "Zuordnung gelöst",
   "release.channel": "Kanal gesetzt", "release.add": "Version importiert", "release.catalog": "Neue Version gefunden", "server.update": "Server aktualisiert", "server.update.failed": "Server-Update fehlgeschlagen", "server.update.rolled_back": "Server-Update zurückgerollt", "server.channel": "Server-Kanal gesetzt", "server.update.request": "Server-Update angestoßen", "server.update.anyway": "Server-Update erzwungen",
   "report.download": "Monatsbericht geladen", "prevention.download": "Präventionsliste geladen", "ack": "Quittiert", "ack.undo": "Quittierung zurückgenommen",
@@ -21,7 +23,7 @@ const WORDS: Record<string, string> = {
 }
 const ICONS: Record<string, LucideIcon> = {
   login: User, user: User, setting: Settings2, tenant: Building2, site: MapPin, key: KeyRound, token: KeyRound, source: KeyRound, webhook: Webhook, maintenance: Wrench, host: Radar, device: Monitor, box: Box,
-  connector: Plug, remote: Network, netbird: Network, settings: Settings2, patches: ShieldCheck, release: Download, server: Download, report: Globe, prevention: Globe, ack: ShieldCheck, ai: Bot,
+  connector: Plug, remote: Network, netbird: Network, settings: Settings2, patches: ShieldCheck, release: Download, server: Download, report: Globe, prevention: Globe, ack: ShieldCheck, ai: Bot, alarm: BellRing,
 }
 
 export function auditWords(action: string): { label: string; icon: LucideIcon } {

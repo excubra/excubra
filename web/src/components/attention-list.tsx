@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Link } from "react-router"
-import { AlertTriangle, Check, ListX, MapPinOff, PlugZap, Undo2, Unplug, WifiOff } from "lucide-react"
+import { AlertTriangle, BellOff, Check, HeartOff, ListX, MapPinOff, PlugZap, Undo2, Unplug, WifiOff } from "lucide-react"
 import { toast } from "sonner"
 import { AckDialog, undoAck, type AckTarget } from "@/components/ack-dialog"
 import { CardHead } from "@/components/card-head"
@@ -11,9 +11,9 @@ import { Sign, type Icon } from "@/components/sign"
 import { Ago } from "@/components/clock"
 import { failText, type Attention } from "@/lib/api"
 
-const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort", connector_failed: "Konnektor liest nicht", blocklist_stale: "veraltet" }
+const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort", connector_failed: "Konnektor liest nicht", blocklist_stale: "veraltet", alarm_failing: "kommt nicht an", lifesign_failing: "kommt nicht an" }
 
-const KIND_ICON: Record<string, Icon> = { host_down: Unplug, box_silent: WifiOff, box_unassigned: MapPinOff, connector_failed: PlugZap, blocklist_stale: ListX }
+const KIND_ICON: Record<string, Icon> = { host_down: Unplug, box_silent: WifiOff, box_unassigned: MapPinOff, connector_failed: PlugZap, blocklist_stale: ListX, alarm_failing: BellOff, lifesign_failing: HeartOff }
 
 // The problems that need a person, with a way to say "seen". Acknowledged ones stay
 // listed but muted; the server drops the acknowledgement when the problem ends.

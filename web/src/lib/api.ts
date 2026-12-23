@@ -245,6 +245,12 @@ export interface RemoteNet { SiteID: string; CIDR: string; Note: string; Resourc
 export interface SiteRemote { configured: boolean; access: RemoteAccessRow | null; suggested: string; boxOperator: string; boxOpIp: string; labels: Record<string, string>; other: string[] | null; declared: string[] | null; nets: RemoteNet[] | null }
 export interface NetbirdSettings { url: string; hasToken: boolean; techGroup: string; lanGroup: string; boxGroup: string }
 export interface AISettings { provider: string; url: string; model: string; hasKey: boolean }
+/** Direct alarms (ADR-0029). Of a secret only that one is stored. */
+export interface AlarmRecipient { id: string; name: string; channel: "mail" | "ntfy"; address: string; enabled: boolean; hours: Week | null; hasToken: boolean; lastOk: string | null; failingSince: string | null; error: string; errorAt: string | null; gaveUpAt: string | null }
+export interface AlarmSettings { box: boolean; host: boolean; security: boolean; source: boolean; delay: number; names: boolean }
+export interface AlarmMail { host: string; port: number; tls: "" | "starttls" | "tls"; user: string; from: string; hasPassword: boolean }
+export interface AlarmLife { set: boolean; host: string; lastOk: string | null; failingSince: string | null; error: string }
+export type AlarmData = { available: false } | { available: true; settings: AlarmSettings; mail: AlarmMail; life: AlarmLife; recipients: AlarmRecipient[] }
 export interface AIPriority { title: string; why: string; action: string; device_id?: string; severity: string }
 export interface AIResult { risk: string; summary: string; priorities: AIPriority[] | null; findings: { device_id: string; slug: string; severity: string; title: string; detail: string }[] | null }
 export interface AIBriefView { ID: string; SiteID: string; TenantID: string; At: string; Provider: string; Model: string; Risk: string; Summary: string; PromptBytes: number; ResponseBytes: number; DurationMS: number; RequestedBy: string; Result: AIResult }
