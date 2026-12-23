@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/state"
@@ -659,4 +660,39 @@ func TestOffUntilSomebodyIsAdded(t *testing.T) {
 	if set != (Settings{Box: true, Host: true, Security: true, Source: true, Delay: 5}) {
 		t.Fatalf("defaults: %+v", set)
 	}
+}
+
+// refuses is a record that cannot be written for one kind of event: its day file is
+// damaged, or the disk is full.
+type refuses struct {
+	next core.Publisher
+	kind event.Type
+}
+
+func (r *refuses) Publish(ctx context.Context, ev event.Event) error {
+	if ev.Type == r.kind {
+		return errors.New("disk I/O error")
+	}
+	return r.next.Publish(ctx, ev)
+}
+
+// The engine offers an event again until both ways took it. That a device came back in
+// the morning must not end the outage it has in the afternoon.
+func TestAnOldReturnDoesNotEndANewOutage(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.person("Anna")
+	l.down["host_1"] = true
+	l.run(10 * time.Minute)
+	l.want("anna", "1 Störung")
+	l.eng.Pub = Also(&refuses{webhook.New(l.st, "test", slog.New(slog.DiscardHandler)), event.HostUp}, l.svc)
+	l.down["host_1"] = false
+	l.run(5 * time.Minute)
+	l.want("anna", "1 wieder da")
+	l.down["host_1"] = true
+	l.run(20 * time.Minute)
+	l.want("anna", "1 Störung")
+	l.down["host_1"] = false
+	l.run(5 * time.Minute)
+	l.want("anna", "1 wieder da")
 }

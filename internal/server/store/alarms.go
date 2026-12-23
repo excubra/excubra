@@ -216,9 +216,10 @@ func (s *Store) OpenAlarmProblem(ctx context.Context, p AlarmProblem, replaces b
 	return wrap("alarm problem", tx.Commit())
 }
 
-// AlarmTargetBack ends the open problem of something that is back.
+// AlarmTargetBack ends the open problem of something that came back at this moment. The
+// event may come late or again: what was reported after it goes on.
 func (s *Store) AlarmTargetBack(ctx context.Context, kind, targetID string, at time.Time) error {
-	_, err := s.main.ExecContext(ctx, `UPDATE alarm_problems SET over_at = ?, back = 1 WHERE over_at = '' AND kind = ? AND target_id = ?`, ts(at), kind, targetID)
+	_, err := s.main.ExecContext(ctx, `UPDATE alarm_problems SET over_at = ?, back = 1 WHERE over_at = '' AND kind = ? AND target_id = ? AND reported_at <= ?`, ts(at), kind, targetID, ts(at))
 	return wrap("alarm target back", err)
 }
 
