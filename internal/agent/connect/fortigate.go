@@ -115,14 +115,18 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 		AllowAccess string `json:"allowaccess"`
 		Status      string `json:"status"`
 		Type        string `json:"type"`
+		IP          string `json:"ip"`
 	}
 	var ifc struct {
 		Results []ifCfg `json:"results"`
 	}
 	cfgByName := map[string]ifCfg{}
+	var ifaces map[string]fgtIface // nil when the configuration does not come
 	if err := get("/api/v2/cmdb/system/interface", &ifc); err == nil {
+		ifaces = make(map[string]fgtIface, len(ifc.Results))
 		for _, c := range ifc.Results {
 			cfgByName[c.Name] = c
+			ifaces[c.Name] = fgtIface{role: c.Role, kind: c.Type, ip: c.IP}
 		}
 	} else {
 		optional("interface config", err)
@@ -159,6 +163,9 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 				entry["type"] = c.Type
 				if c.Status != "" {
 					entry["enabled"] = c.Status == "up"
+				}
+				if i.IP != "" && (c.IP == "" || strings.HasPrefix(c.IP, "0.0.0.0")) { // assigned by the provider
+					ifaces[i.Name] = fgtIface{role: c.Role, kind: c.Type, ip: i.IP}
 				}
 			}
 			list = append(list, entry)
@@ -326,8 +333,14 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 		}
 		reading.Signals = append(reading.Signals, fortigateLogSignals(lg.kind, page.Results, t.State, now)...)
 	}
+
+	// what it publishes: last, so that a slow answer costs nothing of the rest
+	forwards, published := fgtForwards(get, ifaces, optional)
 	if len(problems) > 0 {
 		facts["problems"], facts[unreadKey] = problems, unread
+	}
+	if published {
+		fgtFit(facts, forwards)
 	}
 	reading.Facts, reading.Metrics = facts, metrics
 	return reading, nil

@@ -1,0 +1,287 @@
+{
+  "collected_at": "2026-12-23T09:00:00Z",
+  "facts": {
+    "admin_https_port": 8443,
+    "admin_ssh_port": 22,
+    "admin_timeout_min": 5,
+    "build": 1639,
+    "ha_mode": "standalone",
+    "hostname": "fw-1",
+    "interfaces": [
+      {
+        "admin": "ping",
+        "alias": "",
+        "enabled": true,
+        "ip": "",
+        "link": false,
+        "name": "dmz",
+        "role": "dmz",
+        "rx_bytes": 0,
+        "speed": 0,
+        "tx_bytes": 0,
+        "type": "physical"
+      },
+      {
+        "admin": "ping https ssh http fgfm",
+        "alias": "",
+        "enabled": true,
+        "ip": "",
+        "link": true,
+        "name": "internal",
+        "role": "lan",
+        "rx_bytes": 0,
+        "speed": 0,
+        "tx_bytes": 0,
+        "type": "hard-switch"
+      },
+      {
+        "admin": "ping https ssh",
+        "alias": "",
+        "enabled": true,
+        "ip": "203.0.113.5",
+        "link": true,
+        "name": "wan1",
+        "role": "wan",
+        "rx_bytes": 0,
+        "speed": 1000,
+        "tx_bytes": 0,
+        "type": "physical"
+      }
+    ],
+    "ipsec": [
+      {
+        "comment": "",
+        "gateway": "198.51.100.1",
+        "name": "to-hq",
+        "phase2": [
+          {
+            "in_bytes": 10,
+            "name": "to-hq-p2",
+            "out_bytes": 20,
+            "status": "up"
+          }
+        ],
+        "up": true
+      },
+      {
+        "comment": "",
+        "gateway": "",
+        "name": "to-branch",
+        "phase2": [
+          {
+            "in_bytes": 0,
+            "name": "b",
+            "out_bytes": 0,
+            "status": "down"
+          }
+        ],
+        "up": false
+      }
+    ],
+    "licenses": {
+      "antivirus": {
+        "expires": 1700000000,
+        "status": "expired"
+      },
+      "forticare": {
+        "status": "registered"
+      }
+    },
+    "log_disk": "available",
+    "model": "FortiGate 60F",
+    "port_forwards": [
+      {
+        "name": "Webserver",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "443",
+        "int": "192.168.1.10",
+        "int_ports": "443",
+        "reach": "internet",
+        "policies": [
+          "10 Web rein"
+        ]
+      },
+      {
+        "name": "RDP Buchhaltung",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "33890",
+        "int": "192.168.1.19",
+        "int_ports": "3389",
+        "reach": "internet",
+        "policies": [
+          "11 RDP rein"
+        ]
+      },
+      {
+        "name": "DMZ-Host",
+        "enabled": true,
+        "proto": "any",
+        "ext": "203.0.113.7",
+        "intf": "wan1",
+        "int": "192.168.30.10",
+        "reach": "internet",
+        "policies": [
+          "14 DMZ"
+        ]
+      },
+      {
+        "name": "Mailserver",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.8",
+        "intf": "wan1",
+        "ext_ports": "25",
+        "int": "192.168.1.25",
+        "int_ports": "25",
+        "reach": "internet",
+        "policies": [
+          "15 Mail"
+        ]
+      },
+      {
+        "name": "Mailserver",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.8",
+        "intf": "wan1",
+        "ext_ports": "993",
+        "int": "192.168.1.25",
+        "int_ports": "993",
+        "reach": "internet",
+        "policies": [
+          "15 Mail"
+        ]
+      },
+      {
+        "name": "Shop",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.9",
+        "intf": "wan1",
+        "ext_ports": "443",
+        "int": "192.168.30.21",
+        "int_ports": "8443",
+        "reach": "internet",
+        "policies": [
+          "10 Web rein"
+        ]
+      },
+      {
+        "name": "ZTNA",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.10",
+        "intf": "wan1",
+        "ext_ports": "443",
+        "reach": "unknown",
+        "why": "proxy"
+      },
+      {
+        "name": "NAS Zentrale",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "5001",
+        "int": "192.168.1.15",
+        "int_ports": "5001",
+        "reach": "restricted",
+        "sources": [
+          "Zentrale (198.51.100.10)",
+          "Filialen"
+        ],
+        "policies": [
+          "12 Server"
+        ]
+      },
+      {
+        "name": "SQL Lieferant",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.6",
+        "intf": "wan1",
+        "ext_ports": "1433",
+        "int": "192.168.1.20",
+        "int_ports": "1433",
+        "reach": "restricted",
+        "sources": [
+          "Deutschland (DE)"
+        ],
+        "geo": true,
+        "policies": [
+          "13 SQL"
+        ]
+      },
+      {
+        "name": "Telefonanlage",
+        "enabled": true,
+        "proto": "udp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "5060",
+        "int": "192.168.1.40",
+        "int_ports": "5060",
+        "reach": "restricted",
+        "sources": [
+          "198.51.100.0/24"
+        ],
+        "policies": [
+          "18 Telefon"
+        ]
+      },
+      {
+        "name": "VNC alt",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "5900",
+        "int": "192.168.1.30",
+        "int_ports": "5900",
+        "reach": "none"
+      },
+      {
+        "name": "Kamera",
+        "enabled": true,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "8080",
+        "int": "192.168.1.50",
+        "int_ports": "80",
+        "reach": "none"
+      },
+      {
+        "name": "Telnet aus",
+        "enabled": false,
+        "proto": "tcp",
+        "ext": "203.0.113.5",
+        "intf": "wan1",
+        "ext_ports": "23",
+        "int": "192.168.1.31",
+        "int_ports": "23",
+        "reach": "none"
+      }
+    ],
+    "serial": "FGT60FTK1234",
+    "timezone": "26",
+    "version": "v7.2.8"
+  },
+  "metrics": {
+    "cpu_pct": 7,
+    "disk_pct": 3,
+    "interfaces_down": 1,
+    "interfaces_up": 2,
+    "ipsec_down": 1,
+    "ipsec_up": 1,
+    "licenses_expired": 1,
+    "mem_pct": 41,
+    "sessions": 812
+  }
+}

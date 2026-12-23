@@ -60,8 +60,12 @@ func fakeFortiGate(t *testing.T, sessions float64) *httptest.Server {
 		case "/api/v2/log/memory/ips/signature": // utm/ips answers 404 on this release; the reader finds this one
 			body = env([]map[string]any{{"eventtime": strconv.FormatInt(started.Add(-30*time.Second).UnixNano(), 10), "attack": "Apache.Log4j.Error.Log.Remote.Code.Execution", "severity": "critical", "action": "dropped", "srcip": "198.51.100.7"}})
 		default:
-			w.WriteHeader(http.StatusNotFound)
-			return
+			rows, ok := officeForwards()[path]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			body = env(rows)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(body)
@@ -90,6 +94,12 @@ func TestFortiGateNamesWhatItDidNotAnswer(t *testing.T) {
 		"/api/v2/cmdb/system/ha":                "[ha]",
 		"/api/v2/monitor/license/status":        "[licenses]",
 		"/api/v2/cmdb/system/global":            "[system global]",
+		"/api/v2/cmdb/firewall/vip":             "[virtual ips]",
+		"/api/v2/cmdb/firewall/policy":          "[policies]",
+		"/api/v2/cmdb/firewall/vipgrp":          "[virtual ip groups]",
+		"/api/v2/cmdb/firewall/addrgrp":         "[addresses]",
+		"/api/v2/cmdb/firewall.service/custom":  "[services]",
+		"/api/v2/cmdb/system/settings":          "[central nat]",
 	} {
 		srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, rq *http.Request) {
 			if rq.URL.Path == path {
