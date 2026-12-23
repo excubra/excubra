@@ -25,6 +25,7 @@ import (
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/action1"
 	"github.com/excubra/excubra/internal/server/ai"
+	"github.com/excubra/excubra/internal/server/alarm"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/blocklist"
 	"github.com/excubra/excubra/internal/server/catalog"
@@ -149,10 +150,13 @@ func run(envFile string) error {
 		}
 		return base + "/tenants/" + ev.TenantID
 	}
-	eng, err := core.Load(ctx, st, deliverer, log)
+	// direct alarms (ADR-0029): they take the same events as the CRM, on a way of their own
+	alarms := alarm.New(st, base, log)
+	eng, err := core.Load(ctx, st, alarm.Also(deliverer, alarms), log)
 	if err != nil {
 		return err
 	}
+	alarms.Engine = eng
 	// the DNS sensors' blocklist (ADR-0020): abuse.ch plus the operator's own domains, daily
 	var bl *blocklist.Service
 	if cfg.Blocklist != "off" {
@@ -302,6 +306,7 @@ func run(envFile string) error {
 	con.SelfUpdate = su
 	aiSvc := ai.New(st, log, loc)
 	con.AI = aiSvc
+	con.Alarm = alarms
 	go aiSvc.Run(ctx)
 	rem := remote.New(st, log)
 	rem.SetLocalNets = eng.SetSiteLocalNets // a declared LAN reaches the rules at once (ADR-0024)
@@ -372,6 +377,8 @@ func run(envFile string) error {
 		go cat.Run(ctx, time.Hour)
 	}
 	go deliverer.Run(ctx, 5*time.Second)
+	go alarms.Run(ctx, alarm.Every)
+	go alarms.RunLife(ctx)
 	go renewLoop(ctx, ca, caDir, ingestHost, prov, log)
 	if cfg.OverlayAllowAny {
 		go func() {
@@ -410,7 +417,8 @@ func run(envFile string) error {
 	if lanSrv != nil {
 		_ = lanSrv.Shutdown(shutdownCtx)
 	}
-	eng.Drain() // a tick in the middle of its writes ends before the store closes
+	alarms.Drain() // an alarm on its way is noted as sent, or it goes out twice
+	eng.Drain()    // a tick in the middle of its writes ends before the store closes
 	return result
 }
 

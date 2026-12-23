@@ -344,3 +344,47 @@ func TestAWatchedDeviceCanBeNamed(t *testing.T) {
 		t.Fatalf("checks changed, name kept: %+v", hosts)
 	}
 }
+
+// A session can neither read nor change who is told about an outage (ADR-0029): no
+// tool is about it, and what is stored for it is in no answer.
+func TestAlarmsAreNotForASession(t *testing.T) {
+	r := newRollout(t)
+	devID := stranger(t, r)
+	ctx := context.Background()
+	must(t, r.st.SetTenantAI(ctx, "ten_muster", store.AIScopeFacts))
+	token := "tk_geheim"
+	must(t, r.st.SaveAlarmRecipient(ctx, store.AlarmRecipient{ID: "rcp_1", Name: "Anna Alarm", Channel: store.AlarmNtfy, Address: "https://push.example/ex0-thema", Enabled: true, CreatedAt: r.now, ActiveFrom: r.now}, &token))
+	must(t, r.st.SetSetting(ctx, "alarm.smtp_secret", `{"host":"post.example","password":"geheim"}`))
+	must(t, r.st.SetSetting(ctx, "alarm.lifesign_secret", "https://watch.example/geheim"))
+	must(t, r.st.Audit(ctx, r.now, "test", "alarm.recipient.create", "rcp_1", "Anna Alarm (ntfy)"))
+	r.s.AI = ai.New(r.st, nil, time.UTC)
+	r.s.AI.Now = func() time.Time { return r.now }
+	args := map[string]any{"tenant_id": "ten_muster", "site_id": "site_werk", "device_id": devID}
+	answered := 0
+	for _, tl := range tools() {
+		about, err := json.Marshal(tl)
+		must(t, err)
+		for _, word := range []string{"alarm", "smtp", "ntfy", "recipient", "empfänger", "lebenszeichen"} {
+			if strings.Contains(strings.ToLower(string(about)), word) {
+				t.Errorf("%s is about %q: %s", tl.Name, word, about)
+			}
+		}
+		if k := toolKinds[tl.Name]; k == kindSetup || k == kindAssess {
+			continue // they answer with what they did; reading comes first here
+		}
+		out, err := r.s.call(ctx, tl.Name, args)
+		if err != nil {
+			t.Logf("%s: %v", tl.Name, err)
+			continue
+		}
+		answered++
+		for _, word := range []string{"Anna Alarm", "push.example", "ex0-thema", "post.example", "watch.example", "geheim", "rcp_1"} {
+			if strings.Contains(out, word) {
+				t.Errorf("%s carries %q:\n%s", tl.Name, word, out)
+			}
+		}
+	}
+	if answered < 8 {
+		t.Fatalf("only %d tools answered", answered)
+	}
+}
