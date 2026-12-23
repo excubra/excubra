@@ -1,6 +1,7 @@
 // Package store is the persistence layer (ADR-0005): one SQLite file for master
 // data and current state, one file per tenant and UTC day for events, deliveries
-// and check rollups. Retention is deleting day files; backup is copying them.
+// and check rollups. Retention is deleting day files; backup is copying them. The
+// devices' logs lie in files of their own beside them (ADR-0030).
 package store
 
 import (
@@ -22,7 +23,7 @@ import (
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (ADR-0008)
 )
 
-//go:embed migrations/main/*.sql migrations/day/*.sql
+//go:embed migrations/main/*.sql migrations/day/*.sql migrations/syslog/*.sql
 var migrations embed.FS
 
 // ErrNotFound is returned when a record does not exist.
@@ -37,6 +38,9 @@ type Store struct {
 
 	mu   sync.Mutex
 	days map[string]*sql.DB // "<tenant>/<day>"
+
+	syslogMu sync.Mutex               // one writer to the device logs at a time (syslog.go)
+	syslogs  map[string]*syslogWriter // "<tenant>/<day>"
 }
 
 // Open opens (or creates) the store under dir and applies migrations.
@@ -53,7 +57,7 @@ func Open(dir string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	return &Store{dir: dir, main: db, days: map[string]*sql.DB{}}, nil
+	return &Store{dir: dir, main: db, days: map[string]*sql.DB{}, syslogs: map[string]*syslogWriter{}}, nil
 }
 
 // Dir returns the data directory.
@@ -61,9 +65,9 @@ func (s *Store) Dir() string { return s.dir }
 
 // Close closes every open database.
 func (s *Store) Close() error {
+	first := s.closeSyslogs()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var first error
 	for k, db := range s.days {
 		if err := db.Close(); err != nil && first == nil {
 			first = err

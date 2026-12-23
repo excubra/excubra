@@ -28,6 +28,7 @@ const (
 	ErrUpgradeRequired = "upgrade_required" // agent outside the compatibility window
 	ErrNotAssigned     = "not_assigned"     // action needs an assigned box
 	ErrNothingPending  = "nothing_pending"  // netbird claim without a pending key
+	ErrSyslogOff       = "syslog_off"       // these log lines are not collected (any more): the box throws the batch away
 	ErrInternal        = "internal"
 )
 
@@ -84,6 +85,7 @@ type Heartbeat struct {
 	Scan            *ScanReport       `json:"scan,omitempty"`         // a chunk of the last service scan round (ADR-0018)
 	Signals         []Signal          `json:"signals,omitempty"`      // live signs of an attack in the LAN since the last acknowledged heartbeat (ADR-0018 §7)
 	DNS             *DNSReport        `json:"dns,omitempty"`          // the DNS sensor's state and counters (ADR-0020)
+	Syslog          *SyslogReport     `json:"syslog,omitempty"`       // the log collector's state and counters (ADR-0030); an agent that has one always sends it
 }
 
 // DNSReport is the DNS sensor's state and its counters since the last
@@ -266,6 +268,7 @@ type Config struct {
 	Scan                   ScanConfig        `json:"scan"`                 // the service scan of the site's LAN (ADR-0018)
 	Canary                 CanaryConfig      `json:"canary"`               // decoy ports and the live signals of the LAN (ADR-0018 §7)
 	DNS                    DNSConfig         `json:"dns"`                  // the DNS sensor (ADR-0020)
+	Syslog                 SyslogConfig      `json:"syslog"`               // the devices' logs (ADR-0030)
 }
 
 // DNSConfig switches the box's DNS sensor on: a forwarding resolver on the LAN
