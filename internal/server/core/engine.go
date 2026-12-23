@@ -1349,7 +1349,7 @@ func versionOf(sv store.Service) rules.Service {
 // metrics of this reading, and syncs the findings (open, still open, resolved).
 func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics map[string]float64, now time.Time) {
 	c, err := e.Store.Connector(ctx, connectorID)
-	if err != nil {
+	if err != nil || c.Disabled { // paused: its findings are closed, and the box has not heard of it yet
 		return
 	}
 	facts := map[string]any{}
