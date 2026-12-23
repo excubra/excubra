@@ -1,0 +1,149 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "datastores": [
+      {
+        "name": "extern",
+        "used_pct": 40,
+        "size_gb": 4000,
+        "gc": {
+          "last": "2026-10-28T10:00:00Z",
+          "state": "ok"
+        }
+      },
+      {
+        "name": "main",
+        "used_pct": 88,
+        "size_gb": 8000,
+        "full_on": "2026-12-20",
+        "gc": {
+          "schedule": "daily",
+          "last": "2026-11-11T00:30:00Z",
+          "state": "ok"
+        }
+      }
+    ],
+    "datastores_total": 2,
+    "groups": [
+      {
+        "id": "vm/101",
+        "store": "main",
+        "name": "fs01",
+        "last": "2026-11-10T01:00:00Z",
+        "next": "2026-11-11T01:00:00Z",
+        "every_h": 24,
+        "count": 7,
+        "size_mb": 65536,
+        "verify": "failed",
+        "verified_at": "2026-11-09T05:00:00Z",
+        "bad": "2026-11-10T01:00:00Z",
+        "crypt": "encrypted"
+      },
+      {
+        "id": "vm/104",
+        "store": "main",
+        "name": "erp",
+        "last": "2026-11-02T09:00:00Z",
+        "next": "2026-11-03T09:00:00Z",
+        "every_h": 24,
+        "count": 6,
+        "size_mb": 65536,
+        "verify": "ok",
+        "verified_at": "2026-11-02T13:00:00Z",
+        "crypt": "encrypted"
+      },
+      {
+        "id": "vm/100",
+        "store": "extern",
+        "name": "dc01",
+        "last": "2026-11-07T09:00:00Z",
+        "next": "2026-11-14T09:00:00Z",
+        "every_h": 168,
+        "count": 6,
+        "size_mb": 65536,
+        "verified_at": "2026-10-04T09:00:00Z",
+        "crypt": "encrypted"
+      },
+      {
+        "id": "host/konstruktion-01",
+        "store": "main",
+        "ns": "buero",
+        "last": "2026-11-10T20:00:00Z",
+        "next": "2026-11-11T20:00:00Z",
+        "every_h": 24,
+        "count": 8,
+        "size_mb": 65536,
+        "first": "2026-10-30T20:00:00Z",
+        "crypt": "none"
+      },
+      {
+        "id": "vm/100",
+        "store": "main",
+        "name": "dc01",
+        "last": "2026-11-10T21:00:00Z",
+        "next": "2026-11-11T21:00:00Z",
+        "every_h": 24,
+        "count": 7,
+        "size_mb": 65536,
+        "verify": "ok",
+        "verified_at": "2026-11-11T01:00:00Z",
+        "crypt": "encrypted"
+      },
+      {
+        "id": "ct/190",
+        "store": "main",
+        "name": "altserver",
+        "last": "2026-06-14T09:00:00Z",
+        "next": "2026-06-15T09:00:00Z",
+        "every_h": 24,
+        "count": 3,
+        "size_mb": 65536,
+        "verify": "ok",
+        "verified_at": "2026-06-14T13:00:00Z",
+        "crypt": "encrypted"
+      }
+    ],
+    "groups_total": 6,
+    "jobs": [
+      {
+        "kind": "sync",
+        "id": "nach-extern",
+        "store": "extern",
+        "enabled": true,
+        "schedule": "sat 03:00",
+        "last": "2026-11-07T09:00:00Z",
+        "state": "failed",
+        "error": "sync failed with some errors."
+      },
+      {
+        "kind": "verify",
+        "id": "v-1a2b3c4d-0001",
+        "store": "main",
+        "enabled": true,
+        "schedule": "daily",
+        "last": "2026-11-11T03:00:00Z",
+        "state": "failed",
+        "error": "verification failed - please check the log for details"
+      },
+      {
+        "kind": "prune",
+        "id": "s-1a2b3c4d-0002",
+        "store": "main",
+        "enabled": true,
+        "schedule": "daily",
+        "last": "2026-11-11T00:00:00Z",
+        "state": "ok"
+      }
+    ],
+    "jobs_total": 3,
+    "sees_all": true,
+    "version": "3.4.2"
+  },
+  "metrics": {
+    "backup_groups": 6,
+    "snapshots": 37,
+    "storage_max_pct": 88,
+    "storage_pct.extern": 40,
+    "storage_pct.main": 88
+  }
+}

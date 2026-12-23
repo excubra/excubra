@@ -50,6 +50,9 @@ func Unread(in Input, f Finding) bool {
 	case "pve.backup_none", "pve.backup_uncovered", "pve.backup_failed", "pve.backup_stale":
 		return pveBackupUnread(in, f, missing)
 	}
+	if strings.HasPrefix(f.Rule, "pbs.") {
+		return pbsUnread(in, f, missing)
+	}
 	return false
 }
 
