@@ -52,7 +52,12 @@ func (r Monthly) Markdown() string {
 			w("Keine Box an diesem Standort.\n")
 		}
 		for _, bx := range s.Boxes {
-			w("Box %s, EX0 %s.\n", cell(first(bx.Name, bx.ID)), first(bx.Version, "unbekannt"))
+			version := first(bx.Version, "unbekannt")
+			if name := cell(bx.Name); name != "" {
+				w("Box %s, EX0 %s.\n", name, version)
+			} else {
+				w("%s, Version %s.\n", NoName, version)
+			}
 		}
 		w("\n### Verfügbarkeit\n\n")
 		if len(s.Hosts) == 0 {

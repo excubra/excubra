@@ -9,8 +9,7 @@ import (
 // in its own words; the rules decide what deserves a look. Three kinds: single
 // events that always do, counts in a window, and the state of the source — silent,
 // or its certificate running out. The kinds are the source's side of the
-// contract (VIIDOC ADR-0082); an unknown kind is kept in the logs and judged by
-// nobody.
+// contract; an unknown kind is kept in the logs and judged by nobody.
 
 // AppEvent is one event a source reported, as the rules see it.
 type AppEvent struct {

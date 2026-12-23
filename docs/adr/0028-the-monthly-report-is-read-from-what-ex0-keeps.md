@@ -34,6 +34,9 @@ maintenance windows as events.
    end, the stretches in which a box could not report, the maintenance windows
    and the new devices. For the customer: the security alerts of the month, the
    findings that opened and were resolved, the findings still open, worst first.
+   *Amended 2026-12-23:* a box stands in it by its name, one without a name as
+   "EX0-Box". The first version printed the id of such a box, which tells the
+   customer nothing.
 3. **How it counts.** An outage runs from the first failed check of the down
    transition (`since`) to the first success of the up transition. One that
    began before the month starts at the month's first moment; one still going on

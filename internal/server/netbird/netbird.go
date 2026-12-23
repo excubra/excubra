@@ -1,5 +1,5 @@
 // Package netbird is the slice of the NetBird management API EX0 needs to bring a
-// customer LAN into VIICO's own overlay (salt: Vollausbau, Stufe B): groups, a
+// customer LAN into the operator's own overlay (salt: Vollausbau, Stufe B): groups, a
 // one-off setup key for the box, the peer it becomes, a network with the LAN as a
 // resource and the box as its router, and the policy that lets technicians in.
 // It talks to our stack, never to a customer's; the token is a server setting.
@@ -21,7 +21,7 @@ import (
 
 // Client talks to one management API.
 type Client struct {
-	BaseURL string // https://viico.vpn.example.test
+	BaseURL string // https://technik.vpn.example.test
 	Token   string // personal access token of a dedicated admin user
 	HTTP    *http.Client
 }

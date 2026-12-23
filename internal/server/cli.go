@@ -230,7 +230,7 @@ func sourceCmd(args []string) error {
 	envFile := fs.String("env-file", "", "server env file")
 	siteID := fs.String("site", "", "site the source belongs to")
 	name := fs.String("name", "", "the application's name, e.g. CRM")
-	address := fs.String("address", "", "where it runs, e.g. 10.100.10.3")
+	address := fs.String("address", "", "where it runs, e.g. 192.0.2.10")
 	rest, flags := cliArgs(args)
 	if err := fs.Parse(flags); err != nil {
 		return err

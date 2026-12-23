@@ -35,6 +35,7 @@ import (
 	"github.com/excubra/excubra/internal/server/ingest"
 	"github.com/excubra/excubra/internal/server/maptiles"
 	"github.com/excubra/excubra/internal/server/mcp"
+	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/patches"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/selfupdate"
@@ -117,6 +118,12 @@ func run(envFile string) error {
 	if wasRolledBack {
 		log.Warn("self-update rolled back", "failed_version", rolledBack.To, "restored", rolledBack.From)
 		_ = st.Audit(context.Background(), time.Now(), "server", "server.update.rolled_back", rolledBack.To, "restored "+rolledBack.From+": the new build did not confirm within 5 minutes")
+	}
+
+	if took, err := operator.Seed(context.Background(), st, cfg.Operator); err != nil {
+		return err
+	} else if took {
+		_ = st.Audit(context.Background(), time.Now(), "server", "settings.operator", "name", "from EXCUBRA_OPERATOR")
 	}
 
 	caDir := filepath.Join(cfg.DataDir, "ca")
@@ -235,7 +242,7 @@ func run(envFile string) error {
 	//
 	// Ohne TLS, und das ist kein Versehen: Zwischen zwei eigenen Maschinen im
 	// selben privaten Netz liegt niemand dazwischen, und ein Zertifikat für
-	// eine Adresse wie 10.100.10.2 wäre eines, das nur wir selbst ausstellen
+	// eine Adresse wie 10.0.0.2 wäre eines, das nur wir selbst ausstellen
 	// könnten — ein Umweg, der nichts prüft, was nicht schon feststeht.
 	var lanSrv *http.Server
 	if cfg.LANListen != "" {

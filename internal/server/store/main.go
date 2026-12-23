@@ -1421,6 +1421,21 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	return wrap("set setting", err)
 }
 
+// SeedSetting stores a setting only while it has no row at all: a default for an
+// installation on which nobody decided yet. An emptied setting is a decision. It
+// reports whether the value was stored.
+func (s *Store) SeedSetting(ctx context.Context, key, value string) (bool, error) {
+	if SecretSetting(key) && value != "" {
+		value = s.Secrets.Seal(value)
+	}
+	res, err := s.main.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING`, key, value)
+	if err != nil {
+		return false, wrap("seed setting", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, wrap("seed setting", err)
+}
+
 // SecretSetting reports whether a setting holds a secret: those are sealed at
 // rest and masked on the CLI.
 func SecretSetting(key string) bool {

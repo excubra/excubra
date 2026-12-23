@@ -1,8 +1,8 @@
 ALTER TABLE boxes ADD COLUMN netbird_op_status TEXT NOT NULL DEFAULT '';
 ALTER TABLE boxes ADD COLUMN netbird_op_ip TEXT NOT NULL DEFAULT '';
 
--- Remote access per site (salt: Vollausbau, Stufe B): the box joins VIICO's own
--- overlay as a second peer and offers the customer LAN as a network resource. This
+-- Remote access per site (salt: Vollausbau, Stufe B): the box joins the operator's
+-- own overlay as a second peer and offers the customer LAN as a network resource. This
 -- row remembers what EX0 created there and how far the switch-on got.
 CREATE TABLE remote_access (
   site_id      TEXT PRIMARY KEY,
@@ -23,7 +23,7 @@ CREATE TABLE remote_access (
 );
 
 -- a box may hold one pending setup key per NetBird profile: the customer's stack
--- (profile 'customer', the row that existed) and VIICO's stack (profile 'operator')
+-- (profile 'customer', the row that existed) and the operator's (profile 'operator')
 CREATE TABLE netbird_keys_new (
   box_id         TEXT NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
   profile        TEXT NOT NULL DEFAULT 'customer',

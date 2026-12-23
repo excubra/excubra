@@ -30,7 +30,7 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	fake := netbird.NewFake("tok")
-	fake.Groups = []netbird.Group{{ID: "grp_viico", Name: "viico"}}
+	fake.Groups = []netbird.Group{{ID: "grp_techniker", Name: "techniker"}}
 	srv := httptest.NewServer(fake.Handler())
 	t.Cleanup(srv.Close)
 	w := &world{st: st, fake: fake, srv: srv, now: time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)}
@@ -72,7 +72,7 @@ func TestEnableWiresTheLANOnceTheBoxJoined(t *testing.T) {
 		t.Fatalf("unconfigured: %v", err)
 	}
 	must(t, w.svc.SaveSettings(ctx, w.srv.URL, "tok", "", "", ""))
-	if s := w.svc.Settings(ctx); !s.HasToken || s.TechGroup != "viico" || s.LANGroup != "kunden-lan" {
+	if s := w.svc.Settings(ctx); !s.HasToken || s.TechGroup != "techniker" || s.LANGroup != "kunden-lan" {
 		t.Fatalf("settings %+v", s)
 	}
 	if n, err := w.svc.Test(ctx); err != nil || n != 1 {
@@ -166,7 +166,7 @@ func TestEnableWiresTheLANOnceTheBoxJoined(t *testing.T) {
 	for _, g := range w.fake.Groups {
 		names = append(names, g.Name)
 	}
-	if got := strings.Join(names, " "); got != "viico kunden-lan kunden-box" {
+	if got := strings.Join(names, " "); got != "techniker kunden-lan kunden-box" {
 		t.Fatalf("groups: %q", got)
 	}
 

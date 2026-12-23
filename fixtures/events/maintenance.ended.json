@@ -14,5 +14,5 @@
     "reason": "firmware update",
     "ended": "expired"
   },
-  "link": "https://ex0.viico.internal/hosts/host_fortigate"
+  "link": "https://ex0.example.test/hosts/host_fortigate"
 }

@@ -79,7 +79,13 @@ export interface DevicePatch { linked: boolean; machine?: PatchMachine; free?: P
 
 /** One thing an operator pinned to the top of the sidebar. */
 export interface Pin { kind: "tenant" | "site"; id: string; name: string; sub: string; pinnedAt: string }
-export interface Me { user: string; csrf: string; version: string; now: string; secure: boolean; map?: MapConfig; pins?: Pin[] | null; Nav: { Tenants: number; Sites: number; Boxes: number; Unassigned: number; Attention: number; Findings: number } }
+export interface Me {
+  user: string; csrf: string; version: string; now: string; secure: boolean
+  /** Whose installation this is, "" when it carries no name. */
+  operator: string
+  map?: MapConfig; pins?: Pin[] | null
+  Nav: { Tenants: number; Sites: number; Boxes: number; Unassigned: number; Attention: number; Findings: number }
+}
 /** One candidate the geocoder returned for an address. */
 export interface Place { label: string; lat: number; lon: number }
 

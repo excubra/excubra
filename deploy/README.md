@@ -44,14 +44,14 @@ the new version. Configuration, units and data are untouched.
 After provisioning, on the host:
 
 ```
-excubra server user add jeremia        # prints the initial password and the TOTP secret once
-excubra server tenant add viico "VIICO GmbH"
-excubra server site add ten_viico buero "Büro"
+excubra server user add anna           # prints the initial password and the TOTP secret once
+excubra server tenant add muster "Muster GmbH"
+excubra server site add ten_muster buero "Büro"
 excubra server key new --count 5 --note "erste Boxen"
-excubra server token new --name crm    # for the VIICO CRM (status API)
+excubra server token new --name crm    # for the CRM (status API)
 ```
 
-Firewall at the Hetzner Cloud level as the outer layer: inbound 22/tcp and 443/tcp,
+The cloud firewall of the hoster as the outer layer: inbound 22/tcp and 443/tcp,
 nothing else. `ufw` on the host says the same thing a second time, on purpose — a
 cloud firewall rule someone widens by accident should not open the console.
 Console and API listen on the NetBird address (before NetBird exists: `127.0.0.1:8080`,

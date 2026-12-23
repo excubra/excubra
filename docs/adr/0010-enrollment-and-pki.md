@@ -4,7 +4,7 @@ Status: accepted · Date: 2026-09-05
 
 ## Context
 
-A box leaves VIICO with nothing but an enrollment key on it. It must end up with an
+A box leaves the workshop with nothing but an enrollment key on it. It must end up with an
 identity the server can trust, without anybody typing on the box and without the box
 being able to choose its tenant. Certificates must be revocable per box.
 

@@ -140,11 +140,14 @@ EXCUBRA_OVERLAY_TLS=off
 # the private network between our servers at the hoster, say. No console, no
 # sign-in, a bearer token as before. Empty means there is none. It has to be a
 # private address; a public one is refused at start.
-#   EXCUBRA_LAN_LISTEN=10.100.10.2:8080
+#   EXCUBRA_LAN_LISTEN=10.0.0.2:8080
 EXCUBRA_LAN_LISTEN=
 EXCUBRA_LOG_LEVEL=info
 EXCUBRA_LOG_FORMAT=text
 EXCUBRA_TIMEZONE=Europe/Berlin
+# Whose installation this is, shown in the console; later it is changed there.
+#   EXCUBRA_OPERATOR=Muster IT GmbH
+EXCUBRA_OPERATOR=
 EOF
   echo "   wrote /etc/excubra/server.env"
 else

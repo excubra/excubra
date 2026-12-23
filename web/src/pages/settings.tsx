@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Bot, Bug, ExternalLink, Globe, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
+import { Bot, Bug, Building2, ExternalLink, Globe, ListX, MonitorCheck, PlugZap, Settings2, Trash2, Waypoints } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { CardHead } from "@/components/card-head"
@@ -31,10 +31,11 @@ export default function SettingsPage() {
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
-  const qo = useQuery({ queryKey: ["settings-outside"], queryFn: () => get<{ allPorts: boolean }>("/api/settings/outside") })
+  const qx = useQuery({ queryKey: ["settings-outside"], queryFn: () => get<{ allPorts: boolean }>("/api/settings/outside") })
+  const qo = useQuery({ queryKey: ["settings-operator"], queryFn: () => get<{ name: string; max: number }>("/api/settings/operator") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
-  const d = q.data, a = qa.data, v = qv.data, dn = qd.data
-  if (!d || !a || !v || !dn) return <Waiting q={[q, qa, qv, qd].find((x) => !x.data && x.error) ?? q} className="h-64" />
+  const d = q.data, a = qa.data, v = qv.data, dn = qd.data, o = qo.data
+  if (!d || !a || !v || !dn || !o) return <Waiting q={[q, qa, qv, qd, qo].find((x) => !x.data && x.error) ?? q} className="h-64" />
   return (
     <>
       <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" />
@@ -42,9 +43,10 @@ export default function SettingsPage() {
         {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
         {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={saved("settings-dns")} />}
         {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
-        {qo.data && <OutsideCard allPorts={qo.data.allPorts} onSaved={saved("settings-outside")} />}
+        {qx.data && <OutsideCard allPorts={qx.data.allPorts} onSaved={saved("settings-outside")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
         {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
+        <OperatorCard name={o.name} max={o.max} onSaved={() => { saved("settings-operator")(); saved("me")() }} />
       </div>
     </>
   )
@@ -71,6 +73,23 @@ const TestButton = ({ run, path, disabled }: { run: ReturnType<typeof useRun>; p
   <Button size="sm" variant="outline" onClick={() => run.mutate({ path })} disabled={run.isPending || disabled}>{run.isPending ? <Spinner /> : <PlugZap />}Prüfen</Button>
 const setup = (done: boolean) => <Button size="sm" variant={done ? "outline" : "default"}><Settings2 />{done ? "Ändern" : "Einrichten"}</Button>
 const missing = <Badge variant="secondary">nicht eingerichtet</Badge>
+
+/** Whose installation this is: one name, and none is fine too. */
+function OperatorCard({ name, max, onSaved }: { name: string; max: number; onSaved: () => void }) {
+  const [v, setV] = useState(name)
+  return (
+    <Card>
+      <CardHead icon={Building2} title="Betreiber" badge={!name && <Badge variant="secondary">ohne Namen</Badge>}
+        hint="Der Name steht links oben in der Konsole, und eine KI-Sitzung liest ihn. Berichte und Listen für Kunden nennen ihn nicht. Leer lassen geht."
+        action={
+          <FormDialog trigger={<Button size="sm" variant="outline"><Settings2 />{name ? "Ändern" : "Eintragen"}</Button>} title="Betreiber" submit="Speichern" onOpen={() => setV(name)} onSubmit={async () => { const r = await post("/api/settings/operator", { name: v }); onSaved(); return r }}>
+            <Field id="op-name" label="Name"><Input id="op-name" value={v} maxLength={max} onChange={(e) => setV(e.target.value)} placeholder="Muster IT GmbH" /></Field>
+          </FormDialog>
+        } />
+      {name && <CardContent className="text-sm wrap-anywhere text-muted-foreground">{name}</CardContent>}
+    </Card>
+  )
+}
 
 function NetbirdCard({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }) {
   const [v, setV] = useState({ url: "", token: "", tech_group: "", lan_group: "", box_group: "" })
@@ -115,14 +134,14 @@ function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; 
             <Field id="dns-extra" label="Eine je Zeile" hint="Unterdomains zählen mit."><Textarea id="dns-extra" rows={8} spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} placeholder="schaedling.example" className="font-mono" /></Field>
           </FormDialog>
           <FormDialog trigger={setup(hasKey)} title="Auth-Key von abuse.ch" submit="Speichern und laden" ready={!!key} onOpen={() => setKey("")} onSubmit={() => send({ key })}>
-            <Button asChild variant="outline" className="justify-self-start"><a href="https://auth.abuse.ch/" target="_blank" rel="noreferrer"><ExternalLink />Kostenlosen Key holen</a></Button>
-            <Field id="abusech-key" label="Auth-Key"><SecretInput id="abusech-key" value={key} onChange={setKey} stored={hasKey} /></Field>
+            <Button asChild variant="outline" className="justify-self-start"><a href="https://auth.abuse.ch/" target="_blank" rel="noreferrer"><ExternalLink />Key bei abuse.ch holen</a></Button>
+            <Field id="abusech-key" label="Auth-Key" hint="Für nicht-kommerzielle Nutzung ist der Key frei. Gewerbliche Nutzung kann ein Abonnement brauchen; es gelten die Bedingungen von abuse.ch."><SecretInput id="abusech-key" value={key} onChange={setKey} stored={hasKey} /></Field>
             {hasKey && <RemoveSecret title="Auth-Key entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/dns", form: { clear: "1" } })}>Die Liste wird dann nicht mehr aktualisiert.</RemoveSecret>}
           </FormDialog>
         </>} />
       <CardContent className="text-sm text-muted-foreground">
         {status.domains > 0 ? <>{n(status.domains)} Domains, Stand <Ago t={status.fetchedAt} /></> : "Noch keine Liste geladen."}
-        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein kostenloser Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
+        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
       </CardContent>
     </Card>
   )

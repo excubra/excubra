@@ -19,7 +19,7 @@
     "scope": "host",
     "until": "2026-09-04T20:00:00Z",
     "reason": "firmware update",
-    "set_by": "jeremia"
+    "set_by": "anna"
   },
-  "link": "https://ex0.viico.internal/hosts/host_fortigate"
+  "link": "https://ex0.example.test/hosts/host_fortigate"
 }

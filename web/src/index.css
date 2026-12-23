@@ -133,7 +133,7 @@
     }
 }
 
-/* EX0: dark by default, green as the only accent, tight radius (Jeremia: "nicht zu rund") */
+/* EX0: dark by default, green as the only accent, tight radius */
 :root { --radius: 0.375rem; }
 .dark, :root {
   --primary: oklch(0.72 0.19 150);

@@ -26,7 +26,7 @@ func TestASourceReportsItself(t *testing.T) {
 	ctx := context.Background()
 	site, err := f.st.Site(ctx, "site_a")
 	must(t, err)
-	src, err := f.st.CreateSource(ctx, site, "VIIDOC", "10.100.10.3", store.SourceTokenName("VIIDOC"), api.HashToken("src-secret"), f.now)
+	src, err := f.st.CreateSource(ctx, site, "Muster-CRM", "192.0.2.10", store.SourceTokenName("Muster-CRM"), api.HashToken("src-secret"), f.now)
 	must(t, err)
 
 	post := func(token string, body any) (int, map[string]any) {
@@ -66,7 +66,7 @@ func TestASourceReportsItself(t *testing.T) {
 	}
 
 	batch := map[string]any{
-		"events": []any{ev("a1", "auth.login", "anna@viico.test", "198.51.100.7"), ev("a2", "auth.emergency", "chef@viico.test", "198.51.100.8")},
+		"events": []any{ev("a1", "auth.login", "anna@muster.example", "198.51.100.7"), ev("a2", "auth.emergency", "chef@muster.example", "198.51.100.8")},
 		"status": map[string]any{"version": "abc123", "cert_not_after": f.now.Add(5 * 24 * time.Hour)},
 	}
 	if code, out := post("src-secret", batch); code != http.StatusOK || out["stored"] != float64(2) {
@@ -78,7 +78,7 @@ func TestASourceReportsItself(t *testing.T) {
 	}
 	logs, err := f.st.Logs(ctx, "ten_a", src.Device.ID, f.now.Add(-time.Hour), f.now.Add(time.Hour), "", 0)
 	must(t, err)
-	if len(logs) != 2 || logs[0].Source != "app.viidoc" {
+	if len(logs) != 2 || logs[0].Source != "app.muster-crm" {
 		t.Fatalf("logs: %+v", logs)
 	}
 	// a retry stores nothing and alerts nobody twice
@@ -86,7 +86,7 @@ func TestASourceReportsItself(t *testing.T) {
 		t.Fatalf("retry: %d %v, alerts %d", code, out, alerts())
 	}
 	// the same kind again counts on the open finding
-	post("src-secret", map[string]any{"events": []any{ev("a3", "auth.emergency", "chef@viico.test", "198.51.100.8")}})
+	post("src-secret", map[string]any{"events": []any{ev("a3", "auth.emergency", "chef@muster.example", "198.51.100.8")}})
 	var count struct {
 		Count int `json:"count"`
 	}

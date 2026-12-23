@@ -39,6 +39,24 @@ func TestTheNewestEventsReachASession(t *testing.T) {
 	}
 }
 
+// A session learns whose installation this is, when it carries a name, and no name
+// otherwise (ADR-0032).
+func TestInstructionsNameTheOperator(t *testing.T) {
+	r := newRollout(t)
+	ctx := context.Background()
+	for _, c := range []struct{ name, want string }{
+		{"", "Präventionssystem für Kundennetze. Lesen:"},
+		{"Muster IT GmbH", "Präventionssystem von Muster IT GmbH für Kundennetze. Lesen:"},
+	} {
+		must(t, r.st.SetSetting(ctx, "operator.name", c.name))
+		res := r.s.handle(ctx, request{Method: "initialize"})
+		got, _ := res.Result.(map[string]any)["instructions"].(string)
+		if !strings.Contains(got, c.want) || !strings.HasSuffix(got, rule) {
+			t.Errorf("name %q: %.160q", c.name, got)
+		}
+	}
+}
+
 // A session talks to the server over a pipe: initialize, list the tools, read a
 // site's situation, store an assessment, see it as a brief and as findings.
 func TestSessionOverStdio(t *testing.T) {

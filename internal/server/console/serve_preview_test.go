@@ -244,13 +244,13 @@ func seedPreview(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	// VIIDOC reports itself from the private network.
-	post("/api/tenants", url.Values{"slug": {"viico"}, "name": {"VIICO GmbH"}})
-	post("/api/tenants/ten_viico/sites", url.Values{"slug": {"rechenzentrum"}, "name": {"Rechenzentrum"}})
+	// The CRM reports itself from the private network.
+	post("/api/tenants", url.Values{"slug": {"muster-it"}, "name": {"Muster IT GmbH"}})
+	post("/api/tenants/ten_muster-it/sites", url.Values{"slug": {"rechenzentrum"}, "name": {"Rechenzentrum"}})
 	var created struct {
 		Token string `json:"token"`
 	}
-	must(t, json.Unmarshal([]byte(post("/api/sources", url.Values{"site": {"site_rechenzentrum"}, "name": {"VIIDOC"}, "address": {"10.100.10.3"}})), &created))
+	must(t, json.Unmarshal([]byte(post("/api/sources", url.Values{"site": {"site_rechenzentrum"}, "name": {"Muster-CRM"}, "address": {"192.0.2.10"}})), &created))
 	tok, err := f.st.APITokenByHash(ctx, api.HashToken(created.Token))
 	must(t, err)
 	var events []core.SourceEvent
@@ -258,18 +258,18 @@ func seedPreview(t *testing.T) *fixture {
 		events = append(events, core.SourceEvent{EventID: fmt.Sprintf("preview-%03d", len(events)), OccurredAt: now.Add(-ago),
 			Kind: kind, Actor: actor, IP: ip, Target: target, Summary: summary})
 	}
-	add(26*time.Hour, "auth.login", "anna@viico.test", "198.51.100.7", "", "Anmeldung über Microsoft")
-	add(25*time.Hour, "ticket.create", "anna@viico.test", "", "T-2026-0412", "Drucker im Empfang druckt nicht")
-	add(19*time.Hour, "hr.viewed", "chef@viico.test", "198.51.100.7", "Personalakte Tim Beispiel", "")
-	add(6*time.Hour, "auth.device.new", "tim@viico.test", "198.51.100.23", "", "Safari auf einem iPhone")
-	add(5*time.Hour, "settings.bank", "chef@viico.test", "198.51.100.7", "company.bank1_iban", "DE02 1203 … → DE89 3704 …")
-	add(3*time.Hour, "download", "anna@viico.test", "198.51.100.7", "Angebot A-2026-118.pdf", "")
-	add(2*time.Hour, "user.admin", "chef@viico.test", "198.51.100.7", "tim@viico.test", "Technik → Verwaltung")
-	add(90*time.Minute, "auth.emergency", "chef@viico.test", "192.0.2.10", "", "Notzugang über SSH ausgestellt")
+	add(26*time.Hour, "auth.login", "anna@muster.example", "198.51.100.7", "", "Anmeldung über Microsoft")
+	add(25*time.Hour, "ticket.create", "anna@muster.example", "", "T-2026-0412", "Drucker im Empfang druckt nicht")
+	add(19*time.Hour, "hr.viewed", "chef@muster.example", "198.51.100.7", "Personalakte Tim Beispiel", "")
+	add(6*time.Hour, "auth.device.new", "tim@muster.example", "198.51.100.23", "", "Safari auf einem iPhone")
+	add(5*time.Hour, "settings.bank", "chef@muster.example", "198.51.100.7", "company.bank1_iban", "DE02 1203 … → DE89 3704 …")
+	add(3*time.Hour, "download", "anna@muster.example", "198.51.100.7", "Angebot A-2026-118.pdf", "")
+	add(2*time.Hour, "user.admin", "chef@muster.example", "198.51.100.7", "tim@muster.example", "Technik → Verwaltung")
+	add(90*time.Minute, "auth.emergency", "chef@muster.example", "192.0.2.10", "", "Notzugang über SSH ausgestellt")
 	for i := range 12 {
 		add(time.Duration(12-i)*time.Minute, "auth.refused", "", "203.0.113.9", "", "Microsoft: Konto unbekannt")
 	}
-	add(time.Minute, "ticket.close", "tim@viico.test", "", "T-2026-0412", "Treiber neu installiert")
+	add(time.Minute, "ticket.close", "tim@muster.example", "", "T-2026-0412", "Treiber neu installiert")
 	if _, err := f.eng.SourceReport(ctx, tok, core.SourcePost{Events: events, Status: &core.SourceStatus{Version: "v1.9.0", CertNotAfter: now.AddDate(0, 0, 11)}}); err != nil {
 		t.Fatal(err)
 	}

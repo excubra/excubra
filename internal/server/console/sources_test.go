@@ -19,10 +19,10 @@ func TestSourcesInTheConsole(t *testing.T) {
 	f := newFixture(t)
 	f.login(t)
 	ctx := context.Background()
-	if status, body := f.postJSON("/api/tenants", url.Values{"slug": {"viico"}, "name": {"VIICO"}}, f.csrf); status != 200 {
+	if status, body := f.postJSON("/api/tenants", url.Values{"slug": {"muster-it"}, "name": {"Muster IT"}}, f.csrf); status != 200 {
 		t.Fatalf("tenant: %d %s", status, body)
 	}
-	if status, body := f.postJSON("/api/tenants/ten_viico/sites", url.Values{"slug": {"buero"}, "name": {"Büro"}}, f.csrf); status != 200 {
+	if status, body := f.postJSON("/api/tenants/ten_muster-it/sites", url.Values{"slug": {"buero"}, "name": {"Büro"}}, f.csrf); status != 200 {
 		t.Fatalf("site: %d %s", status, body)
 	}
 
@@ -32,11 +32,11 @@ func TestSourcesInTheConsole(t *testing.T) {
 	}
 
 	// a name is not an address
-	status, body := f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"VIIDOC"}, "address": {"viidoc.example"}}, f.csrf)
+	status, body := f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"Muster-CRM"}, "address": {"crm.example"}}, f.csrf)
 	if status != http.StatusBadRequest || !strings.Contains(body, "IP-Adresse") {
 		t.Fatalf("a host name as the address: %d %s", status, body)
 	}
-	status, body = f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"VIIDOC"}, "address": {"10.100.10.3"}}, f.csrf)
+	status, body = f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"Muster-CRM"}, "address": {"192.0.2.10"}}, f.csrf)
 	var created struct {
 		OK     bool   `json:"ok"`
 		Token  string `json:"token"`
@@ -46,7 +46,7 @@ func TestSourcesInTheConsole(t *testing.T) {
 		t.Fatalf("create source: %d %s", status, body)
 	}
 	// the same address on the same site twice is refused
-	if status, body := f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"VIIDOC"}, "address": {"10.100.10.3"}}, f.csrf); status != http.StatusBadRequest {
+	if status, body := f.postJSON("/api/sources", url.Values{"site": {"site_buero"}, "name": {"Muster-CRM"}, "address": {"192.0.2.10"}}, f.csrf); status != http.StatusBadRequest {
 		t.Fatalf("second source at the same address: %d %s", status, body)
 	}
 	if _, _, body := f.getJSON("/api/tokens"); !strings.Contains(body, `"deviceId":"`+created.Device+`"`) {
@@ -57,8 +57,8 @@ func TestSourcesInTheConsole(t *testing.T) {
 	must(t, err)
 	now := time.Now()
 	n, err := f.eng.SourceReport(ctx, tok, core.SourcePost{Events: []core.SourceEvent{
-		{EventID: "a1", OccurredAt: now.Add(-2 * time.Minute), Kind: "auth.emergency", Actor: "chef@viico.test", IP: "203.0.113.9"},
-		{EventID: "a2", OccurredAt: now.Add(-time.Minute), Kind: "ticket.create", Actor: "anna@viico.test", Target: "T-1"},
+		{EventID: "a1", OccurredAt: now.Add(-2 * time.Minute), Kind: "auth.emergency", Actor: "chef@muster.example", IP: "203.0.113.9"},
+		{EventID: "a2", OccurredAt: now.Add(-time.Minute), Kind: "ticket.create", Actor: "anna@muster.example", Target: "T-1"},
 	}})
 	if err != nil || n != 2 {
 		t.Fatalf("report: %d %v", n, err)
@@ -83,7 +83,7 @@ func TestSourcesInTheConsole(t *testing.T) {
 		return l
 	}
 	all := read("")
-	if !all.Source || all.Days != 7 || len(all.Entries) != 2 || all.Entries[0].EventID != "a2" || all.Entries[1].Actor != "chef@viico.test" {
+	if !all.Source || all.Days != 7 || len(all.Entries) != 2 || all.Entries[0].EventID != "a2" || all.Entries[1].Actor != "chef@muster.example" {
 		t.Fatalf("logs, newest first: %+v", all)
 	}
 	auth := read("?kind=auth&days=1")

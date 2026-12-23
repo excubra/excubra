@@ -57,7 +57,7 @@ func newRollout(t *testing.T) *rollout {
 	must(t, err)
 	con.Now = now
 	r.fake = netbird.NewFake("tok")
-	r.fake.Groups = []netbird.Group{{ID: "grp_viico", Name: "viico"}}
+	r.fake.Groups = []netbird.Group{{ID: "grp_techniker", Name: "techniker"}}
 	srv := httptest.NewServer(r.fake.Handler())
 	t.Cleanup(srv.Close)
 	r.rem = remote.New(st, slog.New(slog.DiscardHandler))

@@ -28,24 +28,24 @@ func TestEvaluateAppEvent(t *testing.T) {
 		title    string
 		ok       bool
 	}{
-		{AppEvent{Kind: AppEmergency, Actor: "chef@viico.test", IP: "198.51.100.7"}, "app.emergency", "chef@viico.test", High, "Notzugang", true},
-		{AppEvent{Kind: AppNewDevice, Actor: "anna@viico.test", IP: "198.51.100.7", Summary: "Safari auf einem iPhone"}, "app.new_device", "anna@viico.test", Medium, "neuen Gerät", true},
-		{AppEvent{Kind: AppConnected, Actor: "anna@example.test", Target: "Schreibhilfe", Summary: "darf ändern"}, "app.connected", "anna@example.test/Schreibhilfe", Medium, "verbunden", true},
-		{AppEvent{Kind: AppConnReused, Actor: "anna@example.test", Target: "Schreibhilfe", IP: "203.0.113.9"}, "app.connection_reused", "anna@example.test/Schreibhilfe", High, "noch einmal", true},
-		{AppEvent{Kind: "auth.verbindung.getrennt", Actor: "anna@example.test", Target: "Schreibhilfe"}, "", "", "", "", false},
-		{AppEvent{Kind: AppAdminGranted, Actor: "chef@viico.test", Target: "tim@viico.test", Summary: "Technik → Verwaltung"}, "app.admin", "tim@viico.test", High, "Adminrechte", true},
-		{AppEvent{Kind: AppBankChanged, Actor: "chef@viico.test", Target: "company.bank1_iban", Summary: "DE02… → DE89…"}, "app.bank", "company.bank1_iban", High, "Bankverbindung", true},
-		{AppEvent{Kind: AppSecretChanged, Actor: "chef@viico.test", Target: "ex0.base_url"}, "app.secret", "ex0.base_url", Medium, "anderen Dienst", true},
-		{AppEvent{Kind: AppAccountClosed, Target: "leaver@viico.test", Summary: "in Entra abgeschaltet"}, "app.closed", "leaver@viico.test", Low, "geschlossen", true},
+		{AppEvent{Kind: AppEmergency, Actor: "chef@muster.example", IP: "198.51.100.7"}, "app.emergency", "chef@muster.example", High, "Notzugang", true},
+		{AppEvent{Kind: AppNewDevice, Actor: "anna@muster.example", IP: "198.51.100.7", Summary: "Safari auf einem iPhone"}, "app.new_device", "anna@muster.example", Medium, "neuen Gerät", true},
+		{AppEvent{Kind: AppConnected, Actor: "anna@muster.example", Target: "Schreibhilfe", Summary: "darf ändern"}, "app.connected", "anna@muster.example/Schreibhilfe", Medium, "verbunden", true},
+		{AppEvent{Kind: AppConnReused, Actor: "anna@muster.example", Target: "Schreibhilfe", IP: "203.0.113.9"}, "app.connection_reused", "anna@muster.example/Schreibhilfe", High, "noch einmal", true},
+		{AppEvent{Kind: "auth.verbindung.getrennt", Actor: "anna@muster.example", Target: "Schreibhilfe"}, "", "", "", "", false},
+		{AppEvent{Kind: AppAdminGranted, Actor: "chef@muster.example", Target: "tim@muster.example", Summary: "Technik → Verwaltung"}, "app.admin", "tim@muster.example", High, "Adminrechte", true},
+		{AppEvent{Kind: AppBankChanged, Actor: "chef@muster.example", Target: "company.bank1_iban", Summary: "DE02… → DE89…"}, "app.bank", "company.bank1_iban", High, "Bankverbindung", true},
+		{AppEvent{Kind: AppSecretChanged, Actor: "chef@muster.example", Target: "ex0.base_url"}, "app.secret", "ex0.base_url", Medium, "anderen Dienst", true},
+		{AppEvent{Kind: AppAccountClosed, Target: "leaver@muster.example", Summary: "in Entra abgeschaltet"}, "app.closed", "leaver@muster.example", Low, "geschlossen", true},
 		{AppEvent{Kind: AppLinkBrake, IP: "203.0.113.9", Summary: "Fehlgriffe"}, "app.link_brake", "203.0.113.9", Medium, "Kundenlinks", true},
 		// an HR file during the day is work; at night or on a Saturday it is a finding
-		{AppEvent{Kind: AppHRViewed, Actor: "chef@viico.test", Target: "Personalakte Tim", At: thu(10, 30)}, "", "", "", "", false},
-		{AppEvent{Kind: AppHRViewed, Actor: "chef@viico.test", Target: "Personalakte Tim", At: thu(22, 15)}, "app.hr_off_hours", "chef@viico.test", Medium, "Arbeitszeit", true},
-		{AppEvent{Kind: AppHRViewed, Actor: "chef@viico.test", Target: "Personalakte Tim", At: thu(6, 59)}, "app.hr_off_hours", "chef@viico.test", Medium, "Arbeitszeit", true},
-		{AppEvent{Kind: AppHRViewed, Actor: "chef@viico.test", Target: "Personalakte Tim", At: sat}, "app.hr_off_hours", "chef@viico.test", Medium, "Arbeitszeit", true},
+		{AppEvent{Kind: AppHRViewed, Actor: "chef@muster.example", Target: "Personalakte Tim", At: thu(10, 30)}, "", "", "", "", false},
+		{AppEvent{Kind: AppHRViewed, Actor: "chef@muster.example", Target: "Personalakte Tim", At: thu(22, 15)}, "app.hr_off_hours", "chef@muster.example", Medium, "Arbeitszeit", true},
+		{AppEvent{Kind: AppHRViewed, Actor: "chef@muster.example", Target: "Personalakte Tim", At: thu(6, 59)}, "app.hr_off_hours", "chef@muster.example", Medium, "Arbeitszeit", true},
+		{AppEvent{Kind: AppHRViewed, Actor: "chef@muster.example", Target: "Personalakte Tim", At: sat}, "app.hr_off_hours", "chef@muster.example", Medium, "Arbeitszeit", true},
 		// what the rules do not know stays in the logs
-		{AppEvent{Kind: "ticket.create", Actor: "anna@viico.test"}, "", "", "", "", false},
-		{AppEvent{Kind: "auth.login", Actor: "anna@viico.test"}, "", "", "", "", false},
+		{AppEvent{Kind: "ticket.create", Actor: "anna@muster.example"}, "", "", "", "", false},
+		{AppEvent{Kind: "auth.login", Actor: "anna@muster.example"}, "", "", "", "", false},
 	}
 	for _, c := range cases {
 		if c.ev.At.IsZero() {
@@ -88,9 +88,9 @@ func TestEvaluateAppWindow(t *testing.T) {
 			}
 			return out
 		}(), map[string]string{"app.refused": "*"}},
-		{"denied twenty times", many(20, AppDenied, "anna@viico.test", "", time.Minute), map[string]string{"app.denied": "anna@viico.test"}},
-		{"fifty downloads", many(50, AppDownload, "anna@viico.test", "", 2*time.Minute), map[string]string{"app.downloads": "anna@viico.test"}},
-		{"forty-nine downloads", many(49, AppDownload, "anna@viico.test", "", 2*time.Minute), nil},
+		{"denied twenty times", many(20, AppDenied, "anna@muster.example", "", time.Minute), map[string]string{"app.denied": "anna@muster.example"}},
+		{"fifty downloads", many(50, AppDownload, "anna@muster.example", "", 2*time.Minute), map[string]string{"app.downloads": "anna@muster.example"}},
+		{"forty-nine downloads", many(49, AppDownload, "anna@muster.example", "", 2*time.Minute), nil},
 	}
 	for _, c := range cases {
 		got := map[string]string{}
@@ -125,9 +125,9 @@ func TestEvaluateAppState(t *testing.T) {
 	}
 	for _, c := range cases {
 		var got []string
-		for _, f := range EvaluateAppState("VIIDOC", c.lastContact, c.certNot, now) {
+		for _, f := range EvaluateAppState("Muster-CRM", c.lastContact, c.certNot, now) {
 			got = append(got, f.Rule)
-			if !strings.Contains(f.Title, "VIIDOC") {
+			if !strings.Contains(f.Title, "Muster-CRM") {
 				t.Errorf("%s: the title does not name the source: %q", c.name, f.Title)
 			}
 		}

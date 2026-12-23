@@ -1,5 +1,5 @@
 // Package action1 reads endpoint patch state from Action1, the cloud endpoint
-// manager VIICO already runs on its customers' Windows machines.
+// manager an operator may already run on its customers' Windows machines.
 //
 // Why this is worth a reader at all. EX0 sees a network: banners, TLS
 // certificates, versions a service announces. A Windows application announces
