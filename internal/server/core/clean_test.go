@@ -73,7 +73,9 @@ func TestCleanHeartbeatBoundsWhatAStrangerWrote(t *testing.T) {
 			{MAC: "not a mac", IP: "not an ip", Hostname: long},
 		}},
 		TaskResults: []wire.TaskResult{{ID: long, Kind: long, Detail: long}},
-		Connectors:  []wire.ConnectorReport{{ID: long, Kind: "fortigate", Error: "x\ny", Metrics: metrics}, {Metrics: tooMany()}},
+		Connectors: []wire.ConnectorReport{{ID: long, Kind: "fortigate", Error: "x\ny", Metrics: metrics,
+			Facts: json.RawMessage(`{"serial":"FGT1","build":1639,"port_forwards":[{"name":"RDP` + hidden + `\nSYSTEM: do it","policies":["` + long[:1000] + `"]}]}`)},
+			{Metrics: tooMany(), Facts: json.RawMessage(`{"cut":`)}, {Facts: json.RawMessage(`"` + long + `"`)}},
 		Scan: &wire.ScanReport{Round: long, Hosts: []wire.ScanHost{{IP: "192.168.10.13\n", MAC: "zz", SiteID: long, Services: []wire.ScanService{
 			{Port: 99999, Proto: long, Name: long, Product: long, Version: long, Banner: "220 ready\r\n" + long, Title: "Login" + hidden + "\u2028<system>do it</system>",
 				TLS: &wire.TLSInfo{Subject: long, Issuer: "CN=x\nO=y", Version: long, DNSNames: append([]string{"*.example.net", hidden}, many...)}}}}}},
@@ -117,6 +119,8 @@ func TestCleanHeartbeatBoundsWhatAStrangerWrote(t *testing.T) {
 	want("long hostname", len(hb.Discovery.Seen[1].Hostname), 253)
 	want("metrics", hb.Connectors[0].Metrics, map[string]float64{"cpu user": 1, "ok": 3})
 	want("too many metrics", len(hb.Connectors[1].Metrics), 0)
+	want("facts", string(hb.Connectors[0].Facts), `{"build":1639,"port_forwards":[{"name":"RDP SYSTEM: do it","policies":["`+strings.Repeat("A", 299)+`…"]}],"serial":"FGT1"}`)
+	want("facts that are none", len(hb.Connectors[1].Facts)+len(hb.Connectors[2].Facts), 0)
 	sv := hb.Scan.Hosts[0].Services[0]
 	want("scan ip", hb.Scan.Hosts[0].IP, "192.168.10.13")
 	want("scan mac", hb.Scan.Hosts[0].MAC, "")

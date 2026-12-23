@@ -103,6 +103,12 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 		c.ID, c.DeviceID, c.Kind = observed.Text(c.ID, 64), observed.Text(c.DeviceID, 64), observed.Text(c.Kind, 40)
 		c.Error = observed.Text(c.Error, observed.MaxDetail)
 		c.TLSFingerprint = observed.Text(c.TLSFingerprint, 128)
+		// what a device calls its interfaces, tunnels, policies and guests: each text one
+		// plain line, however deep it stands; what is not JSON is no reading
+		if len(c.Facts) > wire.MaxConnectorFactsSize {
+			c.Facts = nil
+		}
+		c.Facts = observed.JSON(c.Facts, observed.MaxDetail)
 		if len(c.Metrics) > maxMetricsPerCo {
 			c.Metrics = nil // a reading with that many series is not one of our connectors'
 		}
