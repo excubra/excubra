@@ -25,19 +25,20 @@ done
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE=/var/lib/excubra-outpost
 BIN=/opt/excubra-outpost/bin
+# Both directories belong to the outpost, which could lay a link there under any name. What
+# is written there, and what is started from there, is written and started as the outpost.
+as_outpost() { runuser -u excubra-outpost -- "$@"; }
 echo "== user and directories"
 id excubra-outpost >/dev/null 2>&1 || useradd --system --home "$STATE" --shell /usr/sbin/nologin excubra-outpost
 install -d -m 0700 -o excubra-outpost -g excubra-outpost "$STATE"
 install -d -m 0755 /opt/excubra-outpost
 install -d -m 0755 -o excubra-outpost -g excubra-outpost "$BIN"
 echo "== binary (its own copy; it updates itself)"
-install -m 0755 -o excubra-outpost -g excubra-outpost "$BINARY" "$BIN/excubra.new"
-mv "$BIN/excubra.new" "$BIN/excubra"
-"$BIN/excubra" version
+as_outpost sh -c 'umask 022 && rm -f "$1.new" && cat > "$1.new" && chmod 0755 "$1.new" && mv -f "$1.new" "$1"' sh "$BIN/excubra" < "$BINARY"
+as_outpost "$BIN/excubra" version
 if [ -n "$KEY" ] && [ ! -s "$STATE/box.json" ]; then
   echo "== enrollment key"
-  install -m 0600 -o excubra-outpost -g excubra-outpost /dev/null "$STATE/enroll"
-  printf '%s\n' "$KEY" > "$STATE/enroll"
+  printf '%s\n' "$KEY" | as_outpost sh -c 'umask 077 && rm -f "$1" && cat > "$1"' sh "$STATE/enroll"
 fi
 echo "== unit"
 UNIT="$HERE/systemd/excubra-outpost.service"

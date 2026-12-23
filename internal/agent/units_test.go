@@ -137,6 +137,36 @@ func TestTheInstallerFollowsNoLinkOfTheAgents(t *testing.T) {
 	}
 }
 
+// The outpost often stands on the EX0 server itself, and its directories belong to it as
+// the box's do to the agent: setting it up again must not follow what lies there, and must
+// not start its binary as root.
+func TestTheOutpostScriptFollowsNoLink(t *testing.T) {
+	dir := t.TempDir()
+	bin, state, roots := filepath.Join(dir, "opt", "bin"), filepath.Join(dir, "state"), filepath.Join(dir, "roots")
+	for _, d := range []string{bin, state, roots} {
+		must(t, os.MkdirAll(d, 0o755))
+	}
+	must(t, os.Symlink(roots, filepath.Join(bin, "excubra.new")))
+	must(t, os.Symlink(roots, filepath.Join(state, "enroll")))
+	program := filepath.Join(dir, "excubra")
+	must(t, os.WriteFile(program, []byte("#!/bin/sh\necho \"started as ${AS:-root}\"\n"), 0o755)) //nolint:gosec // a program
+	out, err := part(t, "deploy/outpost.sh", "# Both directories belong to the outpost", `echo "== unit"`,
+		"KEY=EX0:1:muster BINARY='"+program+"' STATE='"+state+"' BIN='"+bin+"'\nrunuser() { local u=$2; shift 3; AS=$u \"$@\"; }\nid() { :; }",
+		"/opt/excubra-outpost", filepath.Join(dir, "opt"))
+	if err != nil || !strings.Contains(out, "started as excubra-outpost") || strings.Contains(out, "started as root") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if l, _ := os.ReadDir(roots); len(l) != 0 {
+		t.Errorf("the script put %v into a directory of root's", l)
+	}
+	if fi, err := os.Lstat(filepath.Join(bin, "excubra")); err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the binary: %v %v", fi, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(state, "enroll")); err != nil || string(b) != "EX0:1:muster\n" {
+		t.Errorf("the key: %q %v", b, err)
+	}
+}
+
 // loginScreen runs the script behind the login screen of a box over a directory of the
 // test: the agent's files, and below run/ what it leaves for the screen.
 func loginScreen(t *testing.T, dir string) string {
