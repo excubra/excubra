@@ -228,6 +228,9 @@ func TestAFindingThatGotWorseIsOpenAgain(t *testing.T) {
 	if known, todo := decided(); known != 0 || todo != 1 {
 		t.Fatalf("list after it got worse: known %d, to decide %d", known, todo)
 	}
+	if _, _, body := f.getJSON("/api/me"); !strings.Contains(body, `"Findings":1`) {
+		t.Fatalf("the side bar does not count a finding that got worse: %s", body)
+	}
 
 	// back in the network: nothing to say about it
 	_, _, _, err = f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:50", IP: "10.0.0.50"}, now)
