@@ -147,6 +147,7 @@ type Collector struct {
 
 	// the pump's own
 	fails     int
+	later     bool // the server's last answer was "later"
 	waitUntil time.Time
 	diskSaid  bool
 }
@@ -611,7 +612,7 @@ func (c *Collector) pump(ctx context.Context) {
 func (c *Collector) step(ctx context.Context) {
 	now, ready := c.Now(), c.Ready == nil || c.Ready()
 	age := sealAfter
-	if !ready || c.fails > 0 {
+	if !ready || c.fails > 0 || c.later {
 		age = sealOffline
 	}
 	c.mu.Lock()
@@ -751,6 +752,7 @@ func (c *Collector) sendOne(ctx context.Context, now time.Time) {
 	}
 	resp, err := c.Send(ctx, body)
 	var wait *Wait
+	c.later = errors.As(err, &wait)
 	switch {
 	case err == nil:
 		c.fails = 0
@@ -770,7 +772,7 @@ func (c *Collector) sendOne(ctx context.Context, now time.Time) {
 	case errors.Is(err, ErrRefused):
 		c.Log.Warn("syslog: the server refused a batch", "lines", b.lines, "err", err)
 		c.drop(b, true)
-	case errors.As(err, &wait):
+	case c.later:
 		c.waitUntil = now.Add(min(max(wait.After, firstBackoff), 2*maxBackoff))
 	default:
 		if c.fails == 0 {

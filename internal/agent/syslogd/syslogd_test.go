@@ -377,6 +377,33 @@ func TestFreeSpaceIsKnownBeforeTheDirectoryIsThere(t *testing.T) {
 	}
 }
 
+// A server that has no room says "later" for as long as it takes. The lines wait in
+// batches of a minute then, as they do without a server: one every four seconds would
+// use up the number of files within hours, and the oldest lines with it.
+func TestAServerThatSaysLaterMakesNoTinyFiles(t *testing.T) {
+	dir := t.TempDir()
+	c, srv, clk := collector(t, dir)
+	srv.fails(&Wait{After: 5 * time.Minute})
+	const minutes = 30
+	for range minutes * 60 / 2 {
+		c.say(1, "<14>line %d")
+		clk.move(2 * time.Second)
+		c.step(ctx)
+	}
+	if n := len(files(t, dir)); n > minutes+5 {
+		t.Fatalf("%d files after %d minutes", n, minutes)
+	}
+	// and when there is room again, everything arrives
+	srv.fails(nil)
+	for range 200 {
+		clk.move(10 * time.Second)
+		c.step(ctx)
+	}
+	if n := strings.Count(srv.texts(), "line"); n != minutes*30 {
+		t.Fatalf("%d lines arrived", n)
+	}
+}
+
 func TestPumpStuckInARequestDoesNotFillTheMemory(t *testing.T) {
 	c, _, _ := collector(t, "")
 	big := bytes.Repeat([]byte{0}, 1<<20)
