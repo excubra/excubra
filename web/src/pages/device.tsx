@@ -32,7 +32,7 @@ import { SourceLogs } from "@/components/source-logs"
 import { SourceStatusCard } from "@/components/source-card"
 import { DeviceLogs } from "@/components/syslog-view"
 import { Waiting } from "@/components/waiting"
-import { fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
+import { count, fmtDateTime, fmtShort, n, share, why } from "@/lib/format"
 import { useAdmin } from "@/lib/role"
 
 export default function DevicePage() {
@@ -65,7 +65,7 @@ export default function DevicePage() {
     { id: "name", header: "Dienst", accessorFn: (r) => r.Name, cell: ({ row }) => <span className="flex items-center gap-2"><Guard s={row.original} />{row.original.Name || "–"}{row.original.New && <Badge variant="outline" className="ml-2 border-primary/40 text-primary">neu</Badge>}{row.original.GoneAt && <Badge variant="secondary" className="ml-2">weg</Badge>}</span> },
     { id: "product", header: "Produkt", accessorFn: (r) => `${r.Product} ${r.Version}`, cell: ({ row }) => <span>{row.original.Product ? <>{row.original.Product}{row.original.Version && <span className="font-mono text-xs text-muted-foreground"> {row.original.Version}</span>}</> : <span className="text-muted-foreground">–</span>}</span> },
     { id: "banner", header: "Meldet sich als", accessorFn: (r) => r.Title || r.Banner, meta: { className: "hidden lg:table-cell" }, cell: ({ getValue }) => <span className="line-clamp-2 max-w-md break-words whitespace-normal text-muted-foreground" title={String(getValue() || "")}>{String(getValue() || "–")}</span> },
-    { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", meta: { className: "hidden md:table-cell" }, cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${-days} Tagen` : `läuft in ${days} Tagen ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
+    { id: "tls", header: "Zertifikat", accessorFn: (r) => r.TLSInfo?.not_after ?? "", meta: { className: "hidden md:table-cell" }, cell: ({ row }) => { const t = row.original.TLSInfo; if (!t) return <span className="text-muted-foreground">–</span>; const exp = new Date(t.not_after); const days = Math.floor((exp.getTime() - Date.now()) / 86400000); return <span className={days < 0 ? "text-destructive" : days < 14 ? "text-foreground" : "text-muted-foreground"}>TLS {t.version} · {days < 0 ? `abgelaufen seit ${count(-days, "Tag", "Tagen")}` : days === 0 ? "läuft binnen 24 h ab" : `läuft in ${count(days, "Tag", "Tagen")} ab`}{t.self_signed ? " · selbstsigniert" : ""}</span> } },
     { id: "seen", header: "Offen seit", accessorFn: (r) => r.FirstSeen, meta: { className: "hidden md:table-cell" }, cell: ({ row }) => <span className="text-muted-foreground">{fmtShort(row.original.FirstSeen)}</span> },
   ]
   if (!d) return <Waiting q={q} className="h-64" />
