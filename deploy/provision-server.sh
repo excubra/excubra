@@ -118,13 +118,7 @@ install -d -m 0750 -o root -g excubra /etc/excubra
 install -d -m 0750 -o excubra -g excubra /var/backups/excubra
 
 echo "== binary"
-# lives where the service user may swap it (self-update, ADR-0006); the symlink is for people
-install -d -m 0755 -o excubra -g excubra /opt/excubra/bin
-install -m 0755 -o excubra -g excubra "$BINARY" /opt/excubra/bin/excubra.new
-mv /opt/excubra/bin/excubra.new /opt/excubra/bin/excubra   # atomic: never a half-written binary
-rm -f /usr/local/bin/excubra.new
-ln -sfn /opt/excubra/bin/excubra /usr/local/bin/excubra
-/usr/local/bin/excubra version
+bash "$(cd "$(dirname "$0")" && pwd)/server-binary.sh" "$BINARY"
 
 echo "== configuration"
 if [ ! -f /etc/excubra/server.env ]; then

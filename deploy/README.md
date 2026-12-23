@@ -22,7 +22,8 @@ binary update, it keeps `/etc/excubra/server.env` and the data directory. What i
 - automatic **security** updates with a 04:45 reboot window when the kernel needs one
 - user `excubra`, `/var/lib/excubra` (0700), `/etc/excubra` (0750), `/var/backups/excubra`
 - the binary in `/opt/excubra/bin/excubra`, swapped atomically, where the server can
-  update itself; `/usr/local/bin/excubra` is a link to it
+  update itself; `/usr/local/bin/excubra` belongs to root and starts it as `excubra`, so
+  files named on the command line need an absolute path that user can read
 - `/etc/excubra/server.env` on the first run only, then only the ingest host and overlay
   address are corrected
 - units and timers: server, prune (daily 04:15), backup (daily 03:30), restore test

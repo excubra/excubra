@@ -266,3 +266,8 @@ same hole with more steps unless the helper checks the signature itself.
 person who typed `excubra` as root ran it as root. On a box it is a small script now that
 belongs to root and starts the binary as `excubra-agent`. A box that is installed already
 gets it with the next run of the installer.
+
+The same holds for the server: its user may replace the server's binary, and people type
+`excubra` there as root, over SSH for an AI session too. `deploy/server-binary.sh` puts the
+same small script there. A server that is installed already gets it with the next run of
+`deploy/deploy.sh` or `deploy/update-server.sh`; its own update does not reach that file.

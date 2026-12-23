@@ -167,6 +167,44 @@ func TestTheOutpostScriptFollowsNoLink(t *testing.T) {
 	}
 }
 
+// The server may replace its own binary too, and people type excubra there as root.
+func TestTheServersBinaryIsNeverRootsOwn(t *testing.T) {
+	dir := t.TempDir()
+	bin, cmds, roots := filepath.Join(dir, "opt", "excubra", "bin"), filepath.Join(dir, "usr", "local", "bin"), filepath.Join(dir, "roots")
+	for _, d := range []string{bin, cmds, roots} {
+		must(t, os.MkdirAll(d, 0o755))
+	}
+	must(t, os.Symlink(roots, filepath.Join(bin, "excubra.new")))
+	must(t, os.WriteFile(filepath.Join(bin, "excubra"), []byte("#!/bin/sh\necho \"old, as ${AS:-root}\"\n"), 0o755)) //nolint:gosec // a program
+	must(t, os.Symlink(filepath.Join(bin, "excubra"), filepath.Join(cmds, "excubra")))                               // so it was up to v0.21.6
+	program := filepath.Join(dir, "excubra")
+	must(t, os.WriteFile(program, []byte("#!/bin/sh\necho \"new, as ${AS:-root}\" \"$@\"\n"), 0o755)) //nolint:gosec // a program
+	me, group := fmt.Sprint(os.Getuid()), fmt.Sprint(os.Getgid())
+	out, err := part(t, "deploy/server-binary.sh", "BIN=/opt/excubra/bin", "", "BINARY='"+program+"'\nrunuser() { local u=$2; shift 3; AS=$u \"$@\"; }",
+		"/opt/excubra/bin", bin, "/usr/local/bin", cmds, "-o excubra -g excubra", "-o "+me+" -g "+group)
+	if err != nil || !strings.Contains(out, "old, as excubra\n") || !strings.Contains(out, "new, as excubra version\n") || strings.Contains(out, "as root") {
+		t.Errorf("%v: %s", err, out)
+	}
+	if l, _ := os.ReadDir(roots); len(l) != 0 {
+		t.Errorf("the script put %v into a directory of root's", l)
+	}
+	cmd := filepath.Join(cmds, "excubra")
+	fi, err := os.Lstat(cmd)
+	must(t, err)
+	text, err := os.ReadFile(cmd)
+	must(t, err)
+	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o755 || !strings.Contains(string(text), "exec runuser -u excubra -- "+bin+"/excubra \"$@\"") {
+		t.Errorf("the command: %v\n%s", fi.Mode(), text)
+	}
+	// somebody who is not root starts it as they are, arguments unchanged
+	if os.Getuid() != 0 {
+		got, err := exec.Command(cmd, "server", "tenant add", "Muster GmbH").CombinedOutput() //nolint:gosec // written above
+		if err != nil || string(got) != "new, as root server tenant add Muster GmbH\n" {
+			t.Errorf("%v %q", err, got)
+		}
+	}
+}
+
 // Whoever runs the installer again on a box at a customer is there over the operator peer:
 // a box lets nobody in from the LAN. Restarting that peer cuts the connection, and the
 // installer ends with it. Everything else has to be in place by then.

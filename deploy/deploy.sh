@@ -28,7 +28,7 @@ echo "== copying to $TARGET"
 REMOTE_DIR="/root/excubra-provision"
 ssh -o BatchMode=yes "$TARGET" "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR/systemd"
 scp -q "dist/excubra_linux_$ARCH" "$TARGET:$REMOTE_DIR/excubra"
-scp -q deploy/provision-server.sh deploy/restore-test.sh "$TARGET:$REMOTE_DIR/"
+scp -q deploy/provision-server.sh deploy/server-binary.sh deploy/restore-test.sh "$TARGET:$REMOTE_DIR/"
 scp -q deploy/systemd/* "$TARGET:$REMOTE_DIR/systemd/"
 
 echo "== provisioning"

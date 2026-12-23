@@ -1,6 +1,6 @@
 #!/bin/bash
 # Updates a running EX0 server to the current commit: builds the console and the Linux
-# binary, copies the binary next to the installed one, swaps it atomically, restarts the
+# binary, swaps the installed one atomically (server-binary.sh), restarts the
 # service and checks /healthz on the overlay listener. Run from the repository root:
 #
 #   deploy/update-server.sh root@100.64.0.10
@@ -31,15 +31,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -trimpath -mod=readonly \
 echo "== installing on $TARGET"
 scp -q -o BatchMode=yes "$ROOT/dist/excubra_linux_$ARCH" "$TARGET:/root/excubra.new"
 scp -q -o BatchMode=yes "$ROOT/deploy/systemd/excubra-server.service" "$TARGET:/root/excubra-server.service"
+scp -q -o BatchMode=yes "$ROOT/deploy/server-binary.sh" "$TARGET:/root/server-binary.sh"
 ssh -o BatchMode=yes "$TARGET" 'set -eu
-  install -d -m 0755 -o excubra -g excubra /opt/excubra/bin
-  install -m 0755 -o excubra -g excubra /root/excubra.new /opt/excubra/bin/excubra.new
-  rm -f /root/excubra.new
-  echo "   was:  $(/usr/local/bin/excubra version 2>/dev/null || echo none)"
-  echo "   new:  $(/opt/excubra/bin/excubra.new version)"
-  mv /opt/excubra/bin/excubra.new /opt/excubra/bin/excubra   # atomic: never a half-written binary
-  if [ ! -L /usr/local/bin/excubra ]; then rm -f /usr/local/bin/excubra; fi
-  ln -sfn /opt/excubra/bin/excubra /usr/local/bin/excubra
+  bash /root/server-binary.sh /root/excubra.new
+  rm -f /root/excubra.new /root/server-binary.sh
   if ! cmp -s /root/excubra-server.service /etc/systemd/system/excubra-server.service; then
     install -m 0644 /root/excubra-server.service /etc/systemd/system/excubra-server.service
     systemctl daemon-reload
