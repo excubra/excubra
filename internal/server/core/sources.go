@@ -196,7 +196,9 @@ func (e *Engine) sourceSoftware(ctx context.Context, dev store.Device, st Source
 	var alerts []event.Event
 	current := make([]store.Finding, 0, len(found))
 	for _, f := range found {
-		if _, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key); errors.Is(err, store.ErrNotFound) && f.Severity == rules.High {
+		// updates that wait become urgent while their finding is open
+		was, err := e.Store.OpenFinding(ctx, dev.ID, f.Rule, f.Key)
+		if f.Severity == rules.High && (errors.Is(err, store.ErrNotFound) || err == nil && was.Severity != rules.High) {
 			alerts = append(alerts, e.appAlert(dev, f, now))
 		}
 		current = append(current, e.storeFinding(dev, SourceAppUpdates, f))

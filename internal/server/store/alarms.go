@@ -256,13 +256,18 @@ func (s *Store) AlarmProblems(ctx context.Context, endedSince time.Time) ([]Alar
 	return out, wrap("alarm problems", rows.Err())
 }
 
-// FindingOpenedAt returns the finding of a device that a rule opened at this moment,
-// "" when there is none. An alert does not name its finding; two of one rule in one
-// moment are told apart by their key, or taken one after the other.
+// FindingOpenedAt returns the finding of a device that a rule opened at this moment, or
+// the open one under the same key that got worse then; "" when there is none. An alert
+// does not name its finding; two of one rule in one moment are told apart by their key,
+// or taken one after the other.
 func (s *Store) FindingOpenedAt(ctx context.Context, deviceID, rule, key string, at time.Time) (string, error) {
 	var id string
 	err := s.main.QueryRowContext(ctx, `SELECT id FROM findings WHERE device_id = ? AND rule = ? AND first_seen = ? AND (? = '' OR key = ?)
 		AND id NOT IN (SELECT finding_id FROM alarm_problems WHERE reported_at = ?) ORDER BY id LIMIT 1`, deviceID, rule, ts(at), key, key, ts(at)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = s.main.QueryRowContext(ctx, `SELECT id FROM findings WHERE device_id = ? AND rule = ? AND key = ? AND first_seen < ? AND last_seen = ? AND resolved_at IS NULL`,
+			deviceID, rule, key, ts(at), ts(at)).Scan(&id)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

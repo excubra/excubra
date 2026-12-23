@@ -148,4 +148,10 @@ func TestFindingOpenedAt(t *testing.T) {
 	if got, err := s.FindingOpenedAt(ctx, "dev_1", "signal.scan", "", t0.Add(time.Second)); err != nil || got != "" {
 		t.Fatalf("another moment: %q %v", got, err)
 	}
+	// it got worse while it was open: the alert of that moment is about the same finding
+	worse := t0.Add(time.Hour)
+	must(t, s.UpsertFinding(ctx, Finding{ID: "fnd_new", TenantID: "ten_a", SiteID: "site_a", DeviceID: "dev_1", ConnectorID: "signal", Rule: "signal.scan", Key: "a", Severity: "high", Title: "x"}, worse))
+	if got, err := s.FindingOpenedAt(ctx, "dev_1", "signal.scan", "a", worse); err != nil || got != "fnd_a" {
+		t.Fatalf("a finding that got worse: %q %v", got, err)
+	}
 }
