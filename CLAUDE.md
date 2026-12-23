@@ -63,7 +63,9 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   nichts ändern kann (Rolle PVEAuditor) — nie mit einem Admin-Login, auch nicht
   einmalig (ADR-0027). Proxmox filtert, statt abzulehnen: Aus einem Teil, der nicht
   gelesen werden konnte, schließt keine Regel etwas. Gäste benennen Geräte, die die
-  Box gesehen hat; sie legen nie eines an.
+  Box gesehen hat; sie legen nie eines an. Der Proxmox Backup Server (ADR-0034) wird
+  mit DatastoreAudit gelesen; ein Token, das mehr darf, lehnt die Box ab. „Hat keine
+  Sicherung“ sagt EX0 nur, wenn Backup-Server und Hypervisor vollständig gelesen sind.
 - Eine Box tritt nur NetBird-Stacks der Domain bei, für die sie eingerichtet wurde
   (ADR-0026): Der Server prüft die Adresse vorab, die Box prüft sie nach ihrem eigenen
   Vermerk noch einmal.
