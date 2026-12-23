@@ -158,5 +158,8 @@ export function SiteMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, selected, key])
 
-  return <div ref={host} className={cn("ex0-map w-full rounded-xl border", className)} style={{ minHeight: 320 }} />
+  // `isolate`: Leaflet stacks its layers from 200 to 1000, and a dialog sits at 50.
+  // Without a stacking context of its own the map lies on top of every window,
+  // menu and card that shares the page with it.
+  return <div ref={host} className={cn("ex0-map isolate w-full rounded-xl border", className)} style={{ minHeight: 320 }} />
 }

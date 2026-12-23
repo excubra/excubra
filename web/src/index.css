@@ -166,12 +166,12 @@ html { color-scheme: dark; }
    map; inverting it lets it sit in a dark console instead of glaring out of it.
    The drawn outlines already use the console's own colours and are left alone. */
 .ex0-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.7); }
-.ex0-map .leaflet-control-attribution {
+.leaflet-container.ex0-map .leaflet-control-attribution {
   background: color-mix(in oklab, var(--background) 80%, transparent);
   color: var(--muted-foreground);
   font-size: 10px;
   }
-.ex0-map .leaflet-control-attribution a { color: var(--muted-foreground); }
+.leaflet-container.ex0-map .leaflet-control-attribution a { color: var(--muted-foreground); }
 .ex0-map .leaflet-bar a {
   background: var(--background);
   color: var(--foreground);

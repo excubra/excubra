@@ -83,6 +83,8 @@ func seedPreview(t *testing.T) *fixture {
 	must(t, f.st.CreateBox(ctx, box))
 	f.eng.RegisterBox(store.Box{ID: box.ID})
 	post("/api/boxes/"+box.ID+"/assign", url.Values{"site_id": {"site_geschaeftsstelle"}})
+	// On the map, so that a page with a map in it is one of the pages we look at.
+	post("/api/sites/site_geschaeftsstelle/location", url.Values{"address": {"Musterweg 2, Köln"}, "lat": {"50.94"}, "lon": {"6.96"}})
 	box, err := f.st.Box(ctx, box.ID)
 	must(t, err)
 	var seen []wire.Sighting
@@ -192,6 +194,7 @@ func seedPreview(t *testing.T) *fixture {
 	must(t, f.st.CreateBox(ctx, kbox))
 	f.eng.RegisterBox(store.Box{ID: kbox.ID})
 	post("/api/boxes/"+kbox.ID+"/assign", url.Values{"site_id": {"site_buero"}})
+	post("/api/sites/site_buero/location", url.Values{"address": {"Musterstraße 1, Berlin"}, "lat": {"52.52"}, "lon": {"13.40"}})
 	kbox, err = f.st.Box(ctx, kbox.ID)
 	must(t, err)
 	if _, err := f.eng.Heartbeat(ctx, kbox, wire.Heartbeat{SentAt: now.Add(-20 * time.Second), Agent: wire.AgentInfo{Version: "v0.20.0", UptimeS: 3000},

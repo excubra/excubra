@@ -112,7 +112,7 @@ export default function SitesPage() {
                 className="h-[min(70vh,680px)]"
               />
               {chosen && (
-                <div className="pointer-events-none absolute inset-x-2 bottom-8 z-[1000] flex sm:inset-x-auto sm:left-3 sm:max-w-sm">
+                <div className="pointer-events-none absolute inset-x-2 bottom-8 flex sm:inset-x-auto sm:left-3 sm:max-w-sm">
                   <div className="pointer-events-auto w-full rounded-md border bg-background/95 p-3 shadow-lg backdrop-blur">
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
