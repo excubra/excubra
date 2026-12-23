@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -424,8 +425,10 @@ type Discovery struct {
 	// ARP, when set, gets every ARP frame the passive listener reads (the sentinel).
 	ARP func(ARPFrame)
 
-	mu  sync.Mutex
-	cfg Config
+	mu    sync.Mutex
+	cfg   Config
+	wake  chan struct{} // the configuration changed what a sweep does
+	first time.Duration // how long after the start the first sweep comes
 	// platform hooks, replaced in tests
 	passive   func(ctx context.Context, see func(mac, ip, ip6 string), observe func(ARPFrame)) error
 	arpSweep  func(ctx context.Context, maxPPS int, see func(mac, ip, ip6 string)) error
@@ -438,16 +441,24 @@ func New(log *slog.Logger) *Discovery {
 	if log == nil {
 		log = slog.Default()
 	}
-	d := &Discovery{Log: log, Table: NewTable(), OUI: &OUI{}, Names: NewNames(), cfg: Config{Mode: wire.DiscoveryPassive, Interval: DefaultInterval, MaxPPS: DefaultMaxPPS}}
+	d := &Discovery{Log: log, Table: NewTable(), OUI: &OUI{}, Names: NewNames(), wake: make(chan struct{}, 1), first: 30 * time.Second, cfg: Config{Mode: wire.DiscoveryPassive, Interval: DefaultInterval, MaxPPS: DefaultMaxPPS}}
 	d.passive, d.arpSweep, d.icmpSweep, d.neighbors = platformPassive, platformARPSweep, platformICMPSweep, platformNeighbors
 	return d
 }
 
-// Apply installs a new configuration; the sweep loop picks it up at its next tick.
+// Apply installs a new configuration. Somebody who switches the sweep on, or names
+// another network, is waiting for devices: that sweep starts now, not at the next tick.
 func (d *Discovery) Apply(c Config) {
 	d.mu.Lock()
+	was := d.cfg
 	d.cfg = c
 	d.mu.Unlock()
+	if c.Mode == wire.DiscoverySweep && (was.Mode != c.Mode || !slices.Equal(was.Subnets, c.Subnets)) {
+		select {
+		case d.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (d *Discovery) config() Config {
@@ -463,14 +474,20 @@ func (d *Discovery) Run(ctx context.Context) {
 	go d.runPassive(ctx)
 	go d.runNames(ctx)
 	// first sweep shortly after start, then every interval
-	timer := time.NewTimer(30 * time.Second)
+	timer := time.NewTimer(d.first)
 	defer timer.Stop()
+	swept := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-d.wake:
+			if !swept {
+				continue // the first configuration; the first sweep is seconds away
+			}
 		case <-timer.C:
 		}
+		swept = true
 		cfg := d.config()
 		d.sweep(ctx, cfg)
 		timer.Reset(cfg.Interval)

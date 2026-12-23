@@ -378,3 +378,46 @@ func TestAnAddressBelongsToWhoWasSeenOnItLast(t *testing.T) {
 		}
 	}
 }
+
+// Somebody switches the sweep on in the console and waits for the devices. The next
+// tick may be a quarter of an hour away; the sweep comes now.
+func TestSwitchingTheSweepOnStartsOne(t *testing.T) {
+	d := New(slog.Default())
+	d.first = time.Millisecond
+	swept := make(chan int, 8)
+	d.passive = func(ctx context.Context, _ func(mac, ip, ip6 string), _ func(ARPFrame)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	d.arpSweep = func(context.Context, int, func(mac, ip, ip6 string)) error { swept <- 1; return nil }
+	d.icmpSweep = func(context.Context, []netip.Prefix, int, func(mac, ip, ip6 string)) error { return nil }
+	d.neighbors = func(func(mac, ip, ip6 string)) error { return nil }
+	passive := Config{Mode: wire.DiscoveryPassive, Interval: time.Hour, MaxPPS: 50}
+	sweep := Config{Mode: wire.DiscoverySweep, Interval: time.Hour, MaxPPS: 50}
+	d.Apply(passive)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.Run(ctx)
+	time.Sleep(50 * time.Millisecond) // the first tick, passive: nobody is swept
+	came := func(when string, want bool) {
+		t.Helper()
+		select {
+		case <-swept:
+			if !want {
+				t.Fatalf("%s: swept", when)
+			}
+		case <-time.After(200 * time.Millisecond):
+			if want {
+				t.Fatalf("%s: no sweep", when)
+			}
+		}
+	}
+	came("passive", false)
+	d.Apply(sweep)
+	came("switched on", true)
+	d.Apply(sweep)
+	came("the same again", false) // the box pulls its configuration all the time
+	sweep.Subnets = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	d.Apply(sweep)
+	came("another network", true)
+}
