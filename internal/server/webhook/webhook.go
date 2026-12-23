@@ -23,6 +23,7 @@ import (
 
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -101,7 +102,7 @@ type Deliverer struct {
 }
 
 // New returns a deliverer with the contract's client settings: 10 s timeout, no
-// redirects.
+// redirects, and nothing in the clear to the internet.
 func New(st *store.Store, version string, log *slog.Logger) *Deliverer {
 	if log == nil {
 		log = slog.Default()
@@ -111,7 +112,8 @@ func New(st *store.Store, version string, log *slog.Logger) *Deliverer {
 		Version: version,
 		Log:     log,
 		Client: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout:   10 * time.Second,
+			Transport: ownnet.Transport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

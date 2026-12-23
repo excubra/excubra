@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/server/operator"
+	"github.com/excubra/excubra/internal/server/ownnet"
 )
 
 // Config is everything the server reads from the environment (ADR-0009). All other
@@ -146,14 +148,8 @@ func ParseEnvFile(r io.Reader) (map[string]string, error) {
 // traffic from the internet: RFC 1918, loopback, link-local, and the range
 // NetBird hands out (100.64.0.0/10).
 func isPrivateIP(ip net.IP) bool {
-	if ip == nil {
-		return false
-	}
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-		return true
-	}
-	_, cgnat, err := net.ParseCIDR("100.64.0.0/10")
-	return err == nil && cgnat.Contains(ip)
+	a, ok := netip.AddrFromSlice(ip)
+	return ok && ownnet.Is(a)
 }
 
 func (c Config) Validate() error {

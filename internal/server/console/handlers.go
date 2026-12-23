@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/boxhealth"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
@@ -1195,8 +1197,12 @@ func validTargetForm(r *http.Request) (string, string, string, error) {
 	if scope == "" {
 		scope = "*"
 	}
-	if name == "" || (!strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://")) {
-		return "", "", "", errors.New("Name und URL (http:// oder https://) sind Pflicht")
+	to, err := url.Parse(u)
+	if name == "" || err != nil || to.Hostname() == "" || (to.Scheme != "https" && to.Scheme != "http") {
+		return "", "", "", errors.New("Name und URL (https://) sind Pflicht")
+	}
+	if err := ownnet.Allowed(to); err != nil { // ADR-0012: customers' data does not cross the internet in the clear
+		return "", "", "", err
 	}
 	return name, u, scope, nil
 }

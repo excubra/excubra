@@ -279,6 +279,12 @@ func TestWorkflowsOverTheAPI(t *testing.T) {
 	if status != 200 || !strings.Contains(body, "ex0_") {
 		t.Fatalf("create token: %d", status)
 	}
+	// events name customers: in the clear they stay in a network of our own (ADR-0012)
+	for _, u := range []string{"http://198.51.100.7/hook", "ftp://crm.example/hook", "https:///hook", "crm.example"} {
+		if status, _, _ := f.post("/api/webhooks", url.Values{"name": {"CRM"}, "url": {u}}, true); status == 200 {
+			t.Errorf("webhook target %s accepted", u)
+		}
+	}
 	if status, _, _ := f.post("/api/webhooks", url.Values{"name": {"CRM"}, "url": {"https://crm.example/hook"}}, true); status != 200 {
 		t.Fatalf("create webhook: %d", status)
 	}
