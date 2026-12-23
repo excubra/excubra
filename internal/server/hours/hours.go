@@ -206,14 +206,14 @@ const horizon = 8 * 24 * time.Hour
 // ends. Zero when it never does.
 func (w Week) Next(t time.Time, loc *time.Location) time.Time {
 	limit := t.Add(horizon)
-	for _, s := range w.Spans(t, limit, loc) {
-		switch {
-		case s.From.After(t):
-			return s.From
-		case s.To.Before(limit):
-			return s.To
-		}
+	ss := w.Spans(t, limit, loc)
+	switch {
+	case len(ss) == 0:
 		return time.Time{}
+	case ss[0].From.After(t):
+		return ss[0].From
+	case ss[0].To.Before(limit):
+		return ss[0].To
 	}
 	return time.Time{}
 }

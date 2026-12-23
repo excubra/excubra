@@ -160,8 +160,8 @@ func TestASiteWhoseLineMayBeCut(t *testing.T) {
 					silent++
 				}
 			}
-			if o.Silent != 0 || o.SitesHeld != 1 || o.SitesOnline != 0 || silent != 0 || o.Cards[0].Class != "quiet" || box.HeldBy != c.by || !box.HeldUntil.After(time.Now()) {
-				t.Fatalf("held back: %+v", o)
+			if o.Silent != 0 || o.SitesHeld != 1 || o.SitesOnline != 0 || silent != 0 || nav != 0 || o.Cards[0].Class != "quiet" || box.HeldBy != c.by || !box.HeldUntil.After(time.Now()) {
+				t.Fatalf("held back: %+v, nav %d", o, nav)
 			}
 			if rows := read[[]struct {
 				BoxesHeld, BoxesOnline int
@@ -171,7 +171,7 @@ func TestASiteWhoseLineMayBeCut(t *testing.T) {
 
 			later(2 * time.Hour)
 			o = read[quietJSON](t, f, "/api/overview")
-			if o.Silent != 1 || o.SitesHeld != 0 || o.Cards[0].Class != "bad" || o.Cards[0].Box.HeldBy != "" {
+			if o.Silent != 1 || o.SitesHeld != 0 || o.Cards[0].Class != "bad" || o.Cards[0].Box.HeldBy != "" || open(t, f) != 1 {
 				t.Fatalf("still away afterwards: %+v", o)
 			}
 			evs := read[struct {
