@@ -77,3 +77,13 @@ database that is busy for a moment gets a 503, the cookie stays.
 
 Rejected: keeping the session the change came from. The change happens on the
 server's command line, there is none.
+
+## Amendment, 23.12.2026: accounts for everybody
+
+[ADR-0033](0033-an-account-per-person.md) replaces two things above. There are two roles,
+`admin` and `techniker`, declared per route. And accounts are made in the console as well,
+with a link behind which the person sets their own password and second factor; the command
+line keeps its commands and stays the way back in. It also adds a limit per address beside
+the lock per account, and closes three holes found on the way: guesses sent at once counted
+as one, one code could sign in twice at the same moment, and a locked or disabled account
+answered faster than a wrong password.

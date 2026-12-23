@@ -10,12 +10,15 @@ import { FindingsLink } from "@/components/findings-link"
 import { Hint } from "@/components/hint"
 import { Ago } from "@/components/clock"
 import { Waiting } from "@/components/waiting"
+import { OnOff } from "@/components/status"
 import { get, post, type SiteScan } from "@/lib/api"
 import { count } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 // The site's service scan and its view from outside (ADR-0018): two switches, each with
 // what it last saw. The box scans on its own schedule; nothing here triggers a round.
 export function ScanCard({ siteId }: { siteId: string }) {
+  const admin = useAdmin()
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["site-scan", siteId], queryFn: () => get<SiteScan>(`/api/sites/${siteId}/scan`), refetchInterval: 30_000 })
   const m = useMutation({
@@ -31,7 +34,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
     <>
       <Card>
         <CardHead icon={Radar} title="Schwachstellen-Scan" hint="Einmal am Tag sieht die Box nach, welche Dienste auf den Geräten laufen, in welcher Version und mit welchem Zertifikat."
-          action={d.enabled ? <Switch checked aria-label="Schwachstellen-Scan" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "scan", on: false })} />
+          action={!admin ? <OnOff on={d.enabled} /> : d.enabled ? <Switch checked aria-label="Schwachstellen-Scan" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "scan", on: false })} />
             : <Confirm danger={false} title="Scan einschalten?" action="Einwilligung liegt vor, einschalten" onConfirm={() => m.mutate({ what: "scan", on: true })} trigger={<Switch checked={false} aria-label="Schwachstellen-Scan" disabled={!d.hasBox || m.isPending} />}>{consent}</Confirm>} />
         <CardContent className="grid gap-2">
           {(d.enabled || last) && <Fact k="Letzte Runde">{last ? <>{last.FinishedAt ? <Ago t={last.FinishedAt} /> : <>läuft seit <Ago t={last.StartedAt} bare /></>}{last.Errors ? <span className="text-destructive"> · {last.Errors} Fehler</span> : ""}</> : "beginnt in wenigen Minuten"}</Fact>}
@@ -41,7 +44,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
       </Card>
       <Card>
         <CardHead icon={Globe} title="Außenansicht" hint={(wan?.allPorts ? "Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab und einmal am Tag alle 65.535 TCP-Ports." : "Unser Außenposten fragt jede Stunde die üblichen Ports an der öffentlichen Adresse ab. Was auf anderen Ports offen ist, sieht er nicht.") + " UDP und weitere Adressen des Kunden prüft er nicht. Unter „Laut Firewall“ steht, was sie selbst freigibt."}
-          action={d.outside ? <Switch checked aria-label="Außenansicht" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "outside", on: false })} />
+          action={!admin ? <OnOff on={d.outside} /> : d.outside ? <Switch checked aria-label="Außenansicht" disabled={m.isPending} onCheckedChange={() => m.mutate({ what: "outside", on: false })} />
             : <Confirm danger={false} title="Außenansicht einschalten?" action="Einwilligung liegt vor, einschalten" onConfirm={() => m.mutate({ what: "outside", on: true })} trigger={<Switch checked={false} aria-label="Außenansicht" disabled={m.isPending} />}>{consent}</Confirm>} />
         <CardContent className="grid gap-2">
           <Fact k="Adresse" mono>{wan?.ip || "–"}</Fact>

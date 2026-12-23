@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router"
-import { Activity, Box, Building2, ChevronsUpDown, Download, Settings2, ShieldAlert, FileClock, KeyRound, LayoutDashboard, LogOut, MapPin, Search, ShieldCheck, Users, Webhook, Wrench } from "lucide-react"
+import { Activity, Box, Building2, ChevronsUpDown, Download, Settings2, ShieldAlert, FileClock, KeyRound, LayoutDashboard, LogOut, MapPin, Search, ShieldCheck, UserRound, Users, Webhook, Wrench } from "lucide-react"
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail, useSidebar,
@@ -8,6 +8,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Mark, Wordmark } from "@/components/logo"
 import { post, type Me } from "@/lib/api"
+import { isAdmin, needsAdmin } from "@/lib/role"
 
 type Item = { to: string; label: string; icon: typeof Box; count?: (m: Me) => number; bad?: boolean | ((m: Me) => boolean) }
 
@@ -78,7 +79,7 @@ function Nav({ items, label, me, className, onGo }: { items: Item[]; label: stri
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
       <SidebarGroupContent>
         <SidebarMenu>
-          {items.map((it) => {
+          {items.filter((it) => isAdmin(me) || !needsAdmin(it.to)).map((it) => {
             const c = it.count?.(me) ?? 0
             const bad = typeof it.bad === "function" ? it.bad(me) : !!it.bad
             return (
@@ -134,14 +135,15 @@ export function AppSidebar({ me, onSearch }: { me: Me; onSearch: () => void }) {
             <DropdownMenu>
             <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" aria-label={`Konto ${me.user}`}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-md bg-muted text-sm font-semibold uppercase">{me.user.slice(0, 1)}</div>
-              <div className="grid flex-1 text-left text-sm leading-tight"><span className="truncate font-medium">{me.user}</span><span className="truncate font-mono text-xs text-muted-foreground">{me.version}</span></div>
+              <div className="flex aspect-square size-8 items-center justify-center rounded-md bg-muted text-sm font-semibold uppercase">{(me.person || me.user).slice(0, 1)}</div>
+              <div className="grid flex-1 text-left text-sm leading-tight"><span className="truncate font-medium">{me.person || me.user}</span><span className="truncate font-mono text-xs text-muted-foreground">{me.version}</span></div>
               <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
             </SidebarMenuButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" align="start" className="w-56">
-              <DropdownMenuItem asChild><Link to="/users" onClick={onGo}><Users />Benutzer</Link></DropdownMenuItem>
-              <DropdownMenuItem asChild><Link to="/settings" onClick={onGo}><Settings2 />Einstellungen</Link></DropdownMenuItem>
+              <DropdownMenuItem asChild><Link to="/account" onClick={onGo}><UserRound />Mein Zugang</Link></DropdownMenuItem>
+              {isAdmin(me) && <DropdownMenuItem asChild><Link to="/users" onClick={onGo}><Users />Benutzer</Link></DropdownMenuItem>}
+              {isAdmin(me) && <DropdownMenuItem asChild><Link to="/settings" onClick={onGo}><Settings2 />Einstellungen</Link></DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={logout}><LogOut />Abmelden</DropdownMenuItem>
             </DropdownMenuContent>

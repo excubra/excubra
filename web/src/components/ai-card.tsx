@@ -13,11 +13,13 @@ import { Waiting } from "@/components/waiting"
 import { actorName } from "@/lib/audit"
 import { get, post, type SiteAI } from "@/lib/api"
 import { count } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 // The AI's assessment of a site (ADR-0019): it reads the situation and says what
 // matters; nothing here executes anything.
 export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string }) {
   const qc = useQueryClient()
+  const admin = useAdmin()
   const q = useQuery({ queryKey: ["site-ai", siteId], queryFn: () => get<SiteAI>(`/api/sites/${siteId}/ai`), refetchInterval: (query) => (query.state.data?.busy ? 5_000 : 60_000) })
   const m = useMutation({
     mutationFn: () => post(`/api/sites/${siteId}/ai/assess`),
@@ -35,7 +37,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
       <Card>
         <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={"h-6 " + riskCls(b.Risk)}>{level(b.Risk)}Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
           hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}
-          action={!d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">Anbieter einrichten</Link></Button> : d.scope !== "facts" ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
+          action={!admin && (!d.available || d.scope !== "facts") ? null : !d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">Anbieter einrichten</Link></Button> : d.scope !== "facts" ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
             : <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || d.busy}>{d.busy && <Spinner />}{d.busy ? "liest …" : "Jetzt einschätzen"}</Button>} />
         {b ? (
           <CardContent className="flex flex-col gap-4">

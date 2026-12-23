@@ -26,11 +26,13 @@ import { Waiting } from "@/components/waiting"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
 import { sealFor } from "@/lib/seal"
 import { fmtDateTime } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 // The connector tab of a device: what the box reads through the device's API,
 // and the dialog that seals a credential to the box before anything leaves the browser.
 export function ConnectorPanel({ deviceId }: { deviceId: string }) {
   const qc = useQueryClient()
+  const admin = useAdmin()
   const q = useQuery({ queryKey: ["device-connectors", deviceId], queryFn: () => get<DeviceConnectors>(`/api/devices/${deviceId}/connectors`), refetchInterval: 30_000 })
   const d = q.data
   const refresh = () => { qc.invalidateQueries({ queryKey: ["device-connectors", deviceId] }); qc.invalidateQueries({ queryKey: ["me"] }) }
@@ -45,9 +47,9 @@ export function ConnectorPanel({ deviceId }: { deviceId: string }) {
       {d.connectors.length === 0 && (
         <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Plug /></EmptyMedia><EmptyTitle className="flex items-center gap-2">Noch kein Konnektor<Hint>Die Box liest das Gerät dann über seine API: Status, Version, Lizenz. Das geht mit {d.kinds.map((k) => k.label).join(", ")}. Zugangsdaten werden hier im Browser für die Box versiegelt, der Server kann sie nicht lesen.</Hint></EmptyTitle>
           {!d.box ? <EmptyDescription>Am Standort steht keine Box.</EmptyDescription> : !d.sealKey && <EmptyDescription>Die Box ist zu alt dafür und braucht ein Update.</EmptyDescription>}</EmptyHeader>
-          <ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></Empty>
+          {admin && <ConnectDialog d={d} deviceId={deviceId} onDone={refresh} />}</Empty>
       )}
-      {d.connectors.length > 0 && <div className="flex justify-end"><ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></div>}
+      {admin && d.connectors.length > 0 && <div className="flex justify-end"><ConnectDialog d={d} deviceId={deviceId} onDone={refresh} /></div>}
       {d.connectors.map((c) => <ConnectorCard key={c.id} c={c} d={d} deviceId={deviceId} pending={act.isPending} onAct={(path, form) => act.mutate({ path, form })} onDone={refresh} />)}
     </div>
   )
@@ -68,14 +70,14 @@ const METRIC_LABEL: Record<string, (v: number) => string> = {
 }
 
 function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: ConnectorView; d: DeviceConnectors; deviceId: string; pending: boolean; onAct: (path: string, form?: Record<string, string>) => void; onDone: () => void }) {
-  const st = CLASS_LABEL[c.class]
+  const st = CLASS_LABEL[c.class], admin = useAdmin()
   const [gone, setGone] = useState(false)
   const metrics = Object.entries(c.metrics).filter(([k]) => METRIC_LABEL[k]).sort(([a], [b]) => a.localeCompare(b))
   return (
     <Card className={c.class === "failed" ? "border-destructive/40" : ""}>
       <CardHead title={<>{c.kindLabel}<span className="font-mono text-sm font-normal wrap-anywhere text-muted-foreground">{c.url}</span></>} badge={<Badge variant="outline" className={st.cls}>{st.label}</Badge>}
         sub={c.lastAt ? <>Gelesen <Ago t={c.lastAt} />, alle {Math.round(c.intervalS / 60)} min</> : "Wartet auf die erste Lesung"}
-        action={<>
+        action={admin && <>
           {!c.tlsFingerprint && c.seenFingerprint && <Button size="sm" variant="outline" title={c.seenFingerprint} onClick={() => onAct(`/api/connectors/${c.id}/pin`)} disabled={pending}><ShieldCheck />Zertifikat bestätigen</Button>}
           <ConnectDialog d={d} deviceId={deviceId} onDone={onDone} existing={c} />
           <DropdownMenu>

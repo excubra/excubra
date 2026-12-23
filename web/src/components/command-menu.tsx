@@ -4,11 +4,12 @@ import { useQuery } from "@tanstack/react-query"
 import { Box, Building2, MapPin, Monitor, Radar } from "lucide-react"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { failText, get, type SearchHit } from "@/lib/api"
+import { needsAdmin, useAdmin } from "@/lib/role"
 
 const icons: Record<string, typeof Box> = { tenant: Building2, site: MapPin, device: Monitor, host: Radar, box: Box }
 const labels: Record<string, string> = { tenant: "Kunden", site: "Standorte", device: "Geräte", host: "Beobachtet", box: "Boxen" }
 
-const PAGES = [["/", "Übersicht"], ["/sites", "Standorte"], ["/tenants", "Kunden"], ["/events", "Ereignisse"], ["/findings", "Prävention"], ["/boxes", "Boxen"], ["/updates", "Updates"], ["/maintenance", "Wartung"], ["/keys", "Neue Box"], ["/webhooks", "Webhooks"], ["/tokens", "API-Tokens"], ["/users", "Benutzer"], ["/audit", "Audit-Log"], ["/settings", "Einstellungen"]]
+const PAGES = [["/", "Übersicht"], ["/sites", "Standorte"], ["/tenants", "Kunden"], ["/events", "Ereignisse"], ["/findings", "Prävention"], ["/boxes", "Boxen"], ["/updates", "Updates"], ["/maintenance", "Wartung"], ["/keys", "Neue Box"], ["/webhooks", "Webhooks"], ["/tokens", "API-Tokens"], ["/users", "Benutzer"], ["/audit", "Audit-Log"], ["/settings", "Einstellungen"], ["/account", "Mein Zugang"]]
 
 // The server searches: a hit may match by an address or a MAC the list does not show, so
 // nothing here filters what it found. Only the pages are matched on the spot.
@@ -16,11 +17,12 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
   const [q, setQ] = useState("")
   const [debounced, setDebounced] = useState("")
   const navigate = useNavigate()
+  const admin = useAdmin()
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 150); return () => clearTimeout(t) }, [q])
   const hits = useQuery({ queryKey: ["search", debounced], queryFn: () => get<SearchHit[]>("/api/search", { q: debounced }), enabled: debounced.length >= 2, refetchInterval: false })
   const groups = new Map<string, SearchHit[]>()
   for (const h of hits.data ?? []) groups.set(h.kind, [...(groups.get(h.kind) ?? []), h])
-  const pages = PAGES.filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase()))
+  const pages = PAGES.filter(([to, label]) => (admin || !needsAdmin(to)) && label.toLowerCase().includes(q.trim().toLowerCase()))
   const go = (href: string) => { onOpenChange(false); setQ(""); navigate(href) }
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange} title="Suche" description="Kunden, Standorte, Geräte, Boxen" className="sm:max-w-xl">

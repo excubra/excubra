@@ -50,6 +50,8 @@ type apiErr struct {
 
 type meData struct {
 	User    string    `json:"user"`
+	Person  string    `json:"person"`
+	Role    string    `json:"role"` // the app hides what this role may not do; the server refuses it (routes.go)
 	CSRF    string    `json:"csrf"`
 	Version string    `json:"version"`
 	Now     string    `json:"now"`
@@ -67,7 +69,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r)
 	d := meData{CSRF: sess.CSRF, Version: version.Version, Now: s.Now().In(s.Loc).Format(time.RFC3339), Secure: s.Secure, Map: s.mapConfig(r), Pins: s.pinsFor(r), Nav: s.navCounts(r.Context()), Operator: operator.Name(r.Context(), s.Store)}
 	if u := userFrom(r); u != nil {
-		d.User = u.Name
+		d.User, d.Person, d.Role = u.Name, u.Person, u.Role
 	}
 	writeJSON(w, http.StatusOK, d)
 }
@@ -774,31 +776,6 @@ func (s *Server) apiWebhooks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"targets": rows, "failed": d.Failed, "tenants": d.Tenants})
 }
 
-type userRowAPI struct {
-	ID           string     `json:"id"`
-	Name         string     `json:"name"`
-	TOTP         bool       `json:"totp"`
-	Disabled     bool       `json:"disabled"`
-	Locked       bool       `json:"locked"`
-	LockedUntil  *time.Time `json:"lockedUntil"`
-	FailedLogins int        `json:"failedLogins"`
-	CreatedAt    time.Time  `json:"createdAt"`
-}
-
-func (s *Server) apiUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := s.Store.Users(r.Context())
-	if err != nil {
-		s.fail(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	now := s.Now()
-	rows := make([]userRowAPI, 0, len(users))
-	for _, u := range users {
-		rows = append(rows, userRowAPI{ID: u.ID, Name: u.Name, TOTP: u.TOTPSecret != "", Disabled: u.Disabled, Locked: u.LockedUntil != nil && u.LockedUntil.After(now), LockedUntil: u.LockedUntil, FailedLogins: u.FailedLogins, CreatedAt: u.CreatedAt})
-	}
-	writeJSON(w, http.StatusOK, rows)
-}
-
 func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
 	limit := 200
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 2000 {
@@ -866,7 +843,7 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 	if err != nil {
 		return nil, err
 	}
-	users, err := s.Store.Users(ctx)
+	users, err := s.Store.UserNames(ctx) // also who is gone: the log goes on naming them
 	if err != nil {
 		return nil, err
 	}
@@ -904,8 +881,8 @@ func (s *Server) auditNames(ctx context.Context) (func(id string) (name, href st
 		}
 		known[b.ID] = target{firstNonEmpty(name, b.ID), "/boxes/" + b.ID}
 	}
-	for _, u := range users {
-		known[u.ID] = target{u.Name, "/users"}
+	for id, name := range users {
+		known[id] = target{name, "/users"}
 	}
 	for _, h := range hooks {
 		known[h.ID] = target{h.Name, "/webhooks"}

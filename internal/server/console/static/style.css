@@ -359,6 +359,12 @@ body.login { display: grid; place-items: center; background: var(--bg); }
 .login-card .steps span.done { background: var(--ok-line); }
 .login-card .field { margin: .7rem 0; }
 .login-card input.code { font: 500 26px/1.2 var(--mono); letter-spacing: .18em; text-align: center; height: 56px; }
+.login-card input.key { font-family: var(--mono); font-size: 13px; }
+.login-card input[readonly] { color: var(--fg-2); }
+.login-card .qr { display: block; width: 208px; height: 208px; margin: 0 auto 10px; border-radius: var(--radius); }
+.login-card details { font-size: 13px; color: var(--fg-2); }
+.login-card summary { cursor: pointer; text-align: center; }
+.login-card details code { display: block; margin-top: 8px; font: 500 14px/1.6 var(--mono); color: var(--fg); text-align: center; word-spacing: .2em; }
 .login-card .flash { margin: 0 0 10px; }
 .login-card .hint { text-align: center; margin-top: 12px; }
 .login-card .hint a { color: var(--fg-2); }

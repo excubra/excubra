@@ -6,6 +6,7 @@ import { Hint } from "@/components/hint"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { post } from "@/lib/api"
+import { useAdmin } from "@/lib/role"
 
 const UMLAUTS: Record<string, string> = { ä: "ae", ö: "oe", ü: "ue", ß: "ss" }
 
@@ -18,9 +19,11 @@ export function slugOf(name: string): string {
 function CreateNamed({ trigger, title, prefix, path, placeholder, invalidate, to }: { trigger: ReactNode; title: string; prefix: string; path: string; placeholder: string; invalidate: string[][]; to: (id: string) => string }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
+  const admin = useAdmin()
   const [name, setName] = useState("")
   const [own, setOwn] = useState<string | null>(null)
   const slug = own ?? slugOf(name)
+  if (!admin) return null
   return (
     <FormDialog trigger={trigger} title={title} submit="Anlegen" ready={!!name.trim() && !!slug} onOpen={() => { setName(""); setOwn(null) }}
       onSubmit={async () => {

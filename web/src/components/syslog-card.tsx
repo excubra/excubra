@@ -18,8 +18,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { OnOff } from "@/components/status"
 import { get, post, type SiteSyslog, type SyslogSender } from "@/lib/api"
 import { count, n } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 const mb = (bytes: number) => (bytes < 1e6 ? "unter 1" : n(Math.round(bytes / 1e6)))
 
@@ -29,6 +31,7 @@ const mb = (bytes: number) => (bytes < 1e6 ? "unter 1" : n(Math.round(bytes / 1e
 export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: string }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["site-syslog", siteId], queryFn: () => get<SiteSyslog>(`/api/sites/${siteId}/syslog`), refetchInterval: 15_000 })
+  const admin = useAdmin()
   const [drop, setDrop] = useState(false)
   const [keep, setKeep] = useState("")
   const [cap, setCap] = useState("")
@@ -54,7 +57,7 @@ export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: str
     <Card>
       <CardHead icon={ScrollText} title="Geräte-Logs" badge={d.enabled && <Badge variant="outline" className={cls}>{state}</Badge>}
         hint={<><p>Firewall, Switch oder Telefonanlage schicken ihre Meldungen per Syslog an die Box. Lesen kann sie nur, wer sich hier anmeldet. Die KI bekommt sie nie.</p><p>Jede Zeile steht am Gerät unter „Logs“.</p></>}
-        action={<>
+        action={!admin ? !d.enabled && <OnOff on={false} /> : <>
           <FormDialog trigger={<Button size="icon-sm" variant="ghost" aria-label="Aufbewahrung einstellen"><Settings2 /></Button>} title="Aufbewahrung der Geräte-Logs" hint="Gilt für alle Standorte des Kunden. Was älter ist, wird gelöscht. Ist die Tagesmenge erreicht, werden bis Mitternacht (UTC) keine Zeilen mehr gespeichert. In der nächtlichen Sicherung sind Geräte-Logs nicht enthalten." submit="Speichern"
             onOpen={() => { setKeep(String(d.keepDays)); setCap(String(d.capMb)) }}
             onSubmit={async () => { const x = await post(`/api/tenants/${tenantId}/syslog`, { keep, cap }); done(); return x }}>
@@ -93,7 +96,7 @@ export function SyslogCard({ siteId, tenantId }: { siteId: string; tenantId: str
           {dropped && <Fact k={<span className="flex items-center gap-1.5">Verworfen<Hint><p>Über der Tagesmenge: mehr als {n(d.capMb)} MB am Tag für diesen Kunden. Am Gerät weniger schicken oder die Menge erhöhen.</p><p>Zu schnell: ein Gerät schickt dauerhaft mehr als 100 Zeilen in der Sekunde.</p><p>Vom vollen Puffer: Die Leitung war zu lange weg.</p></Hint></span>}><span className={d.dropped.over ? "text-destructive" : ""}>heute {dropped}</span></Fact>}
           {d.dropped.refused > 0 && <Fact k="Abgewiesen">{n(d.dropped.refused)} von außerhalb des Netzes</Fact>}
           <Fact k="Aufbewahrung"><span className="flex flex-wrap items-center gap-x-2">{count(d.keepDays, "Tag", "Tage")}, heute {mb(d.used)} von {n(d.capMb)} MB
-            {!d.enabled && <Confirm title="Gespeicherte Zeilen löschen?" action="Löschen" onConfirm={() => m.mutate({ enabled: "0", drop: "1" })} trigger={<Button size="xs" variant="outline"><Trash2 />Löschen</Button>}>Alle Geräte-Logs dieses Standorts. Das lässt sich nicht zurücknehmen.</Confirm>}
+            {admin && !d.enabled && <Confirm title="Gespeicherte Zeilen löschen?" action="Löschen" onConfirm={() => m.mutate({ enabled: "0", drop: "1" })} trigger={<Button size="xs" variant="outline"><Trash2 />Löschen</Button>}>Alle Geräte-Logs dieses Standorts. Das lässt sich nicht zurücknehmen.</Confirm>}
           </span></Fact>
         </>}
       </CardContent>}

@@ -86,14 +86,14 @@ func (s *Server) alarmView(ctx context.Context) (alarmView, error) {
 }
 
 // withAlarm answers for a server without the service, which is only one in a test.
-func (s *Server) withAlarm(h http.HandlerFunc) http.Handler {
-	return s.auth(func(w http.ResponseWriter, r *http.Request) {
+func (s *Server) withAlarm(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		if s.Alarm == nil {
 			s.flashErr(w, r, "Alarme gibt es auf diesem Server nicht.", "/settings")
 			return
 		}
 		h(w, r)
-	})
+	}
 }
 
 // alarmDone answers a change: with the reason when it was refused, otherwise with an

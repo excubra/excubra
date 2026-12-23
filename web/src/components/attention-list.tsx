@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Sign, type Icon } from "@/components/sign"
 import { Ago } from "@/components/clock"
 import { failText, type Attention } from "@/lib/api"
+import { needsAdmin, useAdmin } from "@/lib/role"
 
 const KIND_LABEL: Record<string, string> = { host_down: "ausgefallen", box_silent: "Box schweigt", box_unassigned: "Box ohne Standort", connector_failed: "Konnektor liest nicht", blocklist_stale: "veraltet", alarm_failing: "kommt nicht an", lifesign_failing: "kommt nicht an" }
 
@@ -19,6 +20,7 @@ const KIND_ICON: Record<string, Icon> = { host_down: Unplug, box_silent: WifiOff
 // listed but muted; the server drops the acknowledgement when the problem ends.
 export function AttentionCard({ items, onChanged }: { items: Attention[]; onChanged: () => void }) {
   const [ack, setAck] = useState<AckTarget[]>([])
+  const admin = useAdmin()
   if (items.length === 0) return null
   const open = items.filter((a) => !a.ack)
   const target = (a: Attention): AckTarget => ({ kind: a.kind, id: a.id, since: a.since, title: `${a.name}: ${KIND_LABEL[a.kind] ?? a.kind}` })
@@ -32,7 +34,7 @@ export function AttentionCard({ items, onChanged }: { items: Attention[]; onChan
             <Sign icon={KIND_ICON[a.kind] ?? AlertTriangle} tone={a.ack ? "plain" : "bad"} className="size-10 [&>svg]:size-5" />
             <div className="min-w-0 flex-1">
               {/* the whole tile is the link; the button beside it keeps its own click */}
-              <Link to={a.href} className="block truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50">{a.name}</Link>
+              {admin || !needsAdmin(a.href) ? <Link to={a.href} className="block truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50">{a.name}</Link> : <span className="block truncate font-medium">{a.name}</span>}
               <div className="truncate text-xs text-muted-foreground">{KIND_LABEL[a.kind] ?? a.kind} <Ago t={a.since} /></div>
               <div className="truncate text-xs text-muted-foreground">{a.tenant ? `${a.tenant} · ${a.site}` : a.detail}</div>
               {a.ack && <div className="truncate text-xs text-muted-foreground">{a.ack.actor}{a.ack.note ? `: „${a.ack.note}“` : ""}</div>}

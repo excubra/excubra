@@ -11,7 +11,7 @@ import (
 const usage = `usage: excubra server <command> [flags]
 
   run                       start the server (default)
-  user   add|passwd|disable|enable|list
+  user   add <login> [--role admin|techniker] | passwd | reset | disable | enable <login> | role <login> <role> | list
   key    new [--count N] [--note text] [--expires-days D]
   token  new --name X [--tenants a,b] | list | revoke <id>
   source add --site S --name X --address A | list   (an application that reports itself)

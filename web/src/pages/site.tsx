@@ -44,6 +44,7 @@ import { PinButton } from "@/components/pin-button"
 import { Waiting } from "@/components/waiting"
 import { get, post, type DeviceCard, type HostCard, type Me, type SiteData } from "@/lib/api"
 import { count, fmtClock, fmtShort, share } from "@/lib/format"
+import { useAdmin } from "@/lib/role"
 
 const quiet = { className: "hidden md:table-cell" }
 
@@ -56,6 +57,7 @@ export default function SitePage() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["site", id, range], queryFn: () => get<SiteData>(`/api/sites/${id}`, { range }) })
   const me = useQuery({ queryKey: ["me"], queryFn: () => get<Me>("/api/me") })
+  const admin = useAdmin()
   const [view, setView] = useState<"table" | "cards">(() => (localStorage.getItem("ex0.devview") as "table" | "cards") || "table")
   const [kind, setKind] = useState("all")
   const [ticked, setTicked] = useState<string[]>([])
@@ -107,7 +109,7 @@ export default function SitePage() {
   const blind = d.Monitored > 0 && !online // nobody is looking, whatever the last state was
   const noBox = !d.Box && (
     <Empty className="border py-8"><EmptyHeader><EmptyMedia variant="icon"><Radar /></EmptyMedia><EmptyTitle>Noch keine Box an diesem Standort</EmptyTitle></EmptyHeader>
-      <div className="flex flex-wrap justify-center gap-2"><Button size="sm" asChild><Link to="/keys"><Plus />Neue Box</Link></Button><Button size="sm" variant="outline" asChild><Link to="/boxes">Vorhandene zuordnen</Link></Button></div></Empty>
+      {admin && <div className="flex flex-wrap justify-center gap-2"><Button size="sm" asChild><Link to="/keys"><Plus />Neue Box</Link></Button><Button size="sm" variant="outline" asChild><Link to="/boxes">Vorhandene zuordnen</Link></Button></div>}</Empty>
   )
   return (
     <>
@@ -117,7 +119,7 @@ export default function SitePage() {
         actions={<><PinButton kind="site" id={d.Site.ID} me={me.data} />{d.Box && <TaskMenu path={`/api/sites/${id}/tasks`} onDone={refresh} />}<MaintenanceDialog scope="site" targetId={d.Site.ID} targetName={d.Site.Name} onDone={refresh} trigger={<Button variant="outline" size="sm"><Wrench />Wartung</Button>} /></>} />
 
       <StatGrid>
-        <StatCard icon={Box} label="Box" value={d.Box ? (online ? "online" : held ? (held === "maintenance" ? "Wartung" : "Ruhezeit") : "schweigt") : "keine"} tone={d.Box && !held ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : "zuordnen"} />
+        <StatCard icon={Box} label="Box" value={d.Box ? (online ? "online" : held ? (held === "maintenance" ? "Wartung" : "Ruhezeit") : "schweigt") : "keine"} tone={d.Box && !held ? (online ? "ok" : "bad") : undefined} to={d.Box ? `/boxes/${d.Box.ID}` : "/boxes"} line={d.Box ? <>gemeldet <Ago t={d.Box.State.LastHeartbeat} /></> : admin && "zuordnen"} />
         <StatCard icon={MonitorSmartphone} label="Geräte" value={d.Devices?.length ?? 0} active={tab === "netz"} onClick={() => setTab("netz")} line={d.Kinds?.length ? <span className="flex items-center gap-3">{[...d.Kinds].sort((a, b) => b.N - a.N).slice(0, 4).map((k) => <span key={k.Key} className="flex items-center gap-1 tabular-nums" title={`${k.N} ${k.Label}`}><KindIcon kind={k.Key} className="size-3.5" />{k.N}</span>)}</span> : "noch keine"} />
         <StatCard icon={Eye} bar={d.Monitored ? watched({ up: d.Up, down: d.Down, quiet: d.Quiet, total: d.Monitored, blind }) : undefined} label={d.Down ? "Ausgefallen" : "Beobachtet"} value={d.Down || d.Monitored} tone={d.Down ? "bad" : d.Monitored && d.Up === d.Monitored && online ? "ok" : undefined} active={tab === "ueberwachung"} onClick={() => setTab("ueberwachung")}
           line={blind ? "niemand prüft" : !d.Monitored ? "noch nichts" : `${d.Up} von ${d.Monitored} erreichbar${d.Quiet ? `, ${d.Quiet} in Ruhezeit` : d.Maint ? `, ${d.Maint} in Wartung` : d.Unknown ? `, ${d.Unknown} offen` : ""}`} />

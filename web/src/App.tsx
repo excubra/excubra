@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactElement } from "react"
 import { Routes, Route, useLocation } from "react-router"
 import { useQuery } from "@tanstack/react-query"
 import { Toaster } from "@/components/ui/sonner"
@@ -12,6 +12,7 @@ import { Clock } from "@/components/clock"
 import { Crash } from "@/components/crash"
 import { StaleNotice } from "@/components/stale-notice"
 import { ApiError, failText, get, setCSRF, type Me } from "@/lib/api"
+import { isAdmin } from "@/lib/role"
 import OverviewPage from "@/pages/overview"
 import TenantsPage from "@/pages/tenants"
 import SitesPage from "@/pages/sites"
@@ -33,6 +34,8 @@ import WebhooksPage from "@/pages/webhooks"
 import TokensPage from "@/pages/tokens"
 import UsersPage from "@/pages/users"
 import AuditPage from "@/pages/audit"
+import AccountPage from "@/pages/account"
+import AdminOnly from "@/pages/admin-only"
 import NotFound from "@/pages/not-found"
 
 export default function App() {
@@ -59,6 +62,7 @@ export default function App() {
     return <div className="flex h-svh items-center justify-center text-muted-foreground">{me.error ? failText(me.error) : <><Spinner /> <span className="ml-2">Konsole lädt …</span></>}</div>
   }
 
+  const only = (page: ReactElement) => (isAdmin(me.data) ? page : <AdminOnly />)
   return (
     <TooltipProvider>
     <SidebarProvider>
@@ -88,13 +92,14 @@ export default function App() {
               <Route path="/boxes/:id" element={<BoxPage />} />
               <Route path="/updates" element={<UpdatesPage />} />
               <Route path="/findings" element={<FindingsPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings" element={only(<SettingsPage />)} />
               <Route path="/maintenance" element={<MaintenancePage />} />
-              <Route path="/keys" element={<KeysPage />} />
-              <Route path="/webhooks" element={<WebhooksPage />} />
-              <Route path="/tokens" element={<TokensPage />} />
-              <Route path="/users" element={<UsersPage />} />
+              <Route path="/keys" element={only(<KeysPage />)} />
+              <Route path="/webhooks" element={only(<WebhooksPage />)} />
+              <Route path="/tokens" element={only(<TokensPage />)} />
+              <Route path="/users" element={only(<UsersPage />)} />
               <Route path="/audit" element={<AuditPage />} />
+              <Route path="/account" element={<AccountPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes></Crash>
           </div>

@@ -368,8 +368,8 @@ func TestMaintenanceTargetsTokensUsers(t *testing.T) {
 		t.Fatal("revoked token still resolves")
 	}
 
-	must(t, s.CreateUser(ctx, User{ID: "usr_1", Name: "jeremia", PasswordHash: "ph", TOTPSecret: "ts", CreatedAt: t0}))
-	if err := s.CreateUser(ctx, User{ID: "usr_2", Name: "jeremia", PasswordHash: "ph", TOTPSecret: "ts", CreatedAt: t0}); err == nil {
+	must(t, s.CreateUser(ctx, User{ID: "usr_1", Name: "jeremia", Role: UserAdmin, PasswordHash: "ph", TOTPSecret: "ts", CreatedAt: t0}))
+	if err := s.CreateUser(ctx, User{ID: "usr_2", Name: "jeremia", Role: UserAdmin, PasswordHash: "ph", TOTPSecret: "ts", CreatedAt: t0}); err == nil {
 		t.Fatal("duplicate user name accepted")
 	}
 	lock := t0.Add(15 * time.Minute)
