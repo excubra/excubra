@@ -47,12 +47,17 @@ type Forwards struct {
 	List  []Forward
 	Total int      // more than the list has when it was cut
 	Part  []string // the parts of the question that got no answer
-	// Refused: the device said no, which is a right the token lacks.
-	Refused bool
+	// Rights are the areas of the firewall's admin profile that the token may not read,
+	// where the device said no to a part.
+	Rights []string
 }
 
-// forwardParts are the parts of a reading that decide about forwards.
-var forwardParts = []string{"virtual ips", "policies", "virtual ip groups", "addresses", "services", "zones", "central nat"}
+// forwardParts are the parts of a reading that decide about forwards, and forwardRight
+// is the area of an admin profile that gives each.
+var (
+	forwardParts = []string{"virtual ips", "policies", "virtual ip groups", "addresses", "services", "zones", "central nat"}
+	forwardRight = map[string]string{"zones": "Network", "central nat": "System"} // all others: Firewall
+)
 
 // IsForwardPart says whether an unread part, or a line of "problems" about it, belongs
 // to the forwards.
@@ -72,8 +77,10 @@ func ForwardsOf(facts map[string]any) Forwards {
 	}
 	problems, _ := facts["problems"].([]any)
 	for _, p := range problems {
-		if s, _ := p.(string); IsForwardPart(s) && strings.HasSuffix(s, "refused the credential") {
-			out.Refused = true
+		s, _ := p.(string)
+		part, _, _ := strings.Cut(s, ": ")
+		if right := firstNonEmpty(forwardRight[part], "Firewall"); IsForwardPart(s) && strings.HasSuffix(s, "refused the credential") && !slices.Contains(out.Rights, right) {
+			out.Rights = append(out.Rights, right)
 		}
 	}
 	rows, ok := facts["port_forwards"].([]any)

@@ -27,7 +27,7 @@ func TestForwardRulesOnWhatTheReaderReports(t *testing.T) {
 		t.Fatal(err)
 	}
 	fw := ForwardsOf(doc.Facts)
-	if !fw.Known || fw.Refused || len(fw.Part) != 0 || len(fw.List) != 13 || fw.Total != 13 {
+	if !fw.Known || len(fw.Rights) != 0 || len(fw.Part) != 0 || len(fw.List) != 13 || fw.Total != 13 {
 		t.Fatalf("forwards: %+v", fw)
 	}
 	var got []Finding
@@ -215,12 +215,12 @@ func TestSameDoor(t *testing.T) {
 
 // A right the token lacks is told apart from a firewall that had a bad moment.
 func TestForwardsSayWhatIsMissing(t *testing.T) {
-	no := ForwardsOf(facts(t, `{"port_forwards":[],"_unread":["policies","licenses"],"problems":["policies: device refused the credential","licenses: HTTP 500 from /x"]}`))
+	no := ForwardsOf(facts(t, `{"port_forwards":[],"_unread":["policies","addresses","zones","licenses"],"problems":["policies: device refused the credential","addresses: device refused the credential","zones: device refused the credential","licenses: HTTP 500 from /x"]}`))
 	bad := ForwardsOf(facts(t, `{"_unread":["virtual ips"],"problems":["virtual ips: HTTP 500 from /x","licenses: device refused the credential"]}`))
-	if !no.Refused || strings.Join(no.Part, ",") != "policies" || !no.Known {
+	if strings.Join(no.Rights, ",") != "Firewall,Network" || strings.Join(no.Part, ",") != "policies,addresses,zones" || !no.Known {
 		t.Errorf("refused: %+v", no)
 	}
-	if bad.Refused || strings.Join(bad.Part, ",") != "virtual ips" || bad.Known {
+	if len(bad.Rights) != 0 || strings.Join(bad.Part, ",") != "virtual ips" || bad.Known {
 		t.Errorf("failed: %+v", bad)
 	}
 }

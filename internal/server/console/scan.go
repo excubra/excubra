@@ -58,6 +58,8 @@ type scanView struct {
 	Devices  int               `json:"devices"`  // devices with at least one service
 	Findings int               `json:"findings"` // open findings from the scan
 	WAN      *wanView          `json:"wan"`      // nil until an outpost looked
+
+	Published *publishedView `json:"published"` // what the site's firewall says it publishes, nil when none told us
 }
 
 type wanView struct {
@@ -143,6 +145,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	v.Published = s.publishedCount(ctx, site.TenantID, siteID)
 	if wan.IP != "" || wan.Last != nil {
 		v.WAN = wan
 	}
