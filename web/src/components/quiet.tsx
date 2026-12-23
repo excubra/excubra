@@ -34,7 +34,7 @@ export function WeekPicture({ week, kind, className }: { week: Week; kind: Quiet
         <div key={DAYS[i]} className="flex items-center gap-2">
           <span className="w-5 text-xs text-muted-foreground">{DAYS[i]}</span>
           <span className="relative flex h-3 flex-1 overflow-hidden rounded-[3px]">
-            {day.map((p) => <span key={p.from} className={p.inside === (kind !== "cut") ? "bg-primary" : "bg-muted-foreground/25"} style={{ flexGrow: p.to - p.from, flexBasis: 0 }} />)}
+            {day.map((p) => <span key={p.from} className={!week.length || p.inside === (kind !== "cut") ? "bg-primary" : "bg-muted-foreground/25"} style={{ flexGrow: p.to - p.from, flexBasis: 0 }} />)}
           </span>
         </div>
       ))}
