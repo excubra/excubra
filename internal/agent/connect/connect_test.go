@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -116,6 +117,39 @@ func TestFortiGateNamesWhatItDidNotAnswer(t *testing.T) {
 		}
 		if got := fmt.Sprint(facts["_unread"]); got != want {
 			t.Errorf("%q does not answer: unread %s, want %s", path, got, want)
+		}
+	}
+}
+
+// A firewall with so many tunnels that its facts pass the bound: the runner sends a
+// note that they are missing, and from that note no finding may be taken for settled.
+func TestFactsAboveTheBoundSettleNothing(t *testing.T) {
+	srv := fakeFortiGate(t, 812)
+	defer srv.Close()
+	whole := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, rq *http.Request) {
+		if rq.URL.Path != "/api/v2/monitor/vpn/ipsec" {
+			whole.ServeHTTP(w, rq)
+			return
+		}
+		var tunnels []map[string]any
+		for i := range 160 {
+			name := fmt.Sprintf("filiale-%03d", i)
+			tunnels = append(tunnels, map[string]any{"name": name, "comments": "VPN: " + name + " (Muster GmbH)", "rgwy": fmt.Sprintf("198.51.100.%d", i), "proxyid": []map[string]any{{"p2name": name + "-lan", "status": "up", "incoming_bytes": 1234567890, "outgoing_bytes": 1234567890}}})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": tunnels})
+	})
+	r := testRunner()
+	r.ReadOnce(context.Background(), wire.ConnectorConfig{ID: "con_1", DeviceID: "dev_1", Kind: wire.ConnectorFortiGate, URL: srv.URL, Sealed: `{"token":"tok-1"}`, Version: "v1"})
+	rep, _ := r.Latest("con_1")
+	var facts map[string]any
+	if err := json.Unmarshal(rep.Facts, &facts); err != nil || !rep.OK || facts["_truncated"] != true {
+		t.Fatalf("this firewall is meant to be too much: %v %v", facts, err)
+	}
+	in := rules.Input{Kind: wire.ConnectorFortiGate, Facts: facts, Metrics: rep.Metrics}
+	for _, f := range []rules.Finding{{Rule: "fgt.admin_on_wan", Key: "wan1"}, {Rule: "fgt.license_expired", Key: "antivirus"}, {Rule: "fgt.forward_rdp", Key: "tcp/3389 wan1>192.0.2.10:3389"}} {
+		if !rules.Unread(in, f) {
+			t.Errorf("%s would close although nobody looked", f.Rule)
 		}
 	}
 }

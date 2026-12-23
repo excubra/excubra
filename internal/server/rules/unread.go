@@ -12,8 +12,12 @@ import (
 // The agent names those parts under "_unread" in the facts, "licenses" or
 // "disks@pve1". An older agent does not; of its readings this knows what
 // the facts say in other words: the state of the backups and of a storage, and the
-// members of a cluster that nobody counted.
+// members of a cluster that nobody counted. Facts above what a reading may carry come
+// as a note that they were too many, and that note judges nothing at all.
 func Unread(in Input, f Finding) bool {
+	if cut, _ := in.Facts["_truncated"].(bool); cut {
+		return true
+	}
 	if IsForward(f.Rule) {
 		return forwardUnread(in, f)
 	}
