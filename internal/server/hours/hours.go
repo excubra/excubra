@@ -168,7 +168,7 @@ func (w Week) Spans(from, to time.Time, loc *time.Location) []Span {
 			if b <= a {
 				end++
 			}
-			s := Span{time.Date(y, m, d+i, a/60, a%60, 0, 0, loc), time.Date(y, m, end, b/60, b%60, 0, 0, loc)}
+			s := Span{wall(time.Date(y, m, d+i, 0, a, 0, 0, time.UTC), loc, false), wall(time.Date(y, m, end, 0, b, 0, 0, time.UTC), loc, true)}
 			if s.From.Before(from) {
 				s.From = from
 			}
@@ -192,6 +192,35 @@ func (w Week) Spans(from, to time.Time, loc *time.Location) []Span {
 		out = append(out, s)
 	}
 	return out
+}
+
+// wall is the moment a clock in loc shows what c shows in UTC. In the autumn night a
+// time comes twice: a range begins with the first and ends with the last. In spring one
+// does not come at all: the moment of the change stands for it.
+func wall(c time.Time, loc *time.Location, last bool) time.Time {
+	t := time.Date(c.Year(), c.Month(), c.Day(), c.Hour(), c.Minute(), 0, 0, loc)
+	offset := func(t time.Time) time.Duration {
+		_, seconds := t.Zone()
+		return time.Duration(seconds) * time.Second
+	}
+	from, to := t.ZoneBounds() // between them the clock is not changed; zero: never
+	switch past := t.Sub(c) + offset(t); {
+	case past > 0:
+		return from
+	case past < 0:
+		return to
+	}
+	if !last && !from.IsZero() {
+		if first := c.Add(-offset(from.Add(-time.Second))); first.Before(from) {
+			return first.In(loc)
+		}
+	}
+	if last && !to.IsZero() {
+		if second := c.Add(-offset(to)); !second.Before(to) {
+			return second.In(loc)
+		}
+	}
+	return t
 }
 
 // Covers says whether t is inside the timetable.
