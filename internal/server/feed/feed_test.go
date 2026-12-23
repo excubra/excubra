@@ -124,6 +124,22 @@ func TestAnEmptyAnswerForgetsNothing(t *testing.T) {
 	}
 }
 
+// A person reads the date as they write it, and a newer line only when there is one.
+func TestAnEndedLineReadsLikeASentence(t *testing.T) {
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	s := New(nil, nil)
+	s.Now = func() time.Time { return now }
+	svc := []rules.Service{{Port: 80, Proto: "tcp", Product: "Apache", Version: "2.2.15"}}
+	s.Put(&Product{Slug: "apache-http-server", FetchedAt: now, Cycles: []Cycle{{Cycle: "2.2", Latest: "2.2.34", EOL: "2017-07-11"}}})
+	if got := s.Findings(svc, now); len(got) != 1 || !strings.Contains(got[0].Detail, "seit 11.07.2017 ") || !strings.HasSuffix(got[0].Detail, "Auf eine gepflegte Version wechseln.") {
+		t.Errorf("without a newer line: %+v", got)
+	}
+	s.Put(&Product{Slug: "apache-http-server", FetchedAt: now, Cycles: []Cycle{{Cycle: "2.4", Latest: "2.4.66", EOL: false}, {Cycle: "2.2", Latest: "2.2.34", EOL: "2017-07-11"}}})
+	if got := s.Findings(svc, now); len(got) != 1 || !strings.HasSuffix(got[0].Detail, "Auf eine gepflegte Version wechseln (aktuell 2.4.66).") {
+		t.Errorf("with a newer line: %+v", got)
+	}
+}
+
 func TestIISVersionNamesTheWindowsServer(t *testing.T) {
 	now := time.Date(2026, 9, 12, 12, 0, 0, 0, time.UTC)
 	s := New(nil, nil)
