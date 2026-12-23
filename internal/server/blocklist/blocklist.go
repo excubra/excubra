@@ -30,9 +30,10 @@ import (
 
 // Sources and settings.
 //
-// abuse.ch hands its lists to who holds an Auth-Key — free, one per account, at
-// auth.abuse.ch — and wants the key in the path of the download; {key} is
-// where it goes. The addresses that needed none answer "410 Gone" since
+// abuse.ch hands its lists to who holds an Auth-Key — one per account, at
+// auth.abuse.ch; free for non-commercial use, commercial use may need a
+// subscription — and wants the key in the path of the download; {key} is where
+// it goes. The addresses that needed none answer "410 Gone" since
 // 22.10.2026 (ADR-0020, amendment of 2026-11-11). The two files below are the
 // ones its public documentation names. The lists of host names alone are
 // described behind the login; an operator who has them can set them instead,
@@ -55,7 +56,7 @@ const (
 )
 
 // ErrNoKey says that a source wants the Auth-Key and none is set.
-var ErrNoKey = errors.New("abuse.ch gives its lists only to who holds an Auth-Key (free, at auth.abuse.ch); none is set")
+var ErrNoKey = errors.New("abuse.ch gives its lists only to who holds an Auth-Key (from auth.abuse.ch); none is set")
 
 var authKeyOK = regexp.MustCompile(`^[A-Za-z0-9]{16,128}$`)
 

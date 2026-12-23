@@ -99,8 +99,11 @@ on at the time, so nothing depended on the list; the next site that turned its
 sensor on would have worked with a list three weeks old, and nobody would have
 known.
 
-abuse.ch now hands its lists only to who holds an **Auth-Key** — free, one per
-account, at auth.abuse.ch — and wants the key in the path of the download.
+abuse.ch now hands its lists only to who holds an **Auth-Key** — one per
+account, at auth.abuse.ch — and wants the key in the path of the download. By
+abuse.ch's terms the key is free for non-commercial use; commercial use may need
+a subscription. Which of the two an installation is, its operator settles with
+abuse.ch; EX0 only stores the key it is given.
 
 1. **The key is a setting** (`dns.abusech_key`), typed once in the console
    under Einstellungen → DNS-Blockliste and never shown again. Saving it

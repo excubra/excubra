@@ -131,14 +131,14 @@ function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; 
             <Field id="dns-extra" label="Eine je Zeile" hint="Unterdomains zählen mit."><Textarea id="dns-extra" rows={8} spellCheck={false} value={own} onChange={(e) => setOwn(e.target.value)} placeholder="schaedling.example" className="font-mono" /></Field>
           </FormDialog>
           <FormDialog trigger={setup(hasKey)} title="Auth-Key von abuse.ch" submit="Speichern und laden" ready={!!key} onOpen={() => setKey("")} onSubmit={() => send({ key })}>
-            <Button asChild variant="outline" className="justify-self-start"><a href="https://auth.abuse.ch/" target="_blank" rel="noreferrer"><ExternalLink />Kostenlosen Key holen</a></Button>
-            <Field id="abusech-key" label="Auth-Key"><SecretInput id="abusech-key" value={key} onChange={setKey} stored={hasKey} /></Field>
+            <Button asChild variant="outline" className="justify-self-start"><a href="https://auth.abuse.ch/" target="_blank" rel="noreferrer"><ExternalLink />Key bei abuse.ch holen</a></Button>
+            <Field id="abusech-key" label="Auth-Key" hint="Für nicht-kommerzielle Nutzung ist der Key frei. Gewerbliche Nutzung kann ein Abonnement brauchen; es gelten die Bedingungen von abuse.ch."><SecretInput id="abusech-key" value={key} onChange={setKey} stored={hasKey} /></Field>
             {hasKey && <RemoveSecret title="Auth-Key entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/dns", form: { clear: "1" } })}>Die Liste wird dann nicht mehr aktualisiert.</RemoveSecret>}
           </FormDialog>
         </>} />
       <CardContent className="text-sm text-muted-foreground">
         {status.domains > 0 ? <>{n(status.domains)} Domains, Stand <Ago t={status.fetchedAt} /></> : "Noch keine Liste geladen."}
-        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein kostenloser Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
+        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
       </CardContent>
     </Card>
   )
