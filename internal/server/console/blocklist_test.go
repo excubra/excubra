@@ -52,6 +52,9 @@ func TestTheBlocklistKeyAndAListThatStoppedComing(t *testing.T) {
 		}
 		return body
 	}
+	if body := settings(); !strings.Contains(body, `"sensors":0`) {
+		t.Fatalf("nobody works with the list: %s", body)
+	}
 	if body := settings(); !strings.Contains(body, `"hasKey":false`) || !strings.Contains(body, `"needsKey":true`) || !strings.Contains(body, "auth.abuse.ch") {
 		t.Fatalf("without a key the settings say what is missing: %s", body)
 	}

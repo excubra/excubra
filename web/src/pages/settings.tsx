@@ -30,7 +30,7 @@ export default function SettingsPage() {
   const qa = useQuery({ queryKey: ["settings-ai"], queryFn: () => get<{ available: boolean; settings?: AISettings }>("/api/settings/ai") })
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
-  const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean }>("/api/settings/dns") })
+  const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean; sensors?: number }>("/api/settings/dns") })
   const qx = useQuery({ queryKey: ["settings-outside"], queryFn: () => get<{ allPorts: boolean }>("/api/settings/outside") })
   const qo = useQuery({ queryKey: ["settings-operator"], queryFn: () => get<{ name: string; max: number }>("/api/settings/operator") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
@@ -41,7 +41,7 @@ export default function SettingsPage() {
       <PageHeader crumbs={[{ label: "Einstellungen" }]} title="Einstellungen" />
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
         {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
-        {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} onSaved={saved("settings-dns")} />}
+        {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} sensors={dn.sensors ?? 0} onSaved={saved("settings-dns")} />}
         {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
         {qx.data && <OutsideCard allPorts={qx.data.allPorts} onSaved={saved("settings-outside")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
@@ -117,17 +117,18 @@ function NetbirdCard({ s, onSaved }: { s: NetbirdSettings; onSaved: () => void }
   )
 }
 
-function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; extra: string; hasKey: boolean; onSaved: () => void }) {
+function DNSCard({ status, extra, hasKey, sensors, onSaved }: { status: BlocklistStatus; extra: string; hasKey: boolean; sensors: number; onSaved: () => void }) {
   const [own, setOwn] = useState(extra)
   const [key, setKey] = useState("")
   const run = useRun(onSaved)
   const failing = status.needsKey || status.lastError !== ""
+  const urgent = status.stale && sensors > 0 // a list nobody uses may be as old as it likes
   const mine = extra.split(/\s+/).filter(Boolean).length
   // The list reloads with the save, so what it says about the source is news either way.
   const send = async (form: Record<string, string>) => { try { return await post("/api/settings/dns", form) } finally { onSaved() } }
   return (
-    <Card className={status.stale ? "ring-destructive/40" : ""}>
-      <CardHead icon={ListX} title="DNS-Blockliste" badge={status.stale ? <StateBadge cls="bad" label={status.domains > 0 ? "veraltet" : "keine Liste"} /> : status.domains > 0 && !failing ? <StateBadge cls="ok" label="aktuell" /> : null}
+    <Card className={urgent ? "ring-destructive/40" : ""}>
+      <CardHead icon={ListX} title="DNS-Blockliste" badge={sensors === 0 ? <Badge variant="secondary">kein DNS-Sensor an</Badge> : urgent ? <StateBadge cls="bad" label={status.domains > 0 ? "veraltet" : "keine Liste"} /> : status.domains > 0 && !failing ? <StateBadge cls="ok" label="aktuell" /> : null}
         hint="Bekannte Schad-Domains von abuse.ch (URLhaus, ThreatFox), täglich frisch, dazu eigene. Die DNS-Sensoren der Boxen melden oder blocken sie."
         action={<>
           <FormDialog trigger={<Button size="sm" variant="outline">Eigene Domains{mine > 0 && <Badge variant="secondary">{mine}</Badge>}</Button>} title="Eigene Domains" submit="Speichern" onOpen={() => setOwn(extra)} onSubmit={() => send({ extra: own })}>
@@ -141,7 +142,7 @@ function DNSCard({ status, extra, hasKey, onSaved }: { status: BlocklistStatus; 
         </>} />
       <CardContent className="text-sm text-muted-foreground">
         {status.domains > 0 ? <>{n(status.domains)} Domains, Stand <Ago t={status.fetchedAt} /></> : "Noch keine Liste geladen."}
-        {status.needsKey ? <p className="mt-1 text-destructive">Es fehlt ein Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (status.stale ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
+        {status.needsKey ? <p className={"mt-1 " + (urgent ? "text-destructive" : "")}>Es fehlt ein Auth-Key von abuse.ch.</p> : failing && <p className={"mt-1 " + (urgent ? "text-destructive" : "")}>Letzter Versuch <Ago t={status.triedAt} />: {status.lastError}</p>}
       </CardContent>
     </Card>
   )

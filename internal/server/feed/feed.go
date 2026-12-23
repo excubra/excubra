@@ -369,7 +369,7 @@ func (s *Service) Findings(services []rules.Service, now time.Time) []rules.Find
 			if v.EOLDate != "" {
 				since = "seit " + v.EOLDate + " "
 			}
-			out = append(out, rules.Finding{Rule: "version.eol", Key: key, Severity: rules.High, Title: name + " hat kein Support mehr",
+			out = append(out, rules.Finding{Rule: "version.eol", Key: key, Severity: rules.High, Title: name + " hat keinen Support mehr",
 				Detail: fmt.Sprintf("Die Release-Linie %s von %s wird %snicht mehr gepflegt: keine Sicherheitsupdates, bekannte Lücken bleiben offen. Auf eine gepflegte Version wechseln (aktuell %s).", v.Cycle, svc.Product, since, orDash(latestOf(s, slug))), Evidence: ev})
 		case "eol_soon":
 			out = append(out, rules.Finding{Rule: "version.eol_soon", Key: key, Severity: rules.Medium, Title: name + " verliert bald den Support",

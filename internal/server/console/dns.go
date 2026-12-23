@@ -122,7 +122,18 @@ func (s *Server) apiDNSSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	extra, _ := s.Store.Setting(r.Context(), blocklist.SettingExtra)
 	key, _ := s.Store.Setting(r.Context(), blocklist.SettingAuthKey)
-	writeJSON(w, http.StatusOK, map[string]any{"available": true, "status": s.Blocklist.Status(), "extra": extra, "hasKey": key != ""})
+	sites, err := s.Store.Sites(r.Context(), "")
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	sensors := 0 // an old list matters where a sensor works with it
+	for _, st := range sites {
+		if st.DNSEnabled {
+			sensors++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "status": s.Blocklist.Status(), "extra": extra, "hasKey": key != "", "sensors": sensors})
 }
 
 func (s *Server) dnsSettingsSave(w http.ResponseWriter, r *http.Request) {

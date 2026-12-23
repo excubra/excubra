@@ -40,6 +40,7 @@ const RULES: [RegExp, keyof typeof KINDS][] = [
   [/^app\.hr_/, "staff"],
   [/^app\.downloads/, "leak"],
   [/^app\.silent/, "down"],
+  [/^app\.(updates|restart)/, "old"],
   [/tfa|admin_timeout|^app\./, "login"],
   [/backup/, "backup"],
   [/disk|zfs|storage/, "disk"],
