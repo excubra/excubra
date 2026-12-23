@@ -27,6 +27,8 @@ var (
 	ErrSyslogBad = errors.New("core: not a batch")
 	// ErrSyslogFull: the server's disk is nearly full. The box keeps the batch.
 	ErrSyslogFull = errors.New("core: too little room on the server's disk")
+	// ErrBoxTooOld: the agent of the site's box does not know device logs.
+	ErrBoxTooOld = errors.New("the box is too old for device logs and needs an update first")
 )
 
 const (
@@ -142,6 +144,25 @@ func (e *Engine) SyslogDiskLow() bool {
 	free, known := e.DiskFree()
 	return known && free < syslogMinFree
 }
+
+// LogsPossible refuses to switch device logs on for a box that is too old: it would
+// begin to collect with some later update, without anybody thinking of it (ADR-0030).
+func LogsPossible(ctx context.Context, st *store.Store, siteID string) error {
+	boxes, err := st.Boxes(ctx, siteID)
+	if err != nil {
+		return err
+	}
+	for _, b := range boxes {
+		if b.RevokedAt == nil && TooOldForLogs(b) {
+			return ErrBoxTooOld
+		}
+	}
+	return nil
+}
+
+// TooOldForLogs reports whether a box has reported, and nothing about device logs: an
+// agent that knows them says so even while they are off.
+func TooOldForLogs(b store.Box) bool { return b.Syslog == nil && b.AgentVersion != "" }
 
 // SetSiteSyslog switches a site's device logs; the box picks it up with its next
 // config pull. Switching off with drop deletes what is there.

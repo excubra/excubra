@@ -294,7 +294,7 @@ func statusFor(err error) int {
 	if errors.Is(err, store.ErrNotFound) {
 		return http.StatusNotFound
 	}
-	if errors.Is(err, core.ErrOutpost) {
+	if errors.Is(err, core.ErrOutpost) || errors.Is(err, core.ErrBoxTooOld) {
 		return http.StatusConflict
 	}
 	return http.StatusInternalServerError

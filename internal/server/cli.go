@@ -539,6 +539,9 @@ func siteCmd(args []string) error {
 		if on != site.SyslogEnabled {
 			since := site.SyslogSince
 			if on {
+				if err := core.LogsPossible(ctx, st, rest[1]); err != nil {
+					return err
+				}
 				since = now
 			}
 			if err := st.SetSiteSyslog(ctx, rest[1], on, since); err != nil {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/installer"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -84,7 +85,7 @@ func (s *Server) apiSiteSyslog(w http.ResponseWriter, r *http.Request) {
 	}
 	if box != nil {
 		v.HasBox, v.Report, v.AgentVersion = true, box.Syslog, box.AgentVersion
-		v.TooOld = box.Syslog == nil && box.AgentVersion != ""
+		v.TooOld = core.TooOldForLogs(*box)
 		v.Address = boxLANAddress(box)
 		if box.Syslog != nil {
 			if h, p, err := net.SplitHostPort(box.Syslog.Listening); err == nil {
@@ -149,6 +150,12 @@ func (s *Server) siteSyslogSet(w http.ResponseWriter, r *http.Request) {
 	if enabled && r.PostForm.Get("consent") != "1" {
 		s.flashErr(w, r, "Geräte-Logs enthalten personenbezogene Daten. Ohne Einwilligung des Kunden bleiben sie aus.", back)
 		return
+	}
+	if enabled {
+		if err := core.LogsPossible(r.Context(), s.Store, siteID); err != nil {
+			s.fail(w, r, err, statusFor(err))
+			return
+		}
 	}
 	if err := s.Engine.SetSiteSyslog(r.Context(), siteID, enabled, drop, actor(r)); err != nil {
 		s.fail(w, r, err, statusFor(err))

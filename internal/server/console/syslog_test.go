@@ -61,9 +61,16 @@ func TestDeviceLogsInTheConsole(t *testing.T) {
 	if status, body := f.postJSON(api, url.Values{"enabled": {"1"}}, f.csrf); status != 400 || !strings.Contains(body, "Einwilligung") {
 		t.Fatalf("without consent: %d %s", status, body)
 	}
+	// nor for a box whose agent does not know it: a later update would begin to collect
+	if status, body := f.postJSON(api, url.Values{"enabled": {"1"}, "consent": {"1"}}, f.csrf); status != 409 || !strings.Contains(body, "zu alt") {
+		t.Fatalf("with an old agent: %d %s", status, body)
+	}
 	if site, _ := f.st.Site(ctx, "site_x"); site.SyslogEnabled {
 		t.Fatal("it is on")
 	}
+	now := time.Now().UTC()
+	_, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "0.22.0", OS: "linux", Arch: "amd64"}, Syslog: &wire.SyslogReport{}})
+	must(t, err)
 	if status, body := f.postJSON(api, url.Values{"enabled": {"1"}, "consent": {"1"}}, f.csrf); status != 200 {
 		t.Fatalf("on: %d %s", status, body)
 	}
@@ -71,11 +78,10 @@ func TestDeviceLogsInTheConsole(t *testing.T) {
 		t.Fatalf("without the token: %d", status)
 	}
 
-	// the box has an agent that can do it, and its firewall does not
-	now := time.Now().UTC()
+	// the agent listens, and the box's firewall does not let the devices through
 	hb := wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "0.22.0", OS: "linux", Arch: "amd64"}, Box: wire.BoxInfo{LANIP: "192.168.1.9"},
 		Syslog: &wire.SyslogReport{Listening: "192.168.1.9:514", Blocked: true, Received: 3, Limited: 2}}
-	_, err := f.eng.Heartbeat(ctx, box, hb)
+	_, err = f.eng.Heartbeat(ctx, box, hb)
 	must(t, err)
 	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:00:5e:00:53:01", IP: "192.168.1.1", Hostname: "firewall.lan", LastSeen: now}, now)
 	must(t, err)

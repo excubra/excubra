@@ -279,6 +279,9 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error, status 
 	if errors.Is(err, core.ErrOutpost) {
 		msg = "Ein Außenposten tut das nicht in dem Netz, in dem er steht."
 	}
+	if errors.Is(err, core.ErrBoxTooOld) {
+		msg = "Die Box ist dafür zu alt und braucht zuerst ein Update."
+	}
 	if wantsJSON(r) {
 		writeJSON(w, status, apiErr{Error: msg})
 		return
