@@ -1058,7 +1058,13 @@ func scanToken(sc interface{ Scan(...any) error }) (APIToken, error) {
 		return t, err
 	}
 	t.CreatedAt, t.LastUsedAt, t.RevokedAt = parseTS(created), parseTSP(used), parseTSP(revoked)
-	return t, json.Unmarshal([]byte(tenants), &t.Tenants)
+	if err := json.Unmarshal([]byte(tenants), &t.Tenants); err != nil {
+		return t, err
+	}
+	for i, id := range t.Tenants { // "ten_a, ten_b" was stored with its blank up to v0.21.5, and matched nobody
+		t.Tenants[i] = strings.TrimSpace(id)
+	}
+	return t, nil
 }
 
 // CreateAPIToken stores a token (hash only).

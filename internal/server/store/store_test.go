@@ -837,3 +837,21 @@ func TestBackupSurvivesAnInterruptedRun(t *testing.T) {
 		t.Fatalf("left behind: %v", left)
 	}
 }
+
+// Up to v0.21.5 a token for "ten_a, ten_b" was stored with the blank, and the second
+// customer answered 403 for ever.
+func TestAnOldTokenKnowsItsCustomers(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	ctx := context.Background()
+	if err := st.CreateAPIToken(ctx, APIToken{ID: "tok_a", Name: "CRM", TokenHash: "h", Tenants: []string{"ten_a", " ten_b"}, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := st.APITokenByHash(ctx, "h")
+	if err != nil || len(tok.Tenants) != 2 || tok.Tenants[1] != "ten_b" {
+		t.Fatalf("%q %v", tok.Tenants, err)
+	}
+}
