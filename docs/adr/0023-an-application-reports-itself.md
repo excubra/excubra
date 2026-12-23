@@ -101,6 +101,9 @@ they judge grey, the rest plain. Findings of a source name their origin
 now. The `security.alert` event goes where webhooks go; for incidents at the CRM
 itself that is the watched system, so a direct channel follows in a decision of
 its own.
+*Amended 2026-12-23:* that decision is ADR-0029. A source that goes silent and a
+critical alert reach a person by mail or push, once somebody has added a recipient
+in the console.
 
 ## Rejected
 

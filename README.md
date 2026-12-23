@@ -10,11 +10,12 @@ twenty-server business, not the enterprise. A small box (a mini-PC, a Raspberry 
 SSD, or a container on the customer's hypervisor) sits in the customer's LAN and opens
 only outbound connections. It reports every minute that it is alive, checks that the
 systems in the LAN are reachable, knows every device in the network, and the server
-turns that into state transitions delivered to a CRM by webhook. On top of that, each
-switched per site: a throttled service scan inside and a look at the public address
-from outside, decoy ports that report who knocks, a DNS sensor, read-only connectors
-for firewalls, hypervisors and phone systems, remote access for the provider's
-technicians through the box, and a monthly report per customer.
+turns that into state transitions delivered to a CRM by webhook and, if you want, to
+people by mail or push. On top of that, each switched per site: a throttled service
+scan inside and a look at the public address from outside, decoy ports that report who
+knocks, a DNS sensor, read-only connectors for firewalls, hypervisors and phone
+systems, remote access for the provider's technicians through the box, and a monthly
+report per customer.
 
 The name: *excubiae* is Latin for the night watch. The zero is the promise — zero open
 ports at the customer, zero customer credentials in the centre, zero unsigned updates.
@@ -99,6 +100,25 @@ EXCUBRA_OVERLAY_KEY=/etc/excubra/console.key
 The pair is re-read when it changes, so a renewal costs no restart. The ingest is
 untouched: boxes pin our own CA there (ADR-0002), which is stronger for a channel
 we control on both ends.
+
+## Alarms
+
+Settings → Alarm in the console names the people who hear about an outage directly,
+without the CRM in between (ADR-0029). Nothing is sent until somebody is on the list.
+
+- **Push to a phone:** install the [ntfy](https://ntfy.sh) app, subscribe to a topic
+  with a long random name on a server of your choice, and enter the topic's URL.
+  Whoever knows the name of an open topic reads along, so messages name no customer
+  unless you say so.
+- **Mail:** enter a mail server once (STARTTLS or TLS, no exceptions), then addresses.
+  Take one that does not stand at a customer you watch.
+- **Sign of life:** this server cannot report its own outage. Create a check at any
+  dead-man's-switch service, or run one somewhere else, with a period of one minute
+  and about five minutes of grace, and enter its URL. EX0 calls it every minute for as
+  long as it really works.
+
+"Testnachricht" next to a name sends a test. A channel that fails turns red there and
+on the overview.
 
 ## Assistant
 
