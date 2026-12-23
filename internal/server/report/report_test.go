@@ -48,6 +48,9 @@ func month(t *testing.T) (*store.Store, *time.Location) {
 	must(t, st.CreateSite(ctx, store.Site{ID: "site_l", TenantID: "ten_m", Name: "Lager", CreatedAt: t0}))
 	must(t, st.CreateBox(ctx, store.Box{ID: "box_w", SiteID: "site_w", Name: "muster-box", HWID: "hw", CertSerial: "1", CertNotAfter: t0.Add(1000 * time.Hour), EnrolledAt: t0}))
 	must(t, st.UpdateBoxHeartbeat(ctx, "box_w", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
+	// a second one that nobody gave a name
+	must(t, st.CreateBox(ctx, store.Box{ID: "box_x7k2m9", SiteID: "site_w", HWID: "hw2", CertSerial: "2", CertNotAfter: t0.Add(1000 * time.Hour), EnrolledAt: t0}))
+	must(t, st.UpdateBoxHeartbeat(ctx, "box_x7k2m9", wire.Heartbeat{Agent: wire.AgentInfo{Version: "0.21.0"}}, t0))
 	for _, h := range []store.Host{
 		{ID: "hst_fs", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "fileserver", Address: "192.0.2.10", CreatedAt: t0},
 		{ID: "hst_fw", TenantID: "ten_m", SiteID: "site_w", BoxID: "box_w", Name: "firewall", Address: "192.0.2.1", CreatedAt: t0},
@@ -172,6 +175,29 @@ func TestMonthlyReport(t *testing.T) {
 	must(t, err)
 	if got != string(want) {
 		t.Fatalf("markdown differs from %s (go test ./internal/server/report -update):\n%s", path, got)
+	}
+}
+
+// The report goes to the customer: a box without a name is "EX0-Box" wherever it
+// is mentioned, never its id.
+func TestABoxWithoutANameShowsNoID(t *testing.T) {
+	st, loc := month(t)
+	ctx := context.Background()
+	since := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
+	for _, e := range []event.Event{event.New(event.BoxSilent, since.Add(5*time.Minute)), event.New(event.BoxBack, since.Add(40*time.Minute))} {
+		e.ID, e.TenantID, e.SiteID, e.BoxID, e.Since = "evt_"+string(e.Type), "ten_m", "site_w", "box_x7k2m9", &since
+		must(t, st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+	}
+	r, err := Build(ctx, st, "ten_m", "2026-11", loc, time.Date(2026, 12, 1, 7, 0, 0, 0, time.UTC))
+	must(t, err)
+	got := r.Markdown()
+	for _, want := range []string{"\nBox muster-box, EX0 0.21.0.\n", "\nEX0-Box, Version 0.21.0.\n", "\n| EX0-Box | 13.11. 10:00 | 13.11. 10:40 | 40 min |\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "box_") {
+		t.Errorf("a box id in the customer's report:\n%s", got)
 	}
 }
 

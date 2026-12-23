@@ -88,7 +88,7 @@ export default function ReportPage() {
           {r.sites.map((s) => (
             <section key={s.id} className="flex break-inside-avoid-page flex-col gap-3 border-t pt-4">
               <h2 className="font-medium">{s.name}</h2>
-              <p className="text-sm text-muted-foreground">{s.boxes?.length ? s.boxes.map((b) => `Box ${b.name || b.id}, EX0 ${b.version || "unbekannt"}`).join(" · ") : "Keine Box an diesem Standort."} · Wartungsfenster: {s.maintenance} · Neue Geräte im Netz: {s.newDevices}</p>
+              <p className="text-sm text-muted-foreground">{s.boxes?.length ? s.boxes.map((b) => (b.name ? `Box ${b.name}, EX0 ` : "EX0-Box, Version ") + (b.version || "unbekannt")).join(" · ") : "Keine Box an diesem Standort."} · Wartungsfenster: {s.maintenance} · Neue Geräte im Netz: {s.newDevices}</p>
               <h3 className="text-sm font-medium">Verfügbarkeit</h3>
               {s.hosts?.length ? <Table head={["System", "Adresse", "Verfügbarkeit", "Ausfälle", "Ausfallzeit"]} right={[2, 3, 4]} rows={s.hosts.map((h) => [<span key={h.id}>{h.name}{h.sinceDay && <span className="text-muted-foreground"> (seit {h.sinceDay})</span>}{h.hours && <span className="block text-xs text-muted-foreground">{h.hours}</span>}</span>, <span key="a" className="font-mono text-xs">{h.address}</span>, h.measured ? pct(h.uptime, true) : "nicht gemessen", h.outages, dur(h.down)])} /> : <p className="text-sm text-muted-foreground">Keine Systeme in der Überwachung.</p>}
               <h3 className="text-sm font-medium">Ausfälle</h3>

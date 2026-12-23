@@ -28,6 +28,7 @@ Wartungsfenster: 0 · Neue Geräte im Netz: 0
 ## Werk
 
 Box muster-box, EX0 0.21.0.
+EX0-Box, Version 0.21.0.
 
 ### Verfügbarkeit
 

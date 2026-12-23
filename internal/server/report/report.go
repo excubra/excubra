@@ -46,7 +46,12 @@ type Site struct {
 	SilentTotal Duration `json:"silentTotal"`
 }
 
-// Box is a box of the site as it stands when the report is made.
+// NoName is what a box without a name is called in the report. Its id means
+// something in the console and nothing to the customer who reads the paper.
+const NoName = "EX0-Box"
+
+// Box is a box of the site as it stands when the report is made; Name is empty
+// while nobody gave it one.
 type Box struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -215,7 +220,7 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 	names := map[string]string{}
 	for _, s := range r.Sites {
 		for _, b := range s.Boxes {
-			names[b.ID] = first(b.Name, b.ID)
+			names[b.ID] = first(b.Name, NoName)
 		}
 	}
 	for _, h := range hosts {
