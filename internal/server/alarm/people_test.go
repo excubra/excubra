@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/excubra/excubra/internal/secretbox"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -142,5 +143,30 @@ func TestSecretsStayWithTheirServer(t *testing.T) {
 	}
 	if err := l.svc.SaveSettings(ctx, Settings{Delay: 61}); err == nil {
 		t.Fatal("a delay of 61 minutes")
+	}
+}
+
+// What is secret about the alarms lies sealed in the database: without the server's key
+// nobody reads the mail password, a topic's token or the address of the watchdog.
+func TestSecretsAreSealed(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	ctx := t.Context()
+	box, err := secretbox.FromBytes([]byte("test key material"))
+	must(t, err)
+	l.st.Secrets = box
+	r, err := l.svc.SaveRecipient(ctx, Input{Name: "Anna", Channel: store.AlarmNtfy, Address: "https://push.example/ex0", Token: "tk_1"})
+	must(t, err)
+	must(t, l.svc.SaveMailServer(ctx, MailServer{Host: "post.example", Port: 587, TLS: "starttls", User: "ex0", From: "ex0@alarm.example"}, "geheim"))
+	must(t, l.svc.SaveLife(ctx, "https://watch.example/ping/abc"))
+	for key, part := range map[string]string{store.AlarmTokenSetting(r.ID): "tk_1", settingMail: "geheim", settingLife: "/ping/abc"} {
+		l.st.Secrets = box
+		if v, err := l.st.Setting(ctx, key); err != nil || !strings.Contains(v, part) {
+			t.Errorf("%s with the key: %q %v", key, v, err)
+		}
+		l.st.Secrets = nil
+		if v, err := l.st.Setting(ctx, key); err == nil {
+			t.Errorf("%s without the key: %q", key, v)
+		}
 	}
 }
