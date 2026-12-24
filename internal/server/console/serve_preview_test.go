@@ -193,6 +193,7 @@ func seedPreview(t *testing.T) *fixture {
 		}
 	}
 
+	seedSNMP(t, f, box, now)
 	seedAttack(t, f, box, append(seen, self), now)
 
 	// One point everybody knows about already.
