@@ -124,7 +124,8 @@ export default function DevicePage() {
             <CardContent className="flex flex-col gap-3">
               {dev.Hostname && dev.Hostname !== dev.Name && <Fact k="Nennt sich">{dev.Hostname}</Fact>}
               {dev.GuestRef?.startsWith("node/") && <Fact k="Proxmox-Knoten">{dev.GuestName}</Fact>}
-              {dev.GuestRef && !dev.GuestRef.startsWith("node/") && <Fact k="Gast">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Fact>}
+              {dev.GuestRef?.startsWith("unifi/") && <Fact k="In UniFi">{dev.GuestName}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "UniFi"}</Link></>}</Fact>}
+              {dev.GuestRef && !/^(node|unifi)\//.test(dev.GuestRef) && <Fact k="Gast">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Fact>}
               <Fact k="Adresse" mono>{dev.IP || "–"}</Fact>
               {doors.length > 0 && <Fact k={doors.some((x) => x.reach === "internet") ? "Aus dem Internet erreichbar über" : "Von außen erreichbar über"}><ExposedBy doors={doors} /></Fact>}
               {!src && <Fact k="MAC" mono>{dev.MAC || "–"}</Fact>}

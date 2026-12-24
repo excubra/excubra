@@ -303,7 +303,7 @@ export interface BackupsView {
   /** the token sees the whole server */
   sure: boolean
 }
-export interface KindMode { id: string; label: string; hint: string; why?: string; fields: string[]; commands?: string[]; optional?: string; extra?: string[] }
+export interface KindMode { id: string; label: string; hint: string; why?: string; fields: string[]; blank?: string[]; commands?: string[]; optional?: string; extra?: string[] }
 export interface KindOption { kind: string; label: string; fields: string[]; modes?: KindMode[] }
 export interface DeviceConnectors { box: BoxRow | null; sealKey: string; fingerprint: string; online: boolean; kinds: KindOption[]; connectors: ConnectorView[] }
 export interface FindingView {

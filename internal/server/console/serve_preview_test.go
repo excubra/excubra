@@ -142,6 +142,7 @@ func seedPreview(t *testing.T) *fixture {
 	seedPBS(t, f, box, "02:00:00:b4:c0:40", now)
 
 	seedFortiGate(t, f, box, "02:00:00:da:1c:4b", now)
+	seedUniFi(t, f, box, now)
 
 	// The daily scan: what the list for the customer is made of. The box is one of
 	// the devices asked and meets its own decoys (ADR-0018 §7).
