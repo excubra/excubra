@@ -292,7 +292,7 @@ func (f *fakeVMware) guest(id, name, host, ip string, last byte) map[string]stri
 		"name": name, "runtime.host": host, "runtime.powerState": "poweredOn", "runtime.connectionState": "connected", "summary.config.template": "false",
 		"summary.config.guestFullName": "Microsoft Windows Server 2016 or later (64-bit)", "guest.guestFullName": "Microsoft Windows Server 2022 (64-bit)", "guest.toolsRunningStatus": "guestToolsRunning", "guest.ipAddress": ip,
 		"guest.net": `<GuestNicInfo><network>LAN</network><ipAddress>` + ip + `</ipAddress><ipAddress>fe80::1</ipAddress><macAddress>` + mac + `</macAddress><connected>true</connected><deviceConfigId>4000</deviceConfigId></GuestNicInfo>` +
-			`<GuestNicInfo><ipAddress>172.17.0.1</ipAddress><macAddress>02:42:ac:11:00:02</macAddress><connected>true</connected><deviceConfigId>-1</deviceConfigId></GuestNicInfo>`,
+			`<GuestNicInfo><ipAddress>198.51.100.1</ipAddress><macAddress>02:00:5e:20:00:01</macAddress><connected>true</connected><deviceConfigId>-1</deviceConfigId></GuestNicInfo>`,
 		"config.hardware.device": `<VirtualDevice xsi:type="VirtualIDEController"><key>200</key></VirtualDevice><VirtualDevice xsi:type="VirtualVmxnet3"><key>4000</key><macAddress>` + mac + `</macAddress></VirtualDevice>`,
 	}
 	f.add("VirtualMachine", id, p)
@@ -439,7 +439,7 @@ func TestVMwareReadsAHost(t *testing.T) {
 
 	// nothing personal and no licence key: neither asked for nor passed on
 	b, _ := json.Marshal(facts)
-	for _, no := range []string{"AAAAA", "Muster von", "M. Muster", "intern", "172.17", "02:42", vmwTestUser + `"`} {
+	for _, no := range []string{"AAAAA", "Muster von", "M. Muster", "intern", "198.51.100.1", "02:00:5e:20", vmwTestUser + `"`} {
 		if strings.Contains(string(b), no) {
 			t.Errorf("%q is in the facts: %s", no, b)
 		}
