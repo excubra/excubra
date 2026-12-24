@@ -36,7 +36,7 @@ export function AttentionCard({ items, onChanged }: { items: Attention[]; onChan
               {/* the whole tile is the link; the button beside it keeps its own click */}
               {admin || !needsAdmin(a.href) ? <Link to={a.href} className="block truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-3 focus-visible:after:ring-ring/50">{a.name}</Link> : <span className="block truncate font-medium">{a.name}</span>}
               <div className="truncate text-xs text-muted-foreground">{KIND_LABEL[a.kind] ?? a.kind} seit <Ago t={a.since} bare /></div>
-              <div className={"text-xs text-muted-foreground " + (a.tenant ? "truncate" : "wrap-anywhere")}>{a.tenant ? `${a.tenant} · ${a.site}` : a.detail}</div>
+              <div className={"text-xs text-muted-foreground " + (a.tenant ? "truncate" : "wrap-anywhere")}>{a.tenant ? [a.tenant, a.site].filter(Boolean).join(" · ") : a.detail}</div>
               {a.ack && <div className="truncate text-xs text-muted-foreground">{a.ack.actor}{a.ack.note ? `: „${a.ack.note}“` : ""}</div>}
             </div>
             {a.ack

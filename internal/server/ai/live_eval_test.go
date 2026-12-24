@@ -209,6 +209,16 @@ var evalCases = []struct {
 		c.devs["neu"] = c.devs[""]
 		c.sig("neu", "arp_spoof", wire.Signal{IP: "192.168.1.1", Count: 6, Detail: "gateway 00:11:22:00:00:01 → 00:11:22:00:00:99"})
 	}},
+	{"a PC takes over IPv6 and tries the shares", []string{att}, func(c *scene) {
+		c.sig("PC-LAGER", "router6", wire.Signal{IP: "fe80::33", Count: 1, Detail: "dhcp"})
+		c.wait(4 * time.Minute)
+		c.sig("PC-LAGER", "canary", wire.Signal{Port: 445, Count: 6})
+	}},
+	{"a new box says it is an IPv6 router, by day", []string{unc, att}, func(c *scene) {
+		c.at("2026-12-03 10:20")
+		c.dev("speedport.ip", "192.168.1.141", "00:11:22:00:00:98", "Arcadyan", "2026-12-03 10:12")
+		c.sig("speedport.ip", "router6", wire.Signal{IP: "fe80::98", Count: 1, Detail: "router,dns"})
+	}},
 	{"the weekly inventory, explained", []string{too}, func(c *scene) {
 		c.dev("INV-SRV", "192.168.1.8", "00:11:22:00:00:08", "Hewlett Packard Enterprise", "2026-11-05 09:00")
 		c.watch("INV-SRV", "Inventarserver Lansweeper")
