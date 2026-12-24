@@ -10,7 +10,8 @@ CREATE TABLE ai_verdicts (
   seen_at        TEXT NOT NULL,              -- the first signal it is about was noticed
   retry_at       TEXT,                       -- not before, after an attempt that failed
   day            TEXT NOT NULL DEFAULT '',   -- the local day its attempts count for
-  attempts       INTEGER NOT NULL DEFAULT 0,
+  attempts       INTEGER NOT NULL DEFAULT 0, -- how often a model was asked; 0 where a provider turned the request away
+  unusable       INTEGER NOT NULL DEFAULT 0, -- how many of the answers were no use
   at             TEXT,                       -- when it ended
   verdict        TEXT NOT NULL DEFAULT '',   -- attack | unclear | tool
   summary        TEXT NOT NULL DEFAULT '',
@@ -32,3 +33,6 @@ CREATE TABLE ai_verdict_findings (
   PRIMARY KEY (verdict_id, finding_id, since)
 );
 CREATE INDEX ai_verdict_findings_finding ON ai_verdict_findings(finding_id);
+-- Whether a person typed a host's name. Watching a device takes over what it calls itself,
+-- and that is no word of ours: a model must not read it as one.
+ALTER TABLE hosts ADD COLUMN name_typed INTEGER NOT NULL DEFAULT 0;

@@ -116,15 +116,17 @@ func TestPastAcks(t *testing.T) {
 		{"ack", "finding/fnd_1", "zuerst"}, {"ack", "finding/fnd_1", "Inventarlauf"},
 		{"ack", "finding/fnd_2", "vertan"}, {"ack.undo", "finding/fnd_2", ""},
 		{"ack", "host/hst_1", "ein Host"}, {"ack", "finding/fnd_3", ""},
+		{"ack", "finding/fnd_1", ""},                                                                               // the next week, without a word
+		{"ack", "finding/fnd_4", "erklärt"}, {"ack", "finding/fnd_4", "vertan"}, {"ack.undo", "finding/fnd_4", ""}, // only the last one is taken back
 	} {
 		must(t, s.Audit(ctx, t0.Add(time.Duration(i)*time.Hour), "u", e.action, e.target, e.note))
 	}
 	got, err := s.PastAcks(ctx, t0)
 	must(t, err)
-	if len(got) != 2 || got["fnd_1"].Note != "Inventarlauf" || !got["fnd_1"].At.Equal(t0.Add(time.Hour)) || got["fnd_3"].At.IsZero() {
+	if len(got) != 3 || got["fnd_4"].Note != "erklärt" || got["fnd_1"].Note != "Inventarlauf" || !got["fnd_1"].At.Equal(t0.Add(time.Hour)) || got["fnd_3"].At.IsZero() {
 		t.Fatalf("%+v", got)
 	}
-	if got, _ := s.PastAcks(ctx, t0.Add(90*time.Minute)); len(got) != 1 {
+	if got, _ := s.PastAcks(ctx, t0.Add(7*time.Hour+30*time.Minute)); len(got) != 0 {
 		t.Fatalf("too old, but there: %+v", got)
 	}
 }

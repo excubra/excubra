@@ -201,8 +201,8 @@ func (s *Server) WatchDevices(ctx context.Context, siteID, actor string, picks [
 			if p.Behind != nil {
 				h.ParentID = parentID
 			}
-			if p.Name != "" {
-				h.Name = p.Name
+			if p.Name != "" && p.Name != h.Name {
+				h.Name, h.NameTyped = p.Name, false
 			}
 			if err := s.Engine.UpdateHost(ctx, h, actor); err != nil {
 				out.Failed = append(out.Failed, c.Name+": "+err.Error())

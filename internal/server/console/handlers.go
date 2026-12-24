@@ -648,7 +648,10 @@ func (s *Server) hostUpdate(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Nicht gespeichert: "+err.Error(), "/hosts/"+h.ID)
 		return
 	}
-	h.Name = strings.TrimSpace(r.PostForm.Get("name"))
+	if name := strings.TrimSpace(r.PostForm.Get("name")); name != h.Name {
+		dev, _ := s.Store.Device(ctx, h.DeviceID) // none is fine: then every name is typed
+		h.Name, h.NameTyped = name, typedName(name, dev)
+	}
 	h.Address = strings.TrimSpace(r.PostForm.Get("address"))
 	h.ParentID = strings.TrimSpace(r.PostForm.Get("parent_id"))
 	h.IsUplink = r.PostForm.Get("is_uplink") == "1"
@@ -1015,6 +1018,7 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.PostForm.Get("name"))
+	typed := typedName(name, dev)
 	if name == "" {
 		name = firstNonEmpty(dev.Hostname, dev.IP)
 	}
@@ -1026,7 +1030,7 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h := store.Host{ID: hostID, TenantID: dev.TenantID, SiteID: dev.SiteID, BoxID: box.ID, DeviceID: dev.ID, Name: name, Address: dev.IP,
-		MAC: dev.MAC, Vendor: dev.Vendor, IsUplink: r.PostForm.Get("is_uplink") == "1", Checks: checks, CreatedAt: s.Now()}
+		MAC: dev.MAC, Vendor: dev.Vendor, IsUplink: r.PostForm.Get("is_uplink") == "1", Checks: checks, CreatedAt: s.Now(), NameTyped: typed}
 	if h.Address == "" {
 		s.flashErr(w, r, "Gerät hat keine IP-Adresse; erst abwarten, bis eine gesehen wurde.", back)
 		return

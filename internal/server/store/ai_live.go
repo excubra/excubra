@@ -27,7 +27,8 @@ type AIVerdict struct {
 	SeenAt               time.Time
 	RetryAt              *time.Time
 	Day                  string
-	Attempts             int
+	Attempts             int // how often a model was asked; what a provider turned away does not count
+	Unusable             int // how many of the answers were no use
 	At                   *time.Time
 	Verdict              string // attack | unclear | tool
 	Summary              string
@@ -89,7 +90,7 @@ func (s *Store) JudgedIncidents(ctx context.Context, day string) (map[string]boo
 	return out, wrap("judged incidents", rows.Err())
 }
 
-const verdictCols = `id, tenant_id, site_id, state, seen_at, retry_at, day, attempts, at, verdict, summary, body, error, provider, model, prompt_bytes, duration_ms`
+const verdictCols = `id, tenant_id, site_id, state, seen_at, retry_at, day, attempts, unusable, at, verdict, summary, body, error, provider, model, prompt_bytes, duration_ms`
 
 func (s *Store) verdicts(ctx context.Context, q string, args ...any) ([]AIVerdict, error) {
 	rows, err := s.main.QueryContext(ctx, q, args...)
@@ -102,7 +103,7 @@ func (s *Store) verdicts(ctx context.Context, q string, args ...any) ([]AIVerdic
 		var v AIVerdict
 		var seen, body string
 		var retry, ended sql.NullString
-		if err := rows.Scan(&v.ID, &v.TenantID, &v.SiteID, &v.State, &seen, &retry, &v.Day, &v.Attempts, &ended, &v.Verdict, &v.Summary, &body, &v.Error, &v.Provider, &v.Model, &v.PromptBytes, &v.DurationMS); err != nil {
+		if err := rows.Scan(&v.ID, &v.TenantID, &v.SiteID, &v.State, &seen, &retry, &v.Day, &v.Attempts, &v.Unusable, &ended, &v.Verdict, &v.Summary, &body, &v.Error, &v.Provider, &v.Model, &v.PromptBytes, &v.DurationMS); err != nil {
 			_ = rows.Close()
 			return nil, wrap("ai verdicts", err)
 		}
@@ -165,10 +166,10 @@ func (s *Store) SaveAIVerdict(ctx context.Context, v AIVerdict) error {
 		return wrap("save ai verdict", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ai_verdicts (`+verdictCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO UPDATE SET state = excluded.state, retry_at = excluded.retry_at, day = excluded.day, attempts = excluded.attempts, at = excluded.at, verdict = excluded.verdict,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ai_verdicts (`+verdictCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET state = excluded.state, retry_at = excluded.retry_at, day = excluded.day, attempts = excluded.attempts, unusable = excluded.unusable, at = excluded.at, verdict = excluded.verdict,
 		summary = excluded.summary, body = excluded.body, error = excluded.error, provider = excluded.provider, model = excluded.model, prompt_bytes = excluded.prompt_bytes, duration_ms = excluded.duration_ms`,
-		v.ID, v.TenantID, v.SiteID, v.State, ts(v.SeenAt), tsp(v.RetryAt), v.Day, v.Attempts, tsp(v.At), v.Verdict, v.Summary, string(v.Body), v.Error, v.Provider, v.Model, v.PromptBytes, v.DurationMS); err != nil {
+		v.ID, v.TenantID, v.SiteID, v.State, ts(v.SeenAt), tsp(v.RetryAt), v.Day, v.Attempts, v.Unusable, tsp(v.At), v.Verdict, v.Summary, string(v.Body), v.Error, v.Provider, v.Model, v.PromptBytes, v.DurationMS); err != nil {
 		return wrap("save ai verdict", err)
 	}
 	for _, f := range v.Findings {
@@ -183,6 +184,14 @@ func (s *Store) SaveAIVerdict(ctx context.Context, v AIVerdict) error {
 func (s *Store) DeleteAIVerdict(ctx context.Context, id string) error {
 	_, err := s.main.ExecContext(ctx, `DELETE FROM ai_verdicts WHERE id = ?`, id)
 	return wrap("delete ai verdict", err)
+}
+
+// ForgetRejectedAIVerdicts drops the ones a provider turned away without asking a model
+// (a wrong key, a model it does not know), so that what is still going on gets its look
+// once that is repaired.
+func (s *Store) ForgetRejectedAIVerdicts(ctx context.Context) error {
+	_, err := s.main.ExecContext(ctx, `DELETE FROM ai_verdicts WHERE state = 'failed' AND attempts = 0`)
+	return wrap("forget rejected ai verdicts", err)
 }
 
 // PruneAIVerdicts forgets the ones seen before the cutoff.
@@ -216,8 +225,9 @@ type PastAck struct {
 
 // PastAcks returns the last acknowledgement of each finding since the given time, from the
 // audit log: the acknowledgement itself goes when a signal is quiet for a day, and what
-// explained it is worth knowing when the same thing begins again. One that was taken back
-// says nothing.
+// explained it is worth knowing when the same thing begins again. The last one with a note
+// counts, because whoever acknowledges the same thing every week explains it once. One that
+// was taken back says nothing.
 func (s *Store) PastAcks(ctx context.Context, since time.Time) (map[string]PastAck, error) {
 	const prefix = AckFinding + "/"
 	rows, err := s.main.QueryContext(ctx, `SELECT at, action, substr(target, ?), summary FROM audit_log WHERE action IN ('ack', 'ack.undo') AND target LIKE ? AND at >= ? ORDER BY id`, len(prefix)+1, prefix+"%", ts(since))
@@ -225,17 +235,28 @@ func (s *Store) PastAcks(ctx context.Context, since time.Time) (map[string]PastA
 		return nil, wrap("past acks", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]PastAck{}
+	all := map[string][]PastAck{}
 	for rows.Next() {
 		var at, action, id, note string
 		if err := rows.Scan(&at, &action, &id, &note); err != nil {
 			return nil, wrap("past acks", err)
 		}
-		if action == "ack" {
-			out[id] = PastAck{At: parseTS(at), Note: note}
-		} else {
-			delete(out, id)
+		if n := len(all[id]); action == "ack" {
+			all[id] = append(all[id], PastAck{At: parseTS(at), Note: note})
+		} else if n > 0 {
+			all[id] = all[id][:n-1]
 		}
 	}
-	return out, wrap("past acks", rows.Err())
+	if err := rows.Err(); err != nil {
+		return nil, wrap("past acks", err)
+	}
+	out := map[string]PastAck{}
+	for id, as := range all {
+		for _, a := range as {
+			if a.Note != "" || out[id].Note == "" {
+				out[id] = a
+			}
+		}
+	}
+	return out, nil
 }

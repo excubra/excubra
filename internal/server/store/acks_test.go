@@ -69,6 +69,30 @@ func TestAnAcknowledgementCoversWhatWasSeen(t *testing.T) {
 	}
 }
 
+// A finding keeps its id when the same thing begins again. An acknowledgement about the
+// earlier time says nothing about this one: neither that somebody has seen it, nor that it
+// got worse.
+func TestAnAckIsAboutOneTime(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	t0 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	f := Finding{ID: "fnd_1", TenantID: "ten_a", SiteID: "site_a", DeviceID: "dev_1", ConnectorID: "signal", Rule: "signal.canary", Key: "445", Severity: "high", Title: "x"}
+	must(t, s.UpsertFinding(ctx, f, t0))
+	_, err := s.ResolveQuietFindings(ctx, "signal", t0.Add(time.Hour), t0.Add(25*time.Hour))
+	must(t, err)
+	must(t, s.UpsertFinding(ctx, f, t0.Add(48*time.Hour)))
+	for since, want := range map[time.Time]int{t0: 0, t0.Add(48 * time.Hour): 1} { // a page from before, and one from now
+		must(t, s.SetAck(ctx, Ack{Kind: AckFinding, TargetID: "fnd_1", Since: since, Actor: "u", At: t0.Add(49 * time.Hour)}))
+		acks, err := s.Acks(ctx)
+		must(t, err)
+		lapsed, err := s.LapsedAcks(ctx)
+		must(t, err)
+		if len(acks) != want || len(lapsed) != 0 {
+			t.Fatalf("since %s: holds %v, lapsed %v", since, acks, lapsed)
+		}
+	}
+}
+
 // Acknowledgements from before 0028 take what the finding says on the day of the
 // upgrade as seen; other kinds and findings that are gone stay without.
 func TestOldAcknowledgementsGetTheirMeasure(t *testing.T) {
@@ -83,7 +107,7 @@ func TestOldAcknowledgementsGetTheirMeasure(t *testing.T) {
 	// back to the schema before 0028, with the acknowledgements of that time
 	for _, q := range []string{
 		`ALTER TABLE acks DROP COLUMN basis`, `DELETE FROM schema_version WHERE version = 28`,
-		`INSERT INTO acks (kind, target_id, since, actor, at) VALUES ('finding', 'fnd_1', 'x', 'u', 'x'), ('finding', 'fnd_2', 'x', 'u', 'x'), ('finding', 'fnd_gone', 'x', 'u', 'x'), ('host_down', 'host_1', 'x', 'u', 'x')`,
+		`INSERT INTO acks (kind, target_id, since, actor, at) VALUES ('finding', 'fnd_1', '` + ts(t0) + `', 'u', 'x'), ('finding', 'fnd_2', '` + ts(t0) + `', 'u', 'x'), ('finding', 'fnd_gone', 'x', 'u', 'x'), ('host_down', 'host_1', 'x', 'u', 'x')`,
 	} {
 		_, err := s.main.ExecContext(ctx, q)
 		must(t, err)

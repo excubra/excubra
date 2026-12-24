@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -171,6 +172,13 @@ func deviceName(dev store.Device) string {
 		return "Internet-Adresse " + dev.IP
 	}
 	return firstNonEmpty(cleanHostname(dev.Hostname), dev.GuestName, vendorShort(dev.Vendor), dev.IP, "nur IPv6")
+}
+
+// typedName says whether a name is a person's word for a device, not one of those the
+// device brings along. What a session names through the MCP is none either: it has it from
+// the device or from nobody (ADR-0025).
+func typedName(name string, dev store.Device) bool {
+	return name != "" && !slices.ContainsFunc([]string{dev.Hostname, dev.GuestName, deviceName(dev)}, func(own string) bool { return strings.EqualFold(name, own) })
 }
 
 // watchedNames is what the watched devices are called here, by device. That name wins

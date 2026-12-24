@@ -807,20 +807,20 @@ func (s *Store) SetDeviceIgnored(ctx context.Context, deviceID string, ignored b
 
 // ---- hosts ------------------------------------------------------------------------
 
-const hostCols = `id, tenant_id, site_id, box_id, device_id, name, address, mac, vendor, parent_id, is_uplink, checks, created_at, hours`
+const hostCols = `id, tenant_id, site_id, box_id, device_id, name, address, mac, vendor, parent_id, is_uplink, checks, created_at, hours, name_typed`
 
 func scanHost(sc interface{ Scan(...any) error }) (Host, error) {
 	var h Host
-	var uplink int
+	var uplink, typed int
 	var checks, created, week string
-	err := sc.Scan(&h.ID, &h.TenantID, &h.SiteID, &h.BoxID, &h.DeviceID, &h.Name, &h.Address, &h.MAC, &h.Vendor, &h.ParentID, &uplink, &checks, &created, &week)
+	err := sc.Scan(&h.ID, &h.TenantID, &h.SiteID, &h.BoxID, &h.DeviceID, &h.Name, &h.Address, &h.MAC, &h.Vendor, &h.ParentID, &uplink, &checks, &created, &week, &typed)
 	if err != nil {
 		return h, err
 	}
 	if h.Hours, err = hours.Parse(week); err != nil {
 		return h, fmt.Errorf("host %s: %w", h.ID, err)
 	}
-	h.IsUplink = uplink != 0
+	h.IsUplink, h.NameTyped = uplink != 0, typed != 0
 	h.CreatedAt = parseTS(created)
 	if err := json.Unmarshal([]byte(checks), &h.Checks); err != nil {
 		return h, fmt.Errorf("host %s checks: %w", h.ID, err)
@@ -834,8 +834,8 @@ func (s *Store) CreateHost(ctx context.Context, h Host) error {
 	if err != nil {
 		return wrap("create host", err)
 	}
-	_, err = s.main.ExecContext(ctx, `INSERT INTO hosts (`+hostCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		h.ID, h.TenantID, h.SiteID, h.BoxID, h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), ts(h.CreatedAt), h.Hours.String())
+	_, err = s.main.ExecContext(ctx, `INSERT INTO hosts (`+hostCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.ID, h.TenantID, h.SiteID, h.BoxID, h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), ts(h.CreatedAt), h.Hours.String(), boolInt(h.NameTyped))
 	return wrap("create host", err)
 }
 
@@ -879,8 +879,8 @@ func (s *Store) UpdateHost(ctx context.Context, h Host) error {
 	if err != nil {
 		return wrap("update host", err)
 	}
-	return s.exec1(ctx, "update host", `UPDATE hosts SET device_id = ?, name = ?, address = ?, mac = ?, vendor = ?, parent_id = ?, is_uplink = ?, checks = ? WHERE id = ?`,
-		h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), h.ID)
+	return s.exec1(ctx, "update host", `UPDATE hosts SET device_id = ?, name = ?, address = ?, mac = ?, vendor = ?, parent_id = ?, is_uplink = ?, checks = ?, name_typed = ? WHERE id = ?`,
+		h.DeviceID, h.Name, h.Address, h.MAC, h.Vendor, h.ParentID, boolInt(h.IsUplink), string(checks), boolInt(h.NameTyped), h.ID)
 }
 
 // SetHostHours stores when a host is meant to run; empty is always. UpdateHost leaves
@@ -1585,7 +1585,9 @@ func (s *Store) DeleteAck(ctx context.Context, kind, targetID string) error {
 
 // Acks returns every acknowledgement that holds, keyed by kind + "/" + target id.
 // One whose finding got worse since is not among them: the finding counts as open
-// again everywhere, and it is covered again if it eases back to what was seen.
+// again everywhere, and it is covered again if it eases back to what was seen. Nor is
+// one about an earlier time: a finding keeps its id when the same thing begins again,
+// and somebody may have acknowledged it from a page that was loaded before.
 func (s *Store) Acks(ctx context.Context) (map[string]Ack, error) {
 	return s.acks(ctx, func(a Ack) bool { return a.Lapsed == "" })
 }
@@ -1596,7 +1598,7 @@ func (s *Store) LapsedAcks(ctx context.Context) (map[string]Ack, error) {
 }
 
 func (s *Store) acks(ctx context.Context, want func(Ack) bool) (map[string]Ack, error) {
-	rows, err := s.main.QueryContext(ctx, `SELECT a.kind, a.target_id, a.since, a.actor, a.at, a.note, a.basis, COALESCE(f.severity, ''), COALESCE(f.evidence, '')
+	rows, err := s.main.QueryContext(ctx, `SELECT a.kind, a.target_id, a.since, a.actor, a.at, a.note, a.basis, COALESCE(f.severity, ''), COALESCE(f.evidence, ''), f.first_seen
 		FROM acks a LEFT JOIN findings f ON a.kind = '`+AckFinding+`' AND f.id = a.target_id`)
 	if err != nil {
 		return nil, wrap("acks", err)
@@ -1607,10 +1609,14 @@ func (s *Store) acks(ctx context.Context, want func(Ack) bool) (map[string]Ack, 
 		var a Ack
 		var f Finding
 		var since, at, basis, evidence string
-		if err := rows.Scan(&a.Kind, &a.TargetID, &since, &a.Actor, &at, &a.Note, &basis, &f.Severity, &evidence); err != nil {
+		var began sql.NullString
+		if err := rows.Scan(&a.Kind, &a.TargetID, &since, &a.Actor, &at, &a.Note, &basis, &f.Severity, &evidence, &began); err != nil {
 			return nil, wrap("acks", err)
 		}
 		a.Since, a.At = parseTS(since), parseTS(at)
+		if began.Valid && parseTS(began.String).Unix() != a.Since.Unix() {
+			continue
+		}
 		if basis != "" && json.Unmarshal([]byte(basis), &a.Basis) == nil {
 			f.Evidence = json.RawMessage(evidence)
 			a.Lapsed = a.Basis.worse(basisOf(f))

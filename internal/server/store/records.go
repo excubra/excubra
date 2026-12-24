@@ -325,6 +325,7 @@ type Host struct {
 	Checks    []wire.CheckConfig
 	CreatedAt time.Time
 	Hours     hours.Week // when it is meant to run; empty = always (ADR-0004)
+	NameTyped bool       // a person typed the name; otherwise it is what the device calls itself
 }
 
 // Maintenance is a window; Scope is tenant, site or host.

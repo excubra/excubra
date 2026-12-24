@@ -534,7 +534,7 @@ func TestAlertOverDaysOff(t *testing.T) {
 			if len(fs) != 1 {
 				t.Fatalf("findings: %+v", fs)
 			}
-			l.ack(store.AckFinding, fs[0].ID, time.Time{})
+			l.ack(store.AckFinding, fs[0].ID, fs[0].FirstSeen)
 		}
 		l.run(28 * time.Hour)
 		if fs, err := l.st.OpenFindings(t.Context(), "ten_a"); err != nil || len(fs) != 0 {
