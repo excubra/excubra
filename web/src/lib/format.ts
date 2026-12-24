@@ -29,6 +29,12 @@ export function fmtShort(t?: string | null): string {
   return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }) + " " + d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
 }
 
+/** "2026-11" as "November 2026". */
+export function monthName(month: string): string {
+  const [y, m] = month.split("-").map(Number)
+  return new Date(y, m - 1, 1).toLocaleDateString("de-DE", { month: "long", year: "numeric" })
+}
+
 /** A time soon to come: "07:00", with its day when that is not the next one. */
 export function fmtClock(t?: string | null): string {
   if (isZero(t)) return "auf Weiteres"

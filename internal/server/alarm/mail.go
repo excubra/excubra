@@ -51,9 +51,15 @@ func (s *Service) post(ctx context.Context, r store.AlarmRecipient, m message) e
 	if srv.Host == "" {
 		return errNoServer
 	}
+	return s.hand(ctx, srv, r.Address, m.mail(srv.From, r.Address))
+}
+
+// hand gives a mail to the mail server. Why it did not take it is said without the
+// password, the user and the address.
+func (s *Service) hand(ctx context.Context, srv mailAccess, to string, body []byte) error {
 	enc := base64.StdEncoding.EncodeToString
-	return failure(s.smtp(ctx, srv, r.Address, m.mail(srv.From, r.Address)),
-		srv.Password, enc([]byte(srv.Password)), enc([]byte("\x00"+srv.User+"\x00"+srv.Password)), r.Address, srv.User)
+	return failure(s.smtp(ctx, srv, to, body),
+		srv.Password, enc([]byte(srv.Password)), enc([]byte("\x00"+srv.User+"\x00"+srv.Password)), to, srv.User)
 }
 
 func (s *Service) smtp(ctx context.Context, srv mailAccess, to string, body []byte) error {

@@ -91,6 +91,16 @@ func shows(b *booking.Booked, looked map[string]bool) portalwire.Shows {
 		Points: slices.ContainsFunc(finders, func(id string) bool { return looked[id] && (has(id) || has("prevention")) })}
 }
 
+// Shows is what a customer sees of their own, here for whatever else reaches them.
+func (s *Service) Shows(ctx context.Context, t store.Tenant) (portalwire.Shows, error) {
+	booked, err := booking.Of(ctx, s.Store, t, s.Now())
+	if err != nil {
+		return portalwire.Shows{}, err
+	}
+	looked, err := booking.Looked(ctx, s.Store, t, s.Now())
+	return shows(booked, looked), err
+}
+
 func pack(b *booking.Booked) *portalwire.Package {
 	if b == nil {
 		return nil

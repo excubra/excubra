@@ -154,7 +154,7 @@ func (o *office) serve(c net.Conn) {
 				if l == ".\r\n" {
 					break
 				}
-				b.WriteString(l)
+				b.WriteString(strings.TrimPrefix(l, ".")) // the sender doubled it (RFC 5321 §4.5.2)
 			}
 			o.mu.Lock()
 			o.mail = append(o.mail, b.String())

@@ -345,7 +345,7 @@ func (s *Service) sendCustomer(ctx context.Context, to string, key ed25519.Priva
 		if err != nil {
 			return err
 		}
-		if !measured(r) {
+		if !r.Measured() {
 			if err := s.Store.SetPortalSent(ctx, t.ID, month, nothing, now); err != nil {
 				return err
 			}
@@ -376,15 +376,6 @@ func (s *Service) months(t store.Tenant, now time.Time) []string {
 		out = append(out, time.Date(y, m-time.Month(i), 1, 0, 0, 0, 0, s.Loc).Format("2006-01"))
 	}
 	return out
-}
-
-func measured(r report.Monthly) bool {
-	for _, s := range r.Sites {
-		if s.Measured > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func hashOf(c portalwire.Customer) (string, error) {

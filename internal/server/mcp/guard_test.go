@@ -357,6 +357,8 @@ func TestAlarmsAreNotForASession(t *testing.T) {
 	must(t, r.st.SetSetting(ctx, "alarm.smtp_secret", `{"host":"post.example","password":"geheim"}`))
 	must(t, r.st.SetSetting(ctx, "alarm.lifesign_secret", "https://watch.example/geheim"))
 	must(t, r.st.Audit(ctx, r.now, "test", "alarm.recipient.create", "rcp_1", "Anna Alarm (ntfy)"))
+	// nor who gets a customer's monthly report (ADR-0038)
+	must(t, r.st.AddReportRecipient(ctx, store.ReportRecipient{ID: "rrc_1", TenantID: "ten_muster", Name: "Berta Bericht", Mail: "berta@kunde.example", CreatedAt: r.now}))
 	r.s.AI = ai.New(r.st, nil, time.UTC)
 	r.s.AI.Now = func() time.Time { return r.now }
 	args := map[string]any{"tenant_id": "ten_muster", "site_id": "site_werk", "device_id": devID}
@@ -378,7 +380,7 @@ func TestAlarmsAreNotForASession(t *testing.T) {
 			continue
 		}
 		answered++
-		for _, word := range []string{"Anna Alarm", "push.example", "ex0-thema", "post.example", "watch.example", "geheim", "rcp_1"} {
+		for _, word := range []string{"Anna Alarm", "push.example", "ex0-thema", "post.example", "watch.example", "geheim", "rcp_1", "Berta", "kunde.example", "rrc_1"} {
 			if strings.Contains(out, word) {
 				t.Errorf("%s carries %q:\n%s", tl.Name, word, out)
 			}

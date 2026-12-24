@@ -99,6 +99,7 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
 - Das Kundenportal (ADR-0037) steht auf einer eigenen Maschine im Internet und bekommt nur, was der Server
   ihm signiert schickt. Es fragt nichts ab und löst nichts aus. Was hinausgeht, entscheidet allein
   `internal/server/portal`: nie Adressen, Versionen, Texte von Befunden; von Befunden nur die Zahl.
+  Der Monatsbericht per Mail (ADR-0038) sagt nicht mehr; die Präventionsliste geht nie von selbst hinaus.
 - Crash-only, at-least-once + Dedupe über `event_id`. Jedes Ereignis trägt Box-Zeit UND
   Server-Zeit; Korrelation über Server-Zeit.
 - Ereignisse NUR bei Zustandsübergängen (3 verpasst → down, 2 Erfolge → up, Box-Silence

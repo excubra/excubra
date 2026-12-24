@@ -23,7 +23,7 @@ const WORDS: Record<string, string> = {
   "release.channel": "Kanal gesetzt", "release.add": "Version importiert", "release.catalog": "Neue Version gefunden", "server.update": "Server aktualisiert", "server.update.failed": "Server-Update fehlgeschlagen", "server.update.rolled_back": "Server-Update zurückgerollt", "server.channel": "Server-Kanal gesetzt", "server.update.request": "Server-Update angestoßen", "server.update.anyway": "Server-Update erzwungen",
   "settings.portal": "Kundenportal eingestellt", "portal.again": "Alles neu ans Portal geschickt", "tenant.portal": "Kundenportal geschaltet", "portal.invite": "Ins Kundenportal eingeladen", "portal.reset": "Neuer Link fürs Kundenportal", "portal.withdraw": "Zugang zum Kundenportal gelöscht",
   "package.save": "Paket gespeichert", "package.delete": "Paket gelöscht", "tenant.package": "Paket gewählt",
-  "report.download": "Monatsbericht geladen", "prevention.download": "Präventionsliste geladen", "ack": "Quittiert", "ack.undo": "Quittierung zurückgenommen",
+  "report.download": "Monatsbericht geladen", "prevention.download": "Präventionsliste geladen", "report.mail": "Monatsbericht verschickt", "report.mail.again": "Monatsbericht noch einmal verschickt", "report.recipient.create": "Empfänger des Monatsberichts angelegt", "report.recipient.delete": "Empfänger des Monatsberichts gelöscht", "ack": "Quittiert", "ack.undo": "Quittierung zurückgenommen",
   "ai.assess": "KI-Einschätzung", "ai.import": "KI-Befund übernommen", "ai.discard": "KI-Einschätzung verworfen", "ai.look": "KI hat ein Signal gelesen",
 }
 const ICONS: Record<string, LucideIcon> = {

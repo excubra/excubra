@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -116,6 +117,11 @@ type Finding struct {
 	Title     string    `json:"title"`
 	Device    string    `json:"device"`
 	FirstSeen time.Time `json:"firstSeen"`
+}
+
+// Measured says whether any system was watched in the month at all.
+func (r Monthly) Measured() bool {
+	return slices.ContainsFunc(r.Sites, func(s Site) bool { return s.Measured > 0 })
 }
 
 // Duration is a time.Duration that travels as seconds.

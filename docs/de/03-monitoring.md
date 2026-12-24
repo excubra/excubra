@@ -91,6 +91,17 @@ Außenposten steht, gibt es keine Angriffssignale und damit nichts zu bewerten
 ([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
 Was dabei an wen geht, steht in [Kapitel 7](07-what-the-box-does.md).
 
+## Monatsbericht per Mail
+
+Aus, bis beim Kunden jemand eingetragen ist: **Kunde → Monatsbericht per Mail → Empfänger**. Am
+Monatsersten um 8 Uhr geht dann der Bericht des letzten Monats als PDF hinaus, an jede Adresse eine eigene
+Mail. Er sagt nicht mehr als das Kundenportal: Namen, Verfügbarkeit, Ausfälle, von Schwachstellen nur die
+Zahl. Dafür braucht es den Mailserver unter **Einstellungen → Alarm**. Kommt eine Mail nicht an, steht das
+auf der Übersicht.
+
+Die Präventionsliste verschickt EX0 nie: Sie zeigt, wo ein Netz schwach ist, und gehört nicht in ein
+Postfach ([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
+
 ## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, Telefonanlage
 
 Auf der Seite eines Geräts lässt sich ein nur lesender Zugang eintragen. Der Browser verschlüsselt

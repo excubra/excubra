@@ -86,6 +86,17 @@ only an outpost, there are no attack signals and nothing to assess
 ([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
 What goes to whom is in [chapter 7](07-what-the-box-does.md).
 
+## The monthly report by mail
+
+Off until somebody is entered at the customer: **Kunde → Monatsbericht per Mail → Empfänger**. On the first
+of the month at eight in the morning last month's report goes out as a PDF, a mail of its own to every
+address. It says no more than the customers' portal: names, availability, outages, and of weaknesses only
+the number. It needs the mail server under **Einstellungen → Alarm**. A mail that does not arrive stands on
+the overview.
+
+EX0 never sends the prevention list: it shows where a network is weak and does not belong in a mailbox
+([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
+
 ## Read-only access to firewall, hypervisor, backup server, phone system
 
 On a device's page a read-only login can be entered. The browser encrypts it for exactly this box; the

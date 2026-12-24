@@ -174,6 +174,9 @@ export interface PortalData { available: boolean; url: string; key: string; phon
 export interface PortalAccount { id: string; name: string; mail: string; state: "invited" | "expired" | "active" | "lost"; until: string; lastSeen: string | null }
 export interface TenantPortal { connected: boolean; on: boolean; accounts: PortalAccount[] }
 export interface PortalInvitation { message: string; link: string; until: string }
+/** Who of a customer gets the monthly report by mail (ADR-0038). */
+export interface ReportMailData { available: boolean; mailServer: boolean; booked: boolean; nextMonth: string; nextAt: string; recipients: ReportMailRecipient[] }
+export interface ReportMailRecipient { id: string; name: string; mail: string; month: string; state: "" | "pending" | "sent" | "failed" | "nothing"; at: string | null; error: string }
 export interface PackagesData { packages: BookPackage[]; functions: BookFunction[] }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean

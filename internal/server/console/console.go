@@ -28,6 +28,7 @@ import (
 	"github.com/excubra/excubra/internal/server/patches"
 	"github.com/excubra/excubra/internal/server/portal"
 	"github.com/excubra/excubra/internal/server/remote"
+	"github.com/excubra/excubra/internal/server/reportmail"
 	"github.com/excubra/excubra/internal/server/selfupdate"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/vuln"
@@ -66,6 +67,7 @@ type Server struct {
 	AI         *ai.Service            // assessments (ADR-0019), nil in tests
 	Alarm      *alarm.Service         // direct alarms (ADR-0029), nil in tests
 	Portal     *portal.Service        // the customers' portal (ADR-0037), nil in tests
+	Reports    *reportmail.Service    // the monthly report by mail (ADR-0038), nil in tests
 
 	pages map[string]*template.Template
 

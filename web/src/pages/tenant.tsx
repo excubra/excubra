@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header"
 import { CustomerPortalCard } from "@/components/portal-card"
 import { PinButton } from "@/components/pin-button"
 import { BookedCard } from "@/components/booked"
+import { ReportMailCard } from "@/components/report-mail"
 import { PatchOrgCard } from "@/components/patch-org-card"
 import { PatchMachines } from "@/components/patch-machines"
 import { EventList } from "@/components/event-list"
@@ -62,6 +63,7 @@ export default function TenantPage() {
         <EventList events={d.events ?? []} footer={<Link className="underline" to={`/events?tenant=${d.tenant.ID}`}>Alle Ereignisse</Link>} />
       </section>
       <BookedCard tenantId={d.tenant.ID} booked={d.booked} packages={d.packages} admin={admin} onSaved={() => { void qc.invalidateQueries({ queryKey: ["tenant", id] }) }} />
+      {admin && <ReportMailCard tenantId={d.tenant.ID} />}
       {admin && <CustomerPortalCard tenantId={d.tenant.ID} name={d.tenant.Name} />}
       {admin && <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />}
       <PatchMachines tenantId={d.tenant.ID} />

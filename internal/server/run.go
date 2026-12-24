@@ -41,6 +41,7 @@ import (
 	"github.com/excubra/excubra/internal/server/patches"
 	"github.com/excubra/excubra/internal/server/portal"
 	"github.com/excubra/excubra/internal/server/remote"
+	"github.com/excubra/excubra/internal/server/reportmail"
 	"github.com/excubra/excubra/internal/server/selfupdate"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/vuln"
@@ -321,6 +322,11 @@ func run(envFile string) error {
 	por.Points = con.OpenPoints
 	con.Portal = por
 	go por.Run(ctx)
+	// the monthly report by mail (ADR-0038): what the portal shows, over the alarms' mail server
+	reports := reportmail.New(st, alarms, loc, log)
+	reports.Shows, reports.Contact = por.Shows, por.Contact
+	con.Reports = reports
+	go reports.Run(ctx)
 	go aiSvc.Run(ctx)
 	var looks sync.WaitGroup
 	looks.Go(func() { aiSvc.RunLive(ctx) })
@@ -434,8 +440,9 @@ func run(envFile string) error {
 		_ = lanSrv.Shutdown(shutdownCtx)
 	}
 	alarms.Drain() // an alarm on its way is noted as sent, or it goes out twice
-	eng.Drain()    // a tick in the middle of its writes ends before the store closes
-	looks.Wait()   // a look that is cut short still notes what was sent
+	reports.Drain()
+	eng.Drain()  // a tick in the middle of its writes ends before the store closes
+	looks.Wait() // a look that is cut short still notes what was sent
 	return result
 }
 
