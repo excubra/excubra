@@ -109,7 +109,7 @@ auf der Übersicht.
 Die Präventionsliste verschickt EX0 nie: Sie zeigt, wo ein Netz schwach ist, und gehört nicht in ein
 Postfach ([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
 
-## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, Telefonanlage
+## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, UniFi, Telefonanlage
 
 Auf der Seite eines Geräts lässt sich ein nur lesender Zugang eintragen. Der Browser verschlüsselt
 ihn für genau diese Box; der Server kann ihn nicht lesen
@@ -117,3 +117,23 @@ ihn für genau diese Box; der Server kann ihn nicht lesen
 welche Ports sie ins Internet freigibt, ganz ohne Scan. Beim Proxmox Backup Server sieht es, ob jede
 Maschine in ihrem Rhythmus gesichert und die Sicherung geprüft ist
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
+
+### UniFi
+
+EX0 zeigt, welche Gateways, Switches und Access Points offline sind, für welche ein Update wartet und ob ein
+WLAN offen ist. Verbundene Telefone und Computer zählt es nur. Geräte ohne eigenen Namen heißen in EX0 so wie
+in UniFi. Nötig ist ein UniFi-Gateway, ein Cloud Key oder ein UniFi OS Server mit Network ab Version 9, am
+besten 10. Eine alte, selbst betriebene Network-Anwendung (Port 8443) geht nicht.
+
+**Der Schlüssel darf meist mehr als lesen.** Er hat die Rechte des Kontos, mit dem er angelegt wurde, und EX0
+kann sie nicht nachsehen. EX0 selbst liest nur. So kommt man einem Schlüssel am nächsten, der nur liest:
+
+1. In UniFi OS ein eigenes, lokales Konto anlegen, zum Beispiel `ex0`, vorerst als Super Admin.
+2. Mit diesem Konto anmelden. Unter **Settings → Control Plane → Integrations** den Schlüssel anlegen und
+   kopieren, er wird nur einmal gezeigt.
+3. Als Administrator das Konto `ex0` auf **View Only** stellen, möglichst nur für die Site dieses Kunden.
+4. In EX0 auf der Seite des Geräts: **Konnektor → Verbinden → UniFi**.
+
+Nach Berichten von Anwendern liest der Schlüssel danach weiter und kann nichts mehr ändern. Der Hersteller sagt
+das nicht zu. Sieht der Schlüssel mehrere Sites, muss der Name der Site dieses Kunden dabeistehen. EX0 liest
+nur diese eine ([ADR-0040](../adr/0040-unifi-is-read-one-site-at-a-time.md)).

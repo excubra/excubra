@@ -104,10 +104,30 @@ the overview.
 EX0 never sends the prevention list: it shows where a network is weak and does not belong in a mailbox
 ([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
 
-## Read-only access to firewall, hypervisor, backup server, phone system
+## Read-only access to firewall, hypervisor, backup server, UniFi, phone system
 
 On a device's page a read-only login can be entered. The browser encrypts it for exactly this box; the
 server cannot read it ([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)). With a FortiGate it
 also shows which ports the firewall opens to the internet, without any scan. With a Proxmox Backup Server it
 sees whether every machine is backed up in its rhythm and the backup verified
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
+
+### UniFi
+
+EX0 shows which gateways, switches and access points are offline, which have an update waiting, and whether a
+wireless network is open. Connected phones and computers it only counts. Devices without a name of their own
+are called in EX0 what they are called in UniFi. It takes a UniFi gateway, a Cloud Key or a UniFi OS Server
+with Network 9 or newer, better 10. An old self-hosted Network application (port 8443) does not work.
+
+**The key can usually do more than read.** It has the rights of the account that made it, and EX0 cannot look
+them up. EX0 itself only reads. This comes closest to a key that only reads:
+
+1. In UniFi OS make a local account of its own, `ex0` for example, as Super Admin for now.
+2. Sign in with that account. Make the key under **Settings → Control Plane → Integrations** and copy it, it is
+   shown only once.
+3. As an administrator set the account `ex0` to **View Only**, for this customer's site only if possible.
+4. In EX0 on the device's page: **Konnektor → Verbinden → UniFi**.
+
+People report that the key goes on reading after that and can change nothing any more. The vendor does not
+promise it. If the key sees several sites, the name of this customer's site has to be entered with it. EX0
+reads only that one ([ADR-0040](../adr/0040-unifi-is-read-one-site-at-a-time.md)).
