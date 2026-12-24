@@ -9,11 +9,13 @@ package console_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,13 +112,15 @@ func seedSites(t *testing.T, f *fixture, tenant, name, pkg string, now time.Time
 	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: tenant, Name: name, CreatedAt: start}))
 	must(t, f.st.SetTenantPackage(ctx, tenant, pkg))
 	n := 0
-	for siteName, systems := range sites {
+	for _, siteName := range slices.Sorted(maps.Keys(sites)) {
+		systems := sites[siteName]
 		n++
 		slug := fmt.Sprintf("%s%d", strings.TrimPrefix(tenant, "ten_"), n)
-		site, box := "site_"+slug, store.Box{ID: "box_" + slug, SiteID: "site_" + slug, Name: "ex0-" + slug, HWID: slug, CertSerial: slug, CertNotAfter: now.AddDate(1, 0, 0), EnrolledAt: start, Channel: "stable", DiscoveryMode: "sweep", OS: "linux", Arch: "amd64"}
-		must(t, f.st.CreateSite(ctx, store.Site{ID: site, TenantID: tenant, Name: siteName, CreatedAt: start}))
+		site, box := "site_"+slug, store.Box{ID: "box_" + slug, Name: "ex0-" + slug, HWID: slug, CertSerial: slug, CertNotAfter: now.AddDate(1, 0, 0), EnrolledAt: start, Channel: "stable", DiscoveryMode: "sweep", OS: "linux", Arch: "amd64"}
+		must(t, f.eng.CreateSite(ctx, store.Site{ID: site, TenantID: tenant, Name: siteName, CreatedAt: start}, "test"))
 		must(t, f.st.CreateBox(ctx, box))
-		f.eng.RegisterBox(store.Box{ID: box.ID, SiteID: site})
+		f.eng.RegisterBox(store.Box{ID: box.ID})
+		must(t, f.eng.AssignBox(ctx, box.ID, site, "test"))
 		full, err := f.st.Box(ctx, box.ID)
 		must(t, err)
 		var reports []wire.HostReport
@@ -147,18 +151,30 @@ func seedSites(t *testing.T, f *fixture, tenant, name, pkg string, now time.Time
 			}
 			r := wire.HostReport{HostID: id}
 			for k := range 5 {
-				c := wire.CheckResult{Type: wire.CheckICMP, OK: !sys.down}
-				if sys.down {
+				c := wire.CheckResult{Type: wire.CheckICMP, OK: !sys.down || k < 2}
+				if !c.OK {
 					c.Error = "timeout"
 				}
-				r.Rounds = append(r.Rounds, wire.Round{At: now.Add(time.Duration(k-5) * 20 * time.Second), Checks: []wire.CheckResult{c}})
+				r.Rounds = append(r.Rounds, wire.Round{OK: c.OK, At: now.Add(time.Duration(k-5) * 20 * time.Second), Checks: []wire.CheckResult{c}})
 			}
 			reports = append(reports, r)
 		}
 		for i, d := range [][2]string{{"Dell Inc.", "pc-empfang"}, {"Dell Inc.", "pc-buchhaltung"}, {"Lenovo", "notebook-verkauf"}, {"Brother Industries, LTD.", ""}, {"Apple, Inc.", "macbook-leitung"}, {"Samsung Electronics", "handy"}, {"Xiaomi Communications", "handy"}, {"Yealink", "telefon-1"}, {"Yealink", "telefon-2"}} {
 			see(20+i, d[0], d[1])
 		}
-		if _, err := f.eng.Heartbeat(ctx, full, wire.Heartbeat{SentAt: now, Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 900_000}, Box: wire.BoxInfo{DiskTotalBytes: 8e9, DiskFreeBytes: 6e9}, Discovery: wire.DiscoveryReport{Seen: seen}, Hosts: reports}); err != nil {
+		var scan *wire.ScanReport
+		if tenant == "ten_autohaus" { // booked and switched on: a phone with an open telnet and a PC with RDP
+			must(t, f.st.SetSiteScan(ctx, site, true))
+			scan = &wire.ScanReport{Round: "scan_" + slug, StartedAt: now.Add(-time.Hour), Final: true, Scanned: len(seen)}
+			if n == 1 {
+				at := func(i, port int) wire.ScanHost {
+					s := seen[len(systems)+i]
+					return wire.ScanHost{IP: s.IP, MAC: s.MAC, Services: []wire.ScanService{{Port: port, Proto: "tcp"}}}
+				}
+				scan.Hosts = []wire.ScanHost{at(1, 3389), at(3, 21), at(7, 23)}
+			}
+		}
+		if _, err := f.eng.Heartbeat(ctx, full, wire.Heartbeat{SentAt: now, Scan: scan, Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 900_000}, Box: wire.BoxInfo{DiskTotalBytes: 8e9, DiskFreeBytes: 6e9}, Discovery: wire.DiscoveryReport{Seen: seen}, Hosts: reports}); err != nil {
 			t.Fatal(err)
 		}
 	}
