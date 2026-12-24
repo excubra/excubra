@@ -38,7 +38,7 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
 
 - Verbindungsaufbau nur Box → Server. Der Server kann beim Kunden nichts auslösen; er
   wählt nur aus einer festen Liste von Check-Arten und gibt Subnetze an.
-- Ingest (mTLS, 443) ist der einzige öffentliche Endpunkt. Konsole nur am Overlay-Listener;
+- Ingest (mTLS, 443) ist der einzige öffentliche Endpunkt des Servers. Konsole nur am Overlay-Listener;
   die Status-API am Overlay und am eigenen Netz (ADR-0022), dort melden auch Quellen
   (ADR-0023). Kein gemeinsamer Handler, keine Umleitung.
 - Mandant wird aus dem Client-Zertifikat abgeleitet, nie aus dem Payload.
@@ -94,8 +94,11 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
 - Updates nur signiert (Public Key einkompiliert); der Server kann nicht signieren.
   Atomarer Tausch, Health-Check, Rollback.
 - Null externe Dienste auf dem Server: SQLite eingebettet (WAL), Dateien als Puffer.
-- Ein Binary, zwei Rollen (`excubra agent`, `excubra server`) aus demselben Commit;
+- Ein Binary, drei Rollen (`excubra agent`, `excubra server`, `excubra portal`) aus demselben Commit;
   Kompatibilitätsfenster zwei Minor-Versionen.
+- Das Kundenportal (ADR-0037) steht auf einer eigenen Maschine im Internet und bekommt nur, was der Server
+  ihm signiert schickt. Es fragt nichts ab und löst nichts aus. Was hinausgeht, entscheidet allein
+  `internal/server/portal`: nie Adressen, Versionen, Texte von Befunden; von Befunden nur die Zahl.
 - Crash-only, at-least-once + Dedupe über `event_id`. Jedes Ereignis trägt Box-Zeit UND
   Server-Zeit; Korrelation über Server-Zeit.
 - Ereignisse NUR bei Zustandsübergängen (3 verpasst → down, 2 Erfolge → up, Box-Silence

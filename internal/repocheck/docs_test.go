@@ -110,7 +110,7 @@ func TestBothLanguagesHaveTheSameStructure(t *testing.T) {
 // What the documentation tells somebody to type has to exist.
 func TestTheDocumentationNamesWhatExists(t *testing.T) {
 	root := repoRoot(t)
-	config := read(t, filepath.Join(root, "internal/server/config.go"))
+	config := read(t, filepath.Join(root, "internal/server/config.go")) + read(t, filepath.Join(root, "internal/portal/config.go"))
 	cli := read(t, filepath.Join(root, "internal/server/server.go")) + read(t, filepath.Join(root, "internal/server/cli.go"))
 	api := pathVar.ReplaceAllString(read(t, filepath.Join(root, "internal/server/api/api.go")), "{}")
 	flags := cli

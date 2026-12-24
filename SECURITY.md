@@ -8,7 +8,7 @@ Please report it privately, not in an issue or a pull request:
 read it.
 
 What helps: the version (`excubra version`), which part it concerns (server, box,
-console, installer), what an attacker needs to begin with, and the steps to see it. Use
+console, portal, installer), what an attacker needs to begin with, and the steps to see it. Use
 invented data. Never send names, addresses, logs or credentials of a real network, and
 never test on an installation that is not yours.
 
@@ -26,6 +26,9 @@ Everything in this repository, above all what breaks one of its promises:
 - the ingest is the only public endpoint, and it knows a box by its certificate
   ([ADR-0002](docs/adr/0002-transport.md), [ADR-0010](docs/adr/0010-enrollment-and-pki.md))
 - a box or a token of one customer sees or changes nothing of another customer
+- the customers' portal holds only what the server signed for it, shows a customer nothing of
+  another, and is no way to the server or a box
+  ([ADR-0037](docs/adr/0037-customers-look-at-an-extract.md))
 - the server cannot run anything on a box beyond the closed list
   ([ADR-0014](docs/adr/0014-box-tasks.md)), open a door for a login, or move a box into a
   foreign overlay ([ADR-0024](docs/adr/0024-a-rollout-is-one-session.md),

@@ -1,0 +1,50 @@
+# The customers' portal (ADR-0037), on a machine of its own. Install: cp to
+# /etc/systemd/system/, create the excubra user, put settings in
+# /etc/excubra/portal.env, systemctl enable --now.
+[Unit]
+Description=EX0 customers' portal (excubra)
+Documentation=https://github.com/excubra/excubra
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=excubra
+Group=excubra
+EnvironmentFile=/etc/excubra/portal.env
+ExecStart=/opt/excubra/bin/excubra portal run
+Restart=always
+RestartSec=5
+StateDirectory=excubra-portal
+StateDirectoryMode=0700
+LimitNOFILE=65536
+MemoryMax=512M
+
+# Bind :443 without root, for EXCUBRA_PORTAL_TLS=files
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# It writes to its data directory and nowhere else
+ProtectSystem=strict
+ReadWritePaths=/var/lib/excubra-portal
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

@@ -16,7 +16,7 @@ scan inside and a look at the public address from outside, decoy ports that repo
 knocks, a DNS sensor, the logs the devices write (syslog, kept for days and read by
 people only), read-only connectors for firewalls, hypervisors, backup servers and phone
 systems, remote access for the provider's technicians through the box, and a monthly
-report per customer.
+report per customer. Customers can look at an extract of it on a portal of their own.
 
 The name: *excubiae* is Latin for the night watch. The zero is the promise — zero open
 ports at the customer, zero customer credentials in the centre, zero unsigned updates.
@@ -25,11 +25,12 @@ are too easy to confuse.
 
 ## Layout
 
-One binary, two roles:
+One binary, three roles:
 
 ```
 excubra agent   — runs on the box
 excubra server  — runs in the centre (one container, SQLite, no other services)
+excubra portal  — optional: the page customers look at, on a machine of its own
 ```
 
 See [docs/adr](docs/adr/README.md) for the architecture decisions; they are binding.

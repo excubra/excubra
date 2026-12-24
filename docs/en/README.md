@@ -11,6 +11,7 @@ For whoever runs an EX0 server and its boxes themselves. Why something is the wa
 6. [Backup and restore](06-backup.md)
 7. [What the box does and does not do](07-what-the-box-does.md): for customers and auditors
 8. [Local AI](08-local-ai.md): a model on hardware of your own
+9. [Customer portal](09-customer-portal.md): a page for the customers, on a server of its own
 
 The console is in German; its labels are quoted here as they stand on the screen.
 

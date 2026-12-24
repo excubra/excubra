@@ -11,6 +11,7 @@ den [Entscheidungen](../adr/README.md) (englisch). [English version](../en/READM
 6. [Sicherung und Wiederherstellung](06-backup.md)
 7. [Was die Box tut und was nicht](07-what-the-box-does.md): für Kunden und Prüfer
 8. [Lokale KI](08-local-ai.md): ein Modell auf eigener Hardware
+9. [Kundenportal](09-customer-portal.md): eine Seite für die Kunden, auf einem eigenen Server
 
 EX0 steht unter der [Apache-Lizenz 2.0](../../LICENSE), ohne Gewährleistung. Sicherheitslücken
 bitte vertraulich melden: [SECURITY.md](../../SECURITY.md).
