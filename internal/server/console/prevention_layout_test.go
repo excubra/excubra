@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/paper"
 	"github.com/excubra/excubra/internal/server/pdf"
 )
 
@@ -97,10 +98,10 @@ func TestThePreventionPDFKeepsItsMargins(t *testing.T) {
 			t.Fatalf("%s: no text", name)
 		}
 		for _, l := range texts {
-			if l.x < marginX-0.1 || l.x+l.w > right+0.1 || l.y-l.size < marginTop-12 || l.y > pdf.Height-30 {
+			if l.x < paper.MarginX-0.1 || l.x+l.w > paper.Right+0.1 || l.y-l.size < paper.MarginTop-12 || l.y > pdf.Height-30 {
 				t.Errorf("%s: page %d: %q stands at %.0f to %.0f, %.0f from the top", name, l.page, l.text, l.x, l.x+l.w, l.y)
 			}
-			if l.y > bottom+0.1 && !strings.HasPrefix(l.text, "Seite ") && !strings.HasPrefix(l.text, "Präventionsliste ") {
+			if l.y > paper.Bottom+0.1 && !strings.HasPrefix(l.text, "Seite ") && !strings.HasPrefix(l.text, "Präventionsliste ") {
 				t.Errorf("%s: page %d: %q runs into the footer", name, l.page, l.text)
 			}
 		}

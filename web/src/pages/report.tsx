@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from "react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Download, Printer } from "lucide-react"
+import { Download, FileDown, Printer } from "lucide-react"
 import { PageHeader } from "@/components/page-header"
 import { Wordmark } from "@/components/logo"
 import { PrintSheet } from "@/components/print-sheet"
@@ -67,7 +67,8 @@ export default function ReportPage() {
           actions={<>
             <Input type="month" value={month} onChange={(e) => e.target.value && setParams({ month: e.target.value })} className="w-44" aria-label="Monat" />
             <Button size="sm" variant="outline" asChild><a href={`/api/tenants/${id}/report.md?month=${month}`}><Download />Markdown</a></Button>
-            <Button size="sm" onClick={() => window.print()} disabled={!r}><Printer />Drucken</Button>
+            <Button size="sm" variant="outline" onClick={() => window.print()} disabled={!r}><Printer />Drucken</Button>
+            <Button size="sm" asChild><a href={`/api/tenants/${id}/report.pdf?month=${month}`}><FileDown />PDF herunterladen</a></Button>
           </>} />
       </div>
       {q.isError && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}

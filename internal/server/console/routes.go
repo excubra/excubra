@@ -74,6 +74,7 @@ func (s *Server) routes() []route {
 		{"GET /api/tenants/{id}", techniker, s.apiTenant},
 		{"GET /api/tenants/{id}/report", techniker, s.apiTenantReport},
 		{"GET /api/tenants/{id}/report.md", techniker, s.tenantReportMarkdown},
+		{"GET /api/tenants/{id}/report.pdf", techniker, s.tenantReportPDF},
 		{"GET /api/tenants/{id}/prevention", techniker, s.apiPrevention},
 		{"GET /api/tenants/{id}/prevention.pdf", techniker, s.preventionPDF},
 		{"GET /api/sites/{id}", techniker, s.apiSite},

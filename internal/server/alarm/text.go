@@ -3,8 +3,6 @@ package alarm
 import (
 	"context"
 	"fmt"
-	"net/netip"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -183,24 +181,6 @@ func (d directory) device(ctx context.Context, id string) string {
 	return "Gerät ohne Namen"
 }
 
-var (
-	dotted = regexp.MustCompile(`\d{1,3}([.-]\d{1,3}){3}`)
-	hexes  = regexp.MustCompile(`(?i)[0-9a-f]{2}([:-][0-9a-f]{2}){5}`)
-	colons = regexp.MustCompile(`(?i)[0-9a-f:.]*:[0-9a-f:.]*:[0-9a-f:.]*`)
-)
-
 // label is a name as a message carries it: one plain line without anything that is an
 // address. A device in a customer's network chose it.
-func label(name string) string {
-	name = observed.Text(name, observed.MaxName)
-	name = hexes.ReplaceAllString(name, "")
-	name = colons.ReplaceAllStringFunc(name, func(v string) string {
-		if _, err := netip.ParseAddr(strings.Trim(v, ".")); err == nil {
-			return ""
-		}
-		return v
-	})
-	name = dotted.ReplaceAllString(name, "")
-	name = strings.NewReplacer("()", "", "[]", "").Replace(name)
-	return observed.Text(strings.Trim(name, " -_.,;:/@"), maxLabel)
-}
+func label(name string) string { return observed.WithoutAddress(name, maxLabel) }

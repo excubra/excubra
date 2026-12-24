@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"mime"
 	"net/http"
 	"regexp"
 	"slices"
@@ -277,10 +276,6 @@ func (s *Server) preventionPDF(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	name := notInFileName.ReplaceAllString("Präventionsliste "+sheet.Tenant+" "+sheet.Generated.Format("2006-01-02")+".pdf", " ")
-	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(file) //nolint:gosec // G705: a PDF sent as an attachment with nosniff, never rendered as a page; its strings are escaped in internal/server/pdf
+	sendPDF(w, "Präventionsliste "+sheet.Tenant+" "+sheet.Generated.Format("2006-01-02"), file)
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "prevention.download", sheet.TenantID, r.URL.Query().Get("ab"))
 }

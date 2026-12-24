@@ -28,6 +28,7 @@ type Monthly struct {
 	Generated  time.Time `json:"generated"`
 	Sites      []Site    `json:"sites"`
 	Security   Security  `json:"security"`
+	Extract    bool      `json:"extract,omitempty"` // cut down to what the portal may show (Public)
 }
 
 // Site is one location of the customer.
@@ -89,6 +90,9 @@ type Security struct {
 	Resolved  int            `json:"resolved"` // findings that were resolved this month
 	Open      []Finding      `json:"open"`     // open at the end of the report, worst first
 	OpenCount map[string]int `json:"openCount"`
+	// What is left of Alerts and Open in the extract for the portal.
+	AlertTotal int `json:"alertTotal,omitempty"`
+	OpenTotal  int `json:"openTotal,omitempty"`
 }
 
 // Alert is one security.alert.
