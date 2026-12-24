@@ -256,7 +256,7 @@ func TestTheHouseIsInTheHouse(t *testing.T) {
 	f := newLive(t)
 	ctx := t.Context()
 	for url, ok := range map[string]bool{
-		"http://10.0.0.5:11434": true, "http://172.16.0.5:11434/": true, "https://192.168.1.5": true, "http://100.64.1.2:11434": true, "http://127.0.0.1:11434": true, "https://ki.example.test": true, "http://[fd00::5]:11434": true,
+		"http://10.0.0.5:11434": true, "http://172.20.0.5:11434/": true, "https://192.168.1.5": true, "http://100.64.1.2:11434": true, "http://127.0.0.1:11434": true, "https://ki.example.test": true, "http://[fd00::5]:11434": true,
 		"": false, "10.0.0.5:11434": false, "ftp://10.0.0.5": false, "http://198.51.100.7:11434": false, "https://198.51.100.7": false, "https://[2001:db8::1]": false, "http://user:pw@10.0.0.5": false, "http://": false, "http://10.0.0.5/?x=1": false,
 	} {
 		if err := f.s.SaveHouse(ctx, HouseSettings{URL: url, Model: "m", Context: DefaultHouseContext}, ""); (err == nil) != ok {
