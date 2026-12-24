@@ -111,3 +111,15 @@ server cannot read it ([ADR-0015](../adr/0015-connectors-and-sealed-credentials.
 also shows which ports the firewall opens to the internet, without any scan. With a Proxmox Backup Server it
 sees whether every machine is backed up in its rhythm and the backup verified
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
+
+**VMware** works with a single ESXi host and with a vCenter. EX0 then reports broken hardware, datastores
+that are full or lost, old snapshots, releases without support and a licence that runs out.
+
+1. Create an account of its own, “ex0”, with the role “Read-only” on the host or in the vCenter. The form
+   shows how. An account that may do more is refused.
+2. **Gerät → Konnektor → Verbinden → VMware**, with address, user and password.
+3. If the customer has a vCenter, one connector there is enough. The hosts need none of their own.
+
+The password was changed? Then **Zugang ändern** on the connector. After two refused logins the box stops
+trying, so that VMware does not lock the account
+([ADR-0041](../adr/0041-vmware-is-read-with-an-account-that-only-looks.md)).

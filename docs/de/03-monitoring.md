@@ -117,3 +117,15 @@ ihn für genau diese Box; der Server kann ihn nicht lesen
 welche Ports sie ins Internet freigibt, ganz ohne Scan. Beim Proxmox Backup Server sieht es, ob jede
 Maschine in ihrem Rhythmus gesichert und die Sicherung geprüft ist
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
+
+**VMware** geht mit einem einzelnen ESXi-Host und mit einem vCenter. EX0 meldet dann defekte Hardware,
+volle oder verlorene Datastores, alte Snapshots, Versionen ohne Support und eine Lizenz, die abläuft.
+
+1. Auf dem Host oder im vCenter ein eigenes Konto „ex0“ mit der Rolle „Read-only“ anlegen. Wie, steht im
+   Formular. Darf das Konto mehr, lehnt EX0 es ab.
+2. **Gerät → Konnektor → Verbinden → VMware**, dazu Adresse, Benutzer und Passwort.
+3. Hat der Kunde ein vCenter, genügt ein Konnektor dort. Die Hosts brauchen keinen eigenen.
+
+Das Passwort wurde geändert? Dann im Konnektor **Zugang ändern**. Nach zwei abgelehnten Anmeldungen
+versucht es die Box nicht weiter, damit VMware das Konto nicht sperrt
+([ADR-0041](../adr/0041-vmware-is-read-with-an-account-that-only-looks.md)).

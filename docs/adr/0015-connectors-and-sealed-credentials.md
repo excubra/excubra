@@ -43,8 +43,8 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    fixtures, not here.
 6. **No administrator's login, not even once** (2026-12-19). A credential document
    holds what can read and change nothing: a FortiGate REST API user with a
-   read-only profile, a Proxmox token with PVEAuditor (ADR-0027 §2), a STARFACE
-   account for reading. Until 0.21 the FortiGate reader could take an admin login
+   read-only profile, a Proxmox token with PVEAuditor (ADR-0027 §2), a VMware account with the role
+   Read-only (ADR-0041 §3), a STARFACE account for reading. Until 0.21 the FortiGate reader could take an admin login
    once and create its own API user on the device. That was a write to the
    customer's firewall made by the box, with a login that can do everything, and
    an operations rule (one firewall change is made by a person who documents it)

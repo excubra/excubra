@@ -288,8 +288,8 @@ func (r *vmwReading) entities(typ string, paths []string, page, most int, each f
 // look (ADR-0041 §3).
 //
 // A vCenter answers that by name for the top of the inventory. An ESXi host does not
-// have that question ("implemented only by vCenter Server"). Both say for every object
-// which roles the account has there, so a role that was given further down shows too.
+// have that question. Both say for every object which roles the account has there, so a
+// role that was given further down shows too.
 func (r *vmwReading) mayOnlyLook(session string) error {
 	if r.vcenter {
 		ask := r.content.Root.element("entity") + vmwEl("sessionId", session)
