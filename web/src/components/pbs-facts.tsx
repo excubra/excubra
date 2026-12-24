@@ -2,9 +2,11 @@ import type { ReactNode } from "react"
 import { Lock, ShieldCheck } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Fold } from "@/components/card-head"
+import { FactsTable, Level, Section, Unreadable } from "@/components/facts-parts"
 import { Hint } from "@/components/hint"
 import { Dot, StateBadge } from "@/components/status"
 import { useNow } from "@/hooks/use-now"
+import { agoShort as ago, size, td } from "@/lib/facts"
 import { count } from "@/lib/format"
 import type { BackupsView } from "@/lib/api"
 
@@ -31,31 +33,6 @@ const MODE: Record<string, string> = { offline: "offline genommen", "read-only":
 const JOB: Record<string, string> = { verify: "Prüfen", prune: "Aufräumen", sync: "Sync" }
 const CRYPT: Record<string, string> = { encrypted: "verschlüsselt", mixed: "zum Teil verschlüsselt" }
 
-// ago says how long before now something happened: "vor 8 h", "vor 9 Tagen".
-function ago(t: string, now: number): string {
-  const m = Math.max(0, Math.floor((now - new Date(t).getTime()) / 60000))
-  if (m < 1) return "gerade eben"
-  if (m < 120) return `vor ${m} min`
-  if (m < 48 * 60) return `vor ${Math.floor(m / 60)} h`
-  return `vor ${Math.floor(m / 1440)} Tagen`
-}
-
-function size(mb?: number): string {
-  if (!mb) return "–"
-  if (mb < 1000) return `${mb} MB`
-  const gb = mb / 1024
-  return gb < 1000 ? `${Math.round(gb)} GB` : `${(gb / 1024).toFixed(1).replace(".", ",")} TB`
-}
-
-function Section({ title, side, children }: { title: string; side?: ReactNode; children: ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-sm font-medium">{title}</span>{side}</div>
-      {children}
-    </div>
-  )
-}
-
 /** The last run of something scheduled: a dot, and in words only what is not fine. */
 function RunOf({ run, now, within, children }: { run: Run; now: number; within?: number; children?: ReactNode }) {
   const when = run.last ? ago(run.last, now) : ""
@@ -66,14 +43,9 @@ function RunOf({ run, now, within, children }: { run: Run; now: number; within?:
 }
 
 function StoreRow({ s, now }: { s: Datastore; now: number }) {
-  const pct = s.used_pct, tight = (pct ?? 0) >= 85
   return (
     <li className="px-3 py-2.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-        <span className="font-medium wrap-anywhere">{s.name}</span>
-        {pct !== undefined && <span className="font-mono text-xs"><span className={tight ? "text-destructive" : ""}>{pct} %</span><span className="text-muted-foreground"> von {size((s.size_gb ?? 0) * 1024)}</span></span>}
-      </div>
-      {pct !== undefined && <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${pct} % belegt`}><div className={tight ? "h-full bg-destructive" : "h-full bg-primary"} style={{ width: `${Math.min(100, pct)}%` }} /></div>}
+      <Level name={<span className="font-medium wrap-anywhere">{s.name}</span>} pct={s.used_pct} of={size((s.size_gb ?? 0) * 1024)} />
       <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {s.error ? <span className="text-destructive">antwortet nicht: {s.error}</span> : s.mode && <span>{MODE[s.mode] ?? s.mode}</span>}
         {s.gc && <span className="inline-flex items-center gap-1.5">Bereinigt <RunOf run={s.gc} now={now} within={7.5 * DAY}>{!s.gc.schedule && ", kein Zeitplan"}</RunOf></span>}
@@ -104,43 +76,37 @@ function Checked({ m, now }: { m: Machine; now: number }) {
   return <span className="text-muted-foreground">{m.pending ? "wird gelesen …" : "nie"}</span>
 }
 
-const td = "px-2.5 py-1.5 align-top"
 const wide = "hidden @2xl/main:table-cell"
 
 function Machines({ list, views, now }: { list: Machine[]; views: BackupsView["machines"]; now: number }) {
-  const head: [string, string?][] = [["Maschine", "w-full @2xl/main:w-auto"], ["Gesichert"], ["Geprüft"], ["Ablage", wide], ["Anzahl", `${wide} text-right`], ["Größe", `${wide} text-right`]]
+  const head: (string | [string, string])[] = [["Maschine", "w-full @2xl/main:w-auto"], "Gesichert", "Geprüft", ["Ablage", wide], ["Anzahl", `${wide} text-right`], ["Größe", `${wide} text-right`]]
   return (
-    <div className="overflow-x-auto rounded-xl border">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-left text-xs text-muted-foreground"><tr>{head.map(([h, cls]) => <th key={h} className={`px-2.5 py-1.5 font-medium whitespace-nowrap ${cls ?? ""}`}>{h}</th>)}</tr></thead>
-        <tbody>
-          {list.map((m) => {
-            const key = keyOf(m), v = views[key], state = v?.state
-            const place = m.ns ? `${m.store}/${m.ns}` : m.store, name = v?.name || m.name
-            return (
-              <tr key={key} className="border-t">
-                <td className={td}>
-                  <span className="flex items-start gap-2">
-                    <Dot cls={state === "late" || m.verify === "failed" ? "bad" : state === "fresh" ? "ok" : "unknown"} className="mt-1.5 shrink-0" />
-                    <span className="min-w-0">
-                      <span className="flex flex-wrap items-center gap-x-1.5"><span className="font-medium wrap-anywhere">{name || m.id}</span>
-                        {m.crypt && CRYPT[m.crypt] && <Lock className="size-3 text-muted-foreground" aria-label={CRYPT[m.crypt]} />}
-                        {!!m.protected && <ShieldCheck className="size-3 text-muted-foreground" aria-label={count(m.protected, "Sicherung ist vor dem Löschen geschützt", "Sicherungen sind vor dem Löschen geschützt")} />}</span>
-                      <span className="block font-mono text-[11px] wrap-anywhere text-muted-foreground">{name && m.id}<span className="@2xl/main:hidden">{name && " · "}{place}</span></span>
-                    </span>
-                  </span>
-                </td>
-                <td className={td}><Freshness m={m} v={v} now={now} /></td>
-                <td className={td}><Checked m={m} now={now} /></td>
-                <td className={`${td} ${wide} font-mono text-xs wrap-anywhere`}>{place}</td>
-                <td className={`${td} ${wide} text-right font-mono text-xs`}>{m.count}</td>
-                <td className={`${td} ${wide} text-right font-mono text-xs whitespace-nowrap`}>{size(m.size_mb)}</td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <FactsTable head={head}>
+      {list.map((m) => {
+        const key = keyOf(m), v = views[key], state = v?.state
+        const place = m.ns ? `${m.store}/${m.ns}` : m.store, name = v?.name || m.name
+        return (
+          <tr key={key} className="border-t">
+            <td className={td}>
+              <span className="flex items-start gap-2">
+                <Dot cls={state === "late" || m.verify === "failed" ? "bad" : state === "fresh" ? "ok" : "unknown"} className="mt-1.5 shrink-0" />
+                <span className="min-w-0">
+                  <span className="flex flex-wrap items-center gap-x-1.5"><span className="font-medium wrap-anywhere">{name || m.id}</span>
+                    {m.crypt && CRYPT[m.crypt] && <Lock className="size-3 text-muted-foreground" aria-label={CRYPT[m.crypt]} />}
+                    {!!m.protected && <ShieldCheck className="size-3 text-muted-foreground" aria-label={count(m.protected, "Sicherung ist vor dem Löschen geschützt", "Sicherungen sind vor dem Löschen geschützt")} />}</span>
+                  <span className="block font-mono text-[11px] wrap-anywhere text-muted-foreground">{name && m.id}<span className="@2xl/main:hidden">{name && " · "}{place}</span></span>
+                </span>
+              </span>
+            </td>
+            <td className={td}><Freshness m={m} v={v} now={now} /></td>
+            <td className={td}><Checked m={m} now={now} /></td>
+            <td className={`${td} ${wide} font-mono text-xs wrap-anywhere`}>{place}</td>
+            <td className={`${td} ${wide} text-right font-mono text-xs`}>{m.count}</td>
+            <td className={`${td} ${wide} text-right font-mono text-xs whitespace-nowrap`}>{size(m.size_mb)}</td>
+          </tr>
+        )
+      })}
+    </FactsTable>
   )
 }
 
@@ -197,7 +163,7 @@ export function PbsFacts({ facts, backups }: { facts: Record<string, unknown>; b
         </Section>
       </div>
 
-      {problems.length > 0 && <div className="text-xs text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {problems.join(" · ")}</div>}
+      <Unreadable parts={problems} />
     </div>
   )
 }
