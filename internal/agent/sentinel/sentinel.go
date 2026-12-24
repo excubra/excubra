@@ -109,9 +109,10 @@ type Sentinel struct {
 	raw      bool            // the SYN watcher runs; then the listeners only look open and do not count
 	stopRaw  context.CancelFunc
 	sem      chan struct{}
-	syn      map[string]*counter // by source IP: distinct destination ports
-	arp      map[string]*counter // by source MAC: distinct addresses asked for
-	claims   map[string]*claim   // by IP: the MAC that claims it, and its changes
+	syn      map[string]*counter  // by source IP: distinct destination ports
+	arp      map[string]*counter  // by source MAC: distinct addresses asked for
+	claims   map[string]*claim    // by IP: the MAC that claims it, and its changes
+	routers  map[string]time.Time // senders of router advertisements, by MAC
 	pending  map[string]*wire.Signal
 	order    []string // pending keys, oldest first
 	inflight map[string]*wire.Signal
@@ -148,7 +149,7 @@ func New(log *slog.Logger) *Sentinel {
 	}
 	s := &Sentinel{Log: log, Now: time.Now, LAN: platformSelf, watch: platformWatch,
 		decoys: map[int]bool{}, armed: map[int]*decoy{}, failed: map[int]failure{}, sem: make(chan struct{}, maxConns),
-		syn: map[string]*counter{}, arp: map[string]*counter{}, claims: map[string]*claim{},
+		syn: map[string]*counter{}, arp: map[string]*counter{}, claims: map[string]*claim{}, routers: map[string]time.Time{},
 		pending: map[string]*wire.Signal{}, inflight: map[string]*wire.Signal{}}
 	s.Listen = func(ctx context.Context, addr string) (net.Listener, error) {
 		return (&net.ListenConfig{}).Listen(ctx, "tcp4", addr)
@@ -458,7 +459,9 @@ func (s *Sentinel) ObserveARP(f discovery.ARPFrame) {
 // internet, or becomes their DNS server, in a network whose operator never thought of IPv6.
 // The real router is the one that holds the gateway's IPv4 address, too. While its MAC is not
 // known there is nothing to compare with. An advertisement that offers neither a way out nor
-// addresses nor a DNS server is a smart home hub's and harms nobody.
+// addresses nor a DNS server is a smart home hub's and harms nobody. Two routers that share an
+// address (VRRP) speak with a MAC of their own here: which is which cannot be told, so
+// nothing is said. And one device that invents senders does not get to fill the heartbeat.
 func (s *Sentinel) ObserveRouter(mac, ip, offers string) {
 	if s == nil || offers == "" {
 		return
@@ -468,10 +471,27 @@ func (s *Sentinel) ObserveRouter(mac, ip, offers string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	gw, ok := s.claims[s.self.Gateway]
-	if !s.cfg.Enabled || mac == s.self.MAC || !ok || gw.mac == mac {
+	if !s.cfg.Enabled || mac == s.self.MAC || !ok || gw.mac == mac || sharedMAC(gw.mac) {
 		return
 	}
+	for m, at := range s.routers {
+		if now.Sub(at) > time.Hour {
+			delete(s.routers, m)
+		}
+	}
+	if _, known := s.routers[mac]; !known && len(s.routers) >= maxRouters {
+		return
+	}
+	s.routers[mac] = now
 	s.record(wire.Signal{Kind: wire.SignalRouter6, IP: ip, MAC: mac, Count: 1, Detail: offers}, false, now)
+}
+
+// maxRouters is how many senders of router advertisements are told of in an hour.
+const maxRouters = 10
+
+// sharedMAC says whether a gateway's MAC belongs to a pair of routers (VRRP, HSRP).
+func sharedMAC(mac string) bool {
+	return strings.HasPrefix(mac, "00:00:5e:00:01:") || strings.HasPrefix(mac, "00:00:0c:07:ac:") || strings.HasPrefix(mac, "00:00:0c:9f:f")
 }
 
 // observeFrame is the SYN watcher's callback: an Ethernet+IPv4+TCP frame with SYN

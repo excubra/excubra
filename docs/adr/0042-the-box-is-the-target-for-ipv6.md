@@ -27,23 +27,31 @@ somebody else, and it would be a scan of foreign machines from our hoster's netw
 
 2. **Silence means "shut" only when the way is known.** No knock arrives either when a firewall drops it
    or when the two have no IPv6 between them. So the box also tries the outpost once an hour, on TCP 443,
-   and counts any answer, a refusal included. Without one in the last three hours the server says
-   "not checked", and an open finding stays open: a question without an answer settles nothing
-   (ADR-0015 §8). A knock that arrived needs no further proof.
+   and counts any answer, a refusal included. A silent round counts when the box got its answer the next
+   time it tried; one without an answer voids the round. Two silent rounds in a row are "shut": a line
+   that was away for the one minute that counts must not close an urgent finding. Everything else is "not
+   checked", and an open finding stays open: a question without an answer settles nothing (ADR-0015 §8).
+   A knock that arrived needs no further proof. A judgement is shown for three hours.
 
 3. **The server puts the halves together** by its own clock. The two never talk about it with each other;
    each learns the other's address in its configuration, as long as the box was heard from within ten
    minutes, because a dialled-up line gets new addresses at night. Only an outpost's address counts as a
-   knock, and only an outpost may say that it knocked.
+   knock, and only an outpost may say that it knocked. An address that two boxes claim is knocked at for
+   neither.
 
 4. **One finding per site**, `wan.ipv6` on the device that stands for the public address: urgent when a
    port that has no business outside came through, medium when it was only 80 and 443, which is a rule for
-   a web server that reaches too far. It belongs to the switch of the outside view.
+   a web server that reaches too far. It belongs to the switch of the outside view. Of several boxes at a
+   site the open door counts. The finding ends when the door is shut, when the site had no IPv6 for a day,
+   and when its box leaves for another site.
 
 5. **Who calls itself a router.** The same socket hears router advertisements and hands them to the live
    detection (ADR-0018 §7). One from a machine that is not the IPv4 gateway and that offers a way out,
    addresses or a DNS server is the signal `router6`, urgent. One that offers none of it is a smart home
-   hub's (Thread) and is no signal. While the gateway's MAC is unknown nothing is judged.
+   hub's (Thread) and is no signal. While the gateway's MAC is unknown nothing is judged, nor where the
+   gateway is a pair of routers with a shared MAC (VRRP, HSRP): those speak with their own here. Extension
+   headers before the advertisement are followed, because devices follow them and tools use them. At most
+   ten senders an hour are told of. An attacker who also fakes the gateway's MAC is not seen.
 
 6. **The box picks an address that lasts**: public (2000::/3), on the LAN interface, not temporary, not
    deprecated.
@@ -52,6 +60,8 @@ somebody else, and it would be a scan of foreign machines from our hoster's netw
 
 - The box opens one connection per hour to the outpost, which is the operator's own machine. The outpost
   needs a public IPv6 address and no new rights; the box uses CAP_NET_RAW, which it has.
+- A box says itself where the outpost knocks, so somebody who holds a box could point it at a stranger.
+  What it gets is six connection attempts, at most every half hour, on fixed ports.
 - A device with a permissive rule of its own (a pinhole a console asked for by PCP or UPnP) is not seen;
   neither is a rule for a range of addresses the box is not in.
 - A site without IPv6 costs nothing and says so.

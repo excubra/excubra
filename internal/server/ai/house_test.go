@@ -402,7 +402,7 @@ func TestTryTheHouse(t *testing.T) {
 	r := in.requests()[0]
 	b, err := f.s.houseBackend(t.Context())
 	must(t, err)
-	if n := len(r.user()); n > b.room || n < b.room-1000 || r.MaxTokens > MinHouseContext/2 || !json.Valid([]byte(r.user())) {
+	if n := len(r.user()); n > b.room || n < b.room-1000 || (len(testPrompt)+n)/bytesPerToken+r.MaxTokens > MinHouseContext || !json.Valid([]byte(r.user())) {
 		t.Fatalf("%d bytes for a room of %d, %d for the answer", n, b.room, r.MaxTokens)
 	}
 	in.answer = reads(500) // a server that drops the beginning

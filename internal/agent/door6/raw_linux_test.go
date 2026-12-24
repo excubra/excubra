@@ -35,6 +35,8 @@ func TestFilter(t *testing.T) {
 		pass bool
 	}{
 		"a knock": {syn(outpost, box, 443, 0x02), true}, "an answer": {syn(outpost, box, 443, 0x12), false}, "data": {syn(outpost, box, 443, 0x10), false},
+		"a router behind a header": {behind(advert(0, 1800), hopByHop), true}, "a multicast report": {hops(behind(advert(0, 1800), hopByHop), 1), false}, "ESP": {behind(advert(0, 1800), 50), false},
+		"behind one for the target": {behind(advert(0, 1800), destination), true}, "behind a route": {behind(advert(0, 1800), routing), true},
 		"a router": {advert(0, 1800), true}, "a neighbour": {other, false}, "UDP": {udp, false}, "IPv4": {v4, false},
 	} {
 		n, err := vm.Run(c.f)
@@ -63,3 +65,5 @@ zz
 		t.Errorf("picked %s", a)
 	}
 }
+
+func hops(f []byte, n byte) []byte { f[ethernet+7] = n; return f }

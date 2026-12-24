@@ -157,7 +157,7 @@ type ipv6View struct {
 }
 
 // door6Stale is how long a judgement holds: the outposts knock every hour.
-const door6Stale = 26 * time.Hour
+const door6Stale = 3 * time.Hour
 
 func (s *Server) siteIPv6(ctx context.Context, site store.Site, box *store.Box) *ipv6View {
 	if !site.OutsideEnabled || box == nil || box.Role == store.RoleOutpost {
@@ -184,7 +184,7 @@ func (s *Server) siteIPv6(ctx context.Context, site store.Site, box *store.Box) 
 		v.Ports = append(v.Ports, d.Ports...)
 	case !slices.ContainsFunc(outposts, func(o store.Door6) bool { return o.Role == store.RoleOutpost }):
 		v.State = "outpost"
-	case d.AskedAt != nil && s.Now().Sub(*d.AskedAt) > 10*time.Minute && (d.ReachedAt == nil || s.Now().Sub(*d.ReachedAt) > door6Stale):
+	case d.MissedAt != nil && d.ReachedAt == nil:
 		v.State = "path"
 	}
 	return v

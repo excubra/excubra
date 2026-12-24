@@ -66,6 +66,8 @@ func (d *door) hour(boxAt string, in []int, out bool) (state string) {
 	d.says(d.boxHTTP, b)
 	d.now = d.now.Add(30 * time.Second)
 	d.says(d.outHTTP, o)
+	d.now = d.now.Add(time.Minute)
+	d.says(d.boxHTTP, &wire.Door6Report{Address: boxAt, Watching: true, Asked: b.Asked})
 	for range 4 {
 		d.now = d.now.Add(time.Minute)
 		d.says(d.outHTTP, &wire.Door6Report{Address: outpostV6, Watching: true})
@@ -114,6 +116,9 @@ func TestIPv6FromOutside(t *testing.T) {
 	if s := d.hour(boxV6, nil, false); s != "" {
 		t.Errorf("nothing arrived, and nobody knows whether it could: %q", s)
 	}
+	if s := d.hour(boxV6, nil, true); s != "" {
+		t.Errorf("one silent round may be a line that was away: %q", s)
+	}
 	if s := d.hour(boxV6, nil, true); s != store.Door6Shut {
 		t.Errorf("a shut door: %q", s)
 	}
@@ -126,10 +131,14 @@ func TestIPv6FromOutside(t *testing.T) {
 	if sev, open := d.finding(); !open || sev != "high" {
 		t.Errorf("finding: %v %q", open, sev)
 	}
-	// the way between the two is down: the door is not shut for that
-	d.now = d.now.Add(4 * time.Hour)
-	if s := d.hour(boxV6, nil, false); s != store.Door6Open {
-		t.Errorf("without a way: %q", s)
+	// the way between the two is down: the door is not shut for that, however long
+	for range 5 {
+		if s := d.hour(boxV6, nil, false); s != store.Door6Open {
+			t.Errorf("without a way: %q", s)
+		}
+	}
+	if s := d.hour(boxV6, nil, true); s != store.Door6Open {
+		t.Errorf("the first silent round after it: %q", s)
 	}
 	if _, open := d.finding(); !open {
 		t.Error("the finding closed although nobody looked")
@@ -146,6 +155,74 @@ func TestIPv6FromOutside(t *testing.T) {
 	}
 	if sev, _ := d.finding(); sev != "medium" {
 		t.Errorf("only the ports of a website: %q", sev)
+	}
+}
+
+// What was open stays open until somebody looked, but not for a site that has no IPv6 any
+// more, and not for one the box has left.
+func TestIPv6Ends(t *testing.T) {
+	d, ctx := newDoor(t), context.Background()
+	d.says(d.boxHTTP, &wire.Door6Report{Address: boxV6, Watching: true})
+	d.says(d.outHTTP, &wire.Door6Report{Address: outpostV6, Watching: true})
+	open := func(what string, want bool) {
+		t.Helper()
+		if _, got := d.finding(); got != want {
+			t.Errorf("%s: finding %v", what, got)
+		}
+	}
+	d.hour(boxV6, []int{22}, true)
+	open("a port came through", true)
+	none := func(hours int) {
+		for range hours {
+			d.now = d.now.Add(time.Hour)
+			d.says(d.boxHTTP, &wire.Door6Report{})
+			d.says(d.outHTTP, &wire.Door6Report{Address: outpostV6, Watching: true})
+		}
+	}
+	none(20)
+	open("without an address since yesterday", true)
+	none(8)
+	open("without an address for a day", false)
+
+	d.hour(boxV6, []int{22}, true)
+	open("it is back", true)
+	must(t, d.eng.AssignBox(ctx, d.box, "site_a", "test"))
+	open("the box stays where it is", true)
+	must(t, d.eng.CreateSite(ctx, store.Site{ID: "site_c", TenantID: "ten_a", Name: "Lager", CreatedAt: d.now}, "test"))
+	must(t, d.eng.AssignBox(ctx, d.box, "site_c", "test"))
+	open("the box has left", false)
+	if _, ok, _ := d.st.Door6(ctx, d.box); ok {
+		t.Error("the box took the old site's door along")
+	}
+}
+
+// Two boxes that claim one address: one of them is wrong, and nobody knocks there. Of two
+// boxes at one site the open door counts.
+func TestIPv6TwoBoxes(t *testing.T) {
+	d, ctx := newDoor(t), context.Background()
+	k, err := pki.NewEnrollmentKey(d.host, 443, d.ca.Fingerprint())
+	must(t, err)
+	must(t, d.st.CreateEnrollmentKey(ctx, store.EnrollmentKey{ID: "key_two", SecretHash: k.SecretHash(), SiteID: "site_a", CreatedAt: d.now, ExpiresAt: d.now.Add(24 * time.Hour)}))
+	_, two, _ := d.enroll(k.String())
+	d.says(d.outHTTP, &wire.Door6Report{Address: outpostV6, Watching: true})
+	d.says(d.boxHTTP, &wire.Door6Report{Address: boxV6, Watching: true})
+	d.says(two, &wire.Door6Report{Address: boxV6, Watching: true})
+	if c := d.config(d.outHTTP); len(c.Knock) != 0 {
+		t.Errorf("an address two boxes claim: %+v", c.Knock)
+	}
+	other := "2001:db8:1::a"
+	d.says(two, &wire.Door6Report{Address: other, Watching: true})
+	if c := d.config(d.outHTTP); len(c.Knock) != 2 {
+		t.Errorf("two boxes with an address each: %+v", c.Knock)
+	}
+	d.says(two, &wire.Door6Report{Address: other, Watching: true, Knocks: []wire.Door6Knock{{From: outpostV6, Port: 22, At: d.now}}})
+	d.hour(boxV6, nil, true)
+	d.says(two, &wire.Door6Report{Address: other, Watching: true, Knocks: []wire.Door6Knock{{From: outpostV6, Port: 22, At: d.now}}})
+	if s := d.hour(boxV6, nil, true); s != store.Door6Shut {
+		t.Errorf("the first box: %q", s)
+	}
+	if _, open := d.finding(); !open {
+		t.Error("the second network's open door is forgotten")
 	}
 }
 

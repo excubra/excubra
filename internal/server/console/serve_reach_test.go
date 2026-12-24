@@ -66,7 +66,7 @@ func seedReach(t *testing.T, f *fixture) {
 		}
 		say(b, r, now)
 		say(out, &wire.Door6Report{Address: outpost, Asked: []wire.Door6Asked{{SiteID: site, IP: addr, At: now, Sent: true}}}, now)
-		if site == "site_buero" { // what the grace period would bring
+		if site == "site_buero" { // what two silent rounds would bring
 			d, _, err := f.st.Door6(ctx, b.ID)
 			must(t, err)
 			d.State, d.JudgedAt = store.Door6Shut, &now

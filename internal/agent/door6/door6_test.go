@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 	"testing"
@@ -45,6 +46,14 @@ func advert(flags byte, lifetime uint16, options ...byte) []byte {
 	b[0], b[5] = routerAd, flags
 	binary.BigEndian.PutUint16(b[6:], lifetime)
 	return frame("02:00:5e:00:53:02", "fe80::2", "ff02::1", icmp6, 255, append(b, options...))
+}
+
+// behind puts an empty extension header between the IPv6 header and what follows it.
+func behind(f []byte, kind byte) []byte {
+	f = slices.Clone(f)
+	f = slices.Insert(f, ethernet+header6, f[ethernet+6], 0, 1, 4, 0, 0, 0, 0)
+	f[ethernet+6] = kind
+	return f
 }
 
 func newDoor(own string) *Door {
@@ -165,7 +174,7 @@ func TestKnocking(t *testing.T) {
 	for _, c := range []struct {
 		err      error
 		sent, ok bool
-	}{{nil, true, true}, {context.DeadlineExceeded, true, false}, {syscall.ECONNREFUSED, true, true}, {&net.OpError{Err: syscall.ENETUNREACH}, false, false}, {syscall.EADDRNOTAVAIL, false, false}} {
+	}{{nil, true, true}, {context.DeadlineExceeded, true, false}, {syscall.ECONNREFUSED, true, true}, {syscall.EACCES, true, false}, {&net.OpError{Err: syscall.ENETUNREACH}, false, false}, {syscall.EPERM, false, false}, {syscall.EADDRNOTAVAIL, false, false}} {
 		answer = c.err
 		d.Round(t.Context())
 		if r := d.Drain(); len(r.Asked) != 1 || r.Asked[0].Sent != c.sent || r.Asked[0].Answered != c.ok || r.Asked[0].SiteID != "site_a" || r.Asked[0].IP != box {
@@ -179,6 +188,13 @@ func TestKnocking(t *testing.T) {
 	d.Nack()
 	if r := d.Drain(); len(r.Asked) != 1 {
 		t.Errorf("one address twice: %+v", r.Asked)
+	}
+	d.Round(t.Context())
+	d.Drain()
+	d.Apply(wire.Door6Config{Knock: []wire.ScanTarget{target, {SiteID: "site_b", IP: box}}}, false)
+	d.Round(t.Context())
+	if r := d.Drain(); len(r.Asked) != 2 {
+		t.Errorf("two sites that name the same address: %+v", r.Asked)
 	}
 	to, answer = nil, nil
 	d.Apply(wire.Door6Config{Knock: []wire.ScanTarget{{SiteID: "site_a", IP: box}}}, false)
@@ -213,6 +229,9 @@ func TestRouters(t *testing.T) {
 		"a router":                   {advert(0, 1800), "router", true},
 		"mitm6":                      {advert(0xc0, 0), "dhcp", true},
 		"all of it":                  {advert(0x80, 1800, append(slices.Clone(prefix), dns...)...), "router,dhcp,dns", true},
+		"behind two headers":         {behind(behind(advert(0xc0, 0), destination), hopByHop), "dhcp", true},
+		"behind too many":            {behind(behind(behind(behind(behind(advert(0xc0, 0), 60), 60), 60), 60), 60), "", false},
+		"behind half a header":       {behind(advert(0xc0, 0), hopByHop)[:ethernet+header6+5], "", false},
 		"a smart home hub":           {advert(0, 0, prefix...), "", true},
 		"a DNS server taken back":    {advert(0, 0, gone...), "", true},
 		"an option without length":   {advert(0, 1800, optDNS, 0, 0, 0, 0, 0, 0, 60), "router", true},
@@ -245,4 +264,26 @@ func FuzzFrames(f *testing.F) {
 		}
 		_, _, _, _ = parseSYN(b)
 	})
+}
+
+// However often the targets change, the rounds stay half an hour apart.
+func TestRoundsStayApart(t *testing.T) {
+	t.Parallel()
+	d := newDoor(outpost)
+	now := time.Date(2026, 12, 25, 1, 0, 0, 0, time.UTC)
+	d.Now = func() time.Time { return now }
+	if d.due() {
+		t.Error("due without a target")
+	}
+	rounds := 0
+	for i := range 60 {
+		d.Apply(wire.Door6Config{Knock: []wire.ScanTarget{{SiteID: "site_a", IP: "2001:db8:1::" + strconv.Itoa(i+1)}}}, false)
+		if d.due() {
+			rounds++
+		}
+		now = now.Add(time.Minute)
+	}
+	if rounds != 2 {
+		t.Errorf("%d rounds in an hour", rounds)
+	}
 }

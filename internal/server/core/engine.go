@@ -231,6 +231,9 @@ func (e *Engine) RevokeBox(ctx context.Context, boxID, actor string) error {
 	if err != nil {
 		return err
 	}
+	if err := e.forgetDoor6(ctx, boxID, "", e.Now()); err != nil {
+		return err
+	}
 	if err := e.Store.RevokeBox(ctx, boxID, e.Now()); err != nil {
 		return err
 	}
@@ -247,6 +250,9 @@ func (e *Engine) DeleteBox(ctx context.Context, boxID, actor string) error {
 	_ = e.Store.DeleteAck(ctx, "box_unassigned", boxID)
 	b, err := e.Store.Box(ctx, boxID)
 	if err != nil {
+		return err
+	}
+	if err := e.forgetDoor6(ctx, boxID, "", e.Now()); err != nil {
 		return err
 	}
 	if err := e.Store.RevokeBox(ctx, boxID, e.Now()); err != nil {
@@ -279,12 +285,18 @@ func (e *Engine) AssignBox(ctx context.Context, boxID, siteID, actor string) err
 			return err
 		}
 		e.sites[site.ID] = site
+		if err := e.forgetDoor6(ctx, boxID, siteID, e.Now()); err != nil {
+			return err
+		}
 		if err := e.Store.AssignBox(ctx, boxID, siteID); err != nil {
 			return err
 		}
 		e.m.AssignBox(boxID, site.TenantID, siteID)
 		_ = e.Store.DeleteAck(ctx, "box_unassigned", boxID)
 	} else {
+		if err := e.forgetDoor6(ctx, boxID, "", e.Now()); err != nil {
+			return err
+		}
 		if err := e.Store.AssignBox(ctx, boxID, ""); err != nil {
 			return err
 		}

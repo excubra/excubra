@@ -75,6 +75,7 @@ type Door struct {
 	knocks   []wire.Door6Knock
 	asked    []wire.Door6Asked
 	inflight wire.Door6Report
+	last     time.Time // the last round
 }
 
 // New returns a door that does nothing yet.
@@ -239,9 +240,24 @@ func (d *Door) knockLoop(ctx context.Context) {
 			case <-time.After(5 * time.Second):
 			}
 		}
-		d.Round(ctx)
+		if d.due() {
+			d.Round(ctx)
+		}
 		t.Reset(knockEvery)
 	}
+}
+
+// due keeps the rounds apart, also when the server takes a target away and gives another:
+// where the knocks go is what a box says of itself, and nobody is to be able to send them.
+func (d *Door) due() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.Now()
+	if len(d.targets) == 0 || (!d.last.IsZero() && now.Sub(d.last) < knockEvery/2) {
+		return false
+	}
+	d.last = now
+	return true
 }
 
 // Round knocks at every target once.
@@ -293,13 +309,22 @@ func (d *Door) knock(ctx context.Context, own netip.Addr, t wire.ScanTarget) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.asked = slices.DeleteFunc(d.asked, func(b wire.Door6Asked) bool { return b.IP == a.IP })
+	d.asked = slices.DeleteFunc(d.asked, func(b wire.Door6Asked) bool { return sameTarget(a, b) })
 	d.asked = append(d.asked, a)
 }
 
-// left says whether an attempt left this machine.
+func sameTarget(a, b wire.Door6Asked) bool { return a.SiteID == b.SiteID && a.IP == b.IP }
+
+// left says whether an attempt left this machine. Not without a way or an address, and not
+// past a filter of our own (EPERM) or a router that is not there (EHOSTUNREACH). "Prohibited"
+// (EACCES) is the answer of a firewall over there, so that one left.
 func left(err error) bool {
-	return !errors.Is(err, syscall.ENETUNREACH) && !errors.Is(err, syscall.EADDRNOTAVAIL) && !errors.Is(err, syscall.EAFNOSUPPORT)
+	for _, no := range []error{syscall.ENETUNREACH, syscall.EHOSTUNREACH, syscall.EADDRNOTAVAIL, syscall.EAFNOSUPPORT, syscall.EPERM} {
+		if errors.Is(err, no) {
+			return false
+		}
+	}
+	return true
 }
 
 // answered says whether the other side was heard: it took the connection, or refused it.
@@ -352,7 +377,7 @@ func (d *Door) Nack() {
 	d.knocks = append(d.inflight.Knocks, d.knocks...)
 	d.knocks = d.knocks[:min(len(d.knocks), wire.MaxDoor6Knocks)]
 	for _, a := range d.inflight.Asked {
-		if !slices.ContainsFunc(d.asked, func(b wire.Door6Asked) bool { return b.IP == a.IP }) {
+		if !slices.ContainsFunc(d.asked, func(b wire.Door6Asked) bool { return sameTarget(a, b) }) {
 			d.asked = append(d.asked, a)
 		}
 	}
@@ -373,17 +398,31 @@ const (
 	icmp6    = 58
 	routerAd = 134
 	optDNS   = 25 // RFC 8106
+
+	hopByHop, routing, destination = 0, 43, 60 // extension headers
+	maxExtensions                  = 4
 )
 
-// ip6 returns the addresses, the next header and the payload of an Ethernet+IPv6 frame.
-// Extension headers are not followed: neither a connection attempt nor a router uses one.
+// ip6 returns the addresses, the next header and the payload of an Ethernet+IPv6 frame. A
+// few extension headers are passed over: a device takes a router's word behind them, too,
+// and tools put them there so that a guard does not see it.
 func ip6(f []byte) (src, dst netip.Addr, next byte, body []byte, ok bool) {
 	if len(f) < ethernet+header6 || binary.BigEndian.Uint16(f[12:]) != 0x86dd || f[ethernet]>>4 != 6 {
 		return src, dst, 0, nil, false
 	}
 	h := f[ethernet:]
 	src, dst = netip.AddrFrom16([16]byte(h[8:24])), netip.AddrFrom16([16]byte(h[24:40]))
-	return src, dst, h[6], h[header6:], true
+	next, body = h[6], h[header6:]
+	for range maxExtensions {
+		if next != hopByHop && next != routing && next != destination {
+			break
+		}
+		if len(body) < 8 || len(body) < (int(body[1])+1)*8 {
+			return src, dst, 0, nil, false
+		}
+		next, body = body[0], body[(int(body[1])+1)*8:]
+	}
+	return src, dst, next, body, true
 }
 
 // parseSYN reads a first packet of a TCP connection.

@@ -21,22 +21,30 @@ import (
 )
 
 // keep is a classic BPF program: IPv6 connection attempts (TCP, SYN without ACK) and router
-// advertisements pass, everything else is dropped in the kernel. Offsets are from the
-// Ethernet header. It is an array so that its length is a constant.
+// advertisements pass, everything else is dropped in the kernel. What comes from this network
+// (hop limit 255) behind an extension header passes as well and is looked at by the parser;
+// ordinary traffic of that kind, the multicast reports, has a hop limit of 1. Offsets are from
+// the Ethernet header. It is an array so that its length is a constant.
 var keep = [...]unix.SockFilter{
-	{Code: unix.BPF_LD | unix.BPF_H | unix.BPF_ABS, K: 12},               // ethertype
-	{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 10, K: 0x86dd},  // not IPv6: drop
-	{Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 20},               // next header
-	{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 4, K: tcp},      // not TCP: look for ICMPv6
-	{Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 67},               // tcp flags
-	{Code: unix.BPF_ALU | unix.BPF_AND | unix.BPF_K, K: 0x12},            // SYN and ACK
-	{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 5, K: 0x02},     // SYN alone, or drop
-	{Code: unix.BPF_RET | unix.BPF_K, K: 96},                             // the headers are enough
-	{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 3, K: icmp6},    // neither: drop
-	{Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 54},               // icmp type
-	{Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 1, K: routerAd}, // no router: drop
-	{Code: unix.BPF_RET | unix.BPF_K, K: 512},                            // with its options
-	{Code: unix.BPF_RET | unix.BPF_K, K: 0},                              // drop
+	0:  {Code: unix.BPF_LD | unix.BPF_H | unix.BPF_ABS, K: 12},                      // ethertype
+	1:  {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 16, K: 0x86dd},         // not IPv6: drop
+	2:  {Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 20},                      // next header
+	3:  {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 4, K: tcp},             // not TCP: 8
+	4:  {Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 67},                      // tcp flags
+	5:  {Code: unix.BPF_ALU | unix.BPF_AND | unix.BPF_K, K: 0x12},                   // SYN and ACK
+	6:  {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 11, K: 0x02},           // SYN alone, or drop
+	7:  {Code: unix.BPF_RET | unix.BPF_K, K: 96},                                    // the headers are enough
+	8:  {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 2, K: icmp6},           // not ICMPv6: 11
+	9:  {Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 54},                      // icmp type
+	10: {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 5, Jf: 7, K: routerAd}, // a router, or drop
+	11: {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 2, K: hopByHop},
+	12: {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jt: 1, K: routing},
+	13: {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 4, K: destination}, // no extension header: drop
+	14: {Code: unix.BPF_LD | unix.BPF_B | unix.BPF_ABS, K: 21},                  // hop limit
+	15: {Code: unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K, Jf: 2, K: 255},         // from another network: drop
+	16: {Code: unix.BPF_RET | unix.BPF_K, K: 512},                               // with its options
+	17: {Code: unix.BPF_RET | unix.BPF_K, K: 0},
+	18: {Code: unix.BPF_RET | unix.BPF_K, K: 0}, // drop
 }
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
