@@ -1,0 +1,127 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "build": "24022510",
+    "datastores": [
+      {
+        "name": "datastore1",
+        "type": "VMFS",
+        "accessible": true,
+        "used_pct": 92,
+        "size_gb": 2000
+      },
+      {
+        "name": "nas-iso",
+        "type": "VMFS",
+        "accessible": true,
+        "used_pct": 25,
+        "size_gb": 4000
+      }
+    ],
+    "datastores_total": 2,
+    "guests": [
+      {
+        "id": 2,
+        "name": "fileserver",
+        "kind": "vmware",
+        "node": "esx1.muster.example",
+        "status": "running",
+        "os": "Microsoft Windows Server 2022 (64-bit)",
+        "mac": [
+          "02:00:5e:10:00:02"
+        ],
+        "ip": [
+          "192.0.2.11"
+        ],
+        "tools": "running",
+        "snapshots": 2,
+        "snapshot_oldest": "2026-10-02T09:00:00Z"
+      },
+      {
+        "id": 1,
+        "name": "dc1",
+        "kind": "vmware",
+        "node": "esx1.muster.example",
+        "status": "running",
+        "os": "Microsoft Windows Server 2022 (64-bit)",
+        "mac": [
+          "02:00:5e:10:00:01"
+        ],
+        "ip": [
+          "192.0.2.10"
+        ],
+        "tools": "running"
+      },
+      {
+        "id": 3,
+        "name": "telefonie",
+        "kind": "vmware",
+        "node": "esx1.muster.example",
+        "status": "running",
+        "os": "Debian GNU/Linux 12 (64-bit)",
+        "mac": [
+          "02:00:5e:10:00:03"
+        ],
+        "tools": "stopped"
+      },
+      {
+        "id": 4,
+        "name": "alt/erp",
+        "kind": "vmware",
+        "node": "esx1.muster.example",
+        "status": "stopped",
+        "os": "Microsoft Windows Server 2022 (64-bit)",
+        "mac": [
+          "02:00:5e:10:00:04"
+        ]
+      }
+    ],
+    "guests_total": 4,
+    "host": "esx1.muster.example",
+    "hosts": [
+      {
+        "name": "esx1.muster.example",
+        "state": "connected",
+        "model": "Muster Systems MS-2200",
+        "version": "8.0.3",
+        "build": "24022510",
+        "cores": 32,
+        "mem_gb": 256,
+        "boot": "2026-10-01T04:12:00Z",
+        "sensors": 6,
+        "sensors_bad": [
+          {
+            "name": "Power Supply 2",
+            "state": "red"
+          },
+          {
+            "name": "Fan Block 1 Fan 3",
+            "state": "yellow"
+          }
+        ]
+      }
+    ],
+    "hosts_total": 1,
+    "license": {
+      "name": "vSphere 8 Enterprise Plus",
+      "evaluation": false,
+      "ends": "2027-03-31"
+    },
+    "product": "VMware ESXi",
+    "vcenter": false,
+    "version": "8.0.3"
+  },
+  "metrics": {
+    "cpu_pct": 20,
+    "guests": 4,
+    "guests_running": 3,
+    "mem_pct": 50,
+    "node_cpu_pct.esx1.muster.example": 20,
+    "node_mem_pct.esx1.muster.example": 50,
+    "nodes": 1,
+    "nodes_online": 1,
+    "storage_max_pct": 92,
+    "storage_pct.datastore1": 92,
+    "storage_pct.nas-iso": 25
+  }
+}

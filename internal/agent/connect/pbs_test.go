@@ -704,8 +704,8 @@ func TestPBSNext(t *testing.T) {
 
 func TestPBSSmallParts(t *testing.T) {
 	for in, want := range map[string]string{"https://192.0.2.7": "https://192.0.2.7:8007", "https://pbs.example:443": "https://pbs.example:443", "https://[2001:db8::7]": "https://[2001:db8::7]:8007"} {
-		if got, err := proxmoxBase(in, "8007"); err != nil || got != want {
-			t.Errorf("proxmoxBase(%q) = %q, %v; want %q", in, got, err, want)
+		if got, err := httpsBase(in, "8007", "Proxmox"); err != nil || got != want {
+			t.Errorf("httpsBase(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
 	if at := ago(3); pbsTaskStart(upid("verificationjob", at)) != at.Unix() || pbsTaskStart("nonsense") != 0 || pbsTaskStart("UPID:a:b:c:d:xyz:e:f") != 0 {

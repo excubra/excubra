@@ -135,3 +135,42 @@ func TestWhetherItRuns(t *testing.T) {
 	runs["backup"] = Off
 	state(runs)
 }
+
+// Either hypervisor is a look at the servers; a VMware says nothing about backups.
+func TestEitherHypervisorCountsAsServers(t *testing.T) {
+	for _, kind := range []string{wire.ConnectorProxmox, wire.ConnectorVMware} {
+		t.Run(kind, func(t *testing.T) {
+			st, ctx := open(t), context.Background()
+			p, err := Save(ctx, st, Package{Name: "Server", Functions: []string{"servers", "backup"}})
+			must(t, err)
+			must(t, st.SetTenantPackage(ctx, "ten_m", p.ID))
+			must(t, st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_m", Name: "Werk", CreatedAt: t0}))
+			must(t, st.CreateBox(ctx, store.Box{ID: "box_a", SiteID: "site_a", HWID: "a", CertSerial: "1", CertNotAfter: t0.Add(time.Hour), EnrolledAt: t0}))
+			must(t, st.CreateConnector(ctx, store.Connector{ID: "con_a", TenantID: "ten_m", SiteID: "site_a", BoxID: "box_a", DeviceID: "dev_a", Kind: kind, URL: "https://192.0.2.9", CreatedAt: t0}))
+			check := func(servers bool) {
+				t.Helper()
+				tenant, err := st.Tenant(ctx, "ten_m")
+				must(t, err)
+				b, err := Of(ctx, st, tenant, t0)
+				must(t, err)
+				want := map[string]string{"servers": Off, "backup": Off}
+				if servers {
+					want["servers"] = On
+				}
+				for _, f := range b.Functions {
+					if f.State != want[f.ID] {
+						t.Errorf("%s is %q, want %q", f.ID, f.State, want[f.ID])
+					}
+				}
+				looked, err := Looked(ctx, st, tenant, t0)
+				must(t, err)
+				if looked["servers"] != servers || looked["backup"] {
+					t.Errorf("looked: %v, servers wanted %v", looked, servers)
+				}
+			}
+			check(false)
+			must(t, st.UpdateConnectorReading(ctx, "box_a", wire.ConnectorReport{ID: "con_a", OK: true, Facts: []byte(`{"x":1}`)}, t0))
+			check(true)
+		})
+	}
+}

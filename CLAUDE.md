@@ -74,6 +74,9 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   Box gesehen hat; sie legen nie eines an. Der Proxmox Backup Server (ADR-0034) wird
   mit DatastoreAudit gelesen; ein Token, das mehr darf, lehnt die Box ab. „Hat keine
   Sicherung“ sagt EX0 nur, wenn Backup-Server und Hypervisor vollständig gelesen sind.
+  VMware (ADR-0041) kennt nur Konten mit Passwort: Eines, das mehr darf als lesen, lehnt die
+  Box ab, und nach zwei falschen Passwörtern versucht sie es nicht mehr, sonst sperrt ESXi
+  das Konto. Wer am Login etwas ändert, denkt daran.
 - Geräte-Logs (ADR-0030) sind je Standort aus, bis ein Mensch sie mit Einwilligung des
   Kunden einschaltet. Sie gehen nie an eine KI, den MCP, die Status-API oder das CRM und
   stehen nicht in der Sicherung.

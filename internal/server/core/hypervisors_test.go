@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -50,6 +52,26 @@ func TestHypervisors(t *testing.T) {
 	g := Hypervisors(con(one, nil), now)[0].Guests[0]
 	if g.Ref() != "vm/101" || g.Name != "fs01" || g.Node != "pve1" || g.Status != "running" || g.Covered == nil || *g.Covered {
 		t.Errorf("%+v", g)
+	}
+
+	// VMware machines are not backed up to a Proxmox Backup Server: none is missing there,
+	// whatever its number, and the guests of the Proxmox VE beside it are judged as before
+	vm := store.Connector{ID: "con_v", Kind: wire.ConnectorVMware, LastOK: &yes, LastAt: con(one, nil)[1].LastAt,
+		Facts: json.RawMessage(`{"guests_total":2,"guests":[{"id":101,"name":"erp","kind":"vmware","node":"esx1","status":"running"},{"id":7,"name":"dc1","kind":"vmware","node":"esx1","status":"running"}]}`)}
+	backups := map[string]any{"sees_all": true, "groups_total": 0.0, "groups": []any{}}
+	missing := func(hv []rules.Hypervisor) string {
+		var out []string
+		for _, f := range rules.Evaluate(rules.Input{Kind: wire.ConnectorPBS, Facts: backups, Pinned: true, Now: now, Hypervisors: hv}) {
+			out = append(out, f.Rule+" "+f.Key)
+		}
+		return strings.Join(out, ", ")
+	}
+	if hv := Hypervisors([]store.Connector{vm}, now); len(hv) != 0 || missing(hv) != "" {
+		t.Errorf("VMware alone: %+v %s", hv, missing(hv))
+	}
+	covered := strings.Replace(one, `"covered":false`, `"covered":true`, 1)
+	if hv := Hypervisors(append(con(covered, nil), vm), now); len(hv) != 1 || hv[0].ID != "con_p" || missing(hv) != "pbs.guest_missing con_p/vm/101" {
+		t.Errorf("VMware beside a Proxmox VE: %+v %s", hv, missing(hv))
 	}
 
 	// and what the reader really reports is read as it is meant

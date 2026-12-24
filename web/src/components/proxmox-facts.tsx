@@ -1,7 +1,8 @@
-import type { ReactNode } from "react"
 import { Badge } from "@/components/ui/badge"
+import { FactsTable, Fill, Section, Unreadable } from "@/components/facts-parts"
 import { Dot, StateBadge } from "@/components/status"
 import { useNow } from "@/hooks/use-now"
+import { agoShort as ago, td } from "@/lib/facts"
 import { count } from "@/lib/format"
 
 // What the box read from a Proxmox VE (ADR-0027): nodes, guests, storages and
@@ -27,48 +28,6 @@ type Facts = {
 }
 
 const STALE_MS = 8 * 24 * 3600 * 1000
-
-// ago says how long before now something happened: "vor 8 h", "vor 9 Tagen".
-function ago(t: string, now: number): string {
-  const m = Math.max(0, Math.floor((now - new Date(t).getTime()) / 60000))
-  if (m < 1) return "gerade eben"
-  if (m < 120) return `vor ${m} min`
-  if (m < 48 * 60) return `vor ${Math.floor(m / 60)} h`
-  return `vor ${Math.floor(m / 1440)} Tagen`
-}
-
-function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return (
-    <div>
-      <div className="mb-1 flex items-baseline gap-2"><span className="text-sm font-medium">{title}</span>{hint && <span className="text-xs text-muted-foreground">{hint}</span>}</div>
-      {children}
-    </div>
-  )
-}
-
-function Table({ head, children }: { head: string[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-xl border">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-left text-xs text-muted-foreground"><tr>{head.map((h) => <th key={h} className="px-2.5 py-1.5 font-medium whitespace-nowrap">{h}</th>)}</tr></thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  )
-}
-
-const td = "px-2.5 py-1.5 align-top"
-
-function Fill({ pct }: { pct?: number }) {
-  if (pct === undefined) return <span className="text-muted-foreground">–</span>
-  const tight = pct >= 85
-  return (
-    <span className="inline-flex items-center gap-2 whitespace-nowrap">
-      <span className="inline-block h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-muted"><span className={tight ? "block h-full bg-destructive" : "block h-full bg-primary"} style={{ width: `${Math.min(100, pct)}%` }} /></span>
-      <span className={tight ? "font-mono text-xs text-destructive" : "font-mono text-xs"}>{pct} %</span>
-    </span>
-  )
-}
 
 // backupOf says in one badge what a person wants to know about a guest's backup.
 function BackupOf({ g, b, now }: { g: Guest; b?: Backup; now: number }) {
@@ -110,7 +69,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
 
       <Section title="Gäste" hint={f.guests_cut ? `die ersten ${guests.length} von ${f.guests_total}, laufende zuerst` : f.templates ? `${count(f.templates, "Vorlage", "Vorlagen")} nicht aufgeführt` : undefined}>
         {guests.length === 0 ? <p className="text-sm text-muted-foreground">keine</p> : (
-          <Table head={["ID", "Name", "Art", "Knoten", "Zustand", "Sicherung", "Netzwerkkarte"]}>
+          <FactsTable head={["ID", "Name", "Art", "Knoten", "Zustand", "Sicherung", "Netzwerkkarte"]}>
             {guests.map((g) => (
               <tr key={`${g.kind}/${g.id}`} className="border-t">
                 <td className={`${td} font-mono text-xs`}>{g.id}</td>
@@ -122,14 +81,14 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                 <td className={`${td} font-mono text-[11px] text-muted-foreground`}>{g.mac?.length ? g.mac.join(" ") : "–"}</td>
               </tr>
             ))}
-          </Table>
+          </FactsTable>
         )}
       </Section>
 
       <div className="grid gap-5 @4xl/main:grid-cols-2">
         <Section title="Sicherungsaufträge" hint={b?.last_run ? `letzter Lauf ${ago(b.last_run, now)}${b.last_run_ok === false ? ", mit Fehlern" : ""}` : undefined}>
           {!b?.jobs_known ? <p className="text-sm text-muted-foreground">nicht lesbar</p> : b.jobs.length === 0 ? <p className="text-sm text-destructive">kein einziger Auftrag</p> : (
-            <Table head={["Zeitplan", "Ziel", "Umfang", ""]}>
+            <FactsTable head={["Zeitplan", "Ziel", "Umfang", ""]}>
               {b.jobs.map((j) => (
                 <tr key={j.id} className="border-t" title={j.id}>
                   <td className={`${td} font-mono text-xs`}>{j.schedule || "–"}</td>
@@ -138,13 +97,13 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                   <td className={td}>{j.enabled ? <StateBadge cls="ok" label="aktiv" /> : <Badge variant="outline" className="text-muted-foreground">abgeschaltet</Badge>}</td>
                 </tr>
               ))}
-            </Table>
+            </FactsTable>
           )}
         </Section>
 
         <Section title="Speicher">
           {storages.length === 0 ? <p className="text-sm text-muted-foreground">keine</p> : (
-            <Table head={["Name", "Art", "Füllstand", "Größe"]}>
+            <FactsTable head={["Name", "Art", "Füllstand", "Größe"]}>
               {storages.map((s) => (
                 <tr key={`${s.name}@${s.node ?? ""}`} className="border-t">
                   <td className={`${td} font-medium`}>{s.name}<span className="ml-2 text-xs font-normal text-muted-foreground">{s.shared ? "geteilt" : s.node}{s.backup ? " · Sicherungen" : ""}</span></td>
@@ -153,12 +112,12 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                   <td className={`${td} font-mono text-xs`}>{s.size_gb ? `${s.size_gb} GB` : "–"}</td>
                 </tr>
               ))}
-            </Table>
+            </FactsTable>
           )}
         </Section>
 
         <Section title="Knoten">
-          <Table head={["Name", "", "Kerne", "RAM", "Updates"]}>
+          <FactsTable head={["Name", "", "Kerne", "RAM", "Updates"]}>
             {nodes.map((n) => (
               <tr key={n.name} className="border-t">
                 <td className={`${td} font-medium`}>{n.name}</td>
@@ -168,12 +127,12 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                 <td className={`${td} font-mono text-xs`}>{n.updates === undefined ? <span className="text-muted-foreground" title="Ein Token, das nur lesen darf, bekommt darauf keine Antwort (Proxmox verlangt dafür Sys.Modify).">nicht lesbar</span> : n.updates}</td>
               </tr>
             ))}
-          </Table>
+          </FactsTable>
         </Section>
 
         {(disks.length > 0 || pools.length > 0) && (
           <Section title="Platten und Pools" hint={quietDisks > 0 && badDisks.length > 0 ? `${count(quietDisks, "weitere Platte", "weitere Platten")} unauffällig` : undefined}>
-            <Table head={["", "Knoten", "Zustand", "Verbraucht / belegt"]}>
+            <FactsTable head={["", "Knoten", "Zustand", "Verbraucht / belegt"]}>
               {pools.map((p) => (
                 <tr key={`${p.node}/${p.pool}`} className="border-t">
                   <td className={`${td} font-medium`}>ZFS {p.pool}</td>
@@ -190,7 +149,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
                   <td className={td}>{d.wear_pct === undefined ? <span className="text-muted-foreground">–</span> : <span className={d.wear_pct >= 90 ? "font-mono text-xs text-destructive" : "font-mono text-xs"}>{d.wear_pct} % verbraucht</span>}</td>
                 </tr>
               ))}
-            </Table>
+            </FactsTable>
           </Section>
         )}
       </div>
@@ -198,7 +157,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
       {f.tfa?.known && f.tfa.without.length > 0 && (
         <div className="text-sm"><span className="font-medium">Administratoren ohne zweiten Faktor:</span> <span className="font-mono text-xs">{f.tfa.without.join(", ")}</span></div>
       )}
-      {problems.length > 0 && <div className="text-xs text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {problems.join(" · ")}</div>}
+      <Unreadable parts={problems} />
     </div>
   )
 }

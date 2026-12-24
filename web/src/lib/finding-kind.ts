@@ -1,4 +1,4 @@
-import { Bot, Bug, CalendarClock, Database, DatabaseBackup, DoorOpen, Download, FileKey, Gauge, Globe, HardDrive, KeyRound, Landmark, LockOpen, ScreenShare, ShieldAlert, Siren, Unplug, UserLock } from "lucide-react"
+import { Bot, Bug, CalendarClock, Cpu, Database, DatabaseBackup, DoorOpen, Download, FileKey, Gauge, Globe, HardDrive, KeyRound, Landmark, LockOpen, ScreenShare, ShieldAlert, Siren, Unplug, UserLock } from "lucide-react"
 import type { Icon } from "@/components/sign"
 
 export interface FindingKind { key: string; label: string; icon: Icon }
@@ -21,6 +21,7 @@ const KINDS = {
   down: { label: "Ausfall", icon: Unplug },
   old: { label: "Veraltet", icon: CalendarClock },
   load: { label: "Auslastung", icon: Gauge },
+  hardware: { label: "Hardware", icon: Cpu },
   ai: { label: "KI-Hinweis", icon: Bot },
   other: { label: "Sonstiges", icon: ShieldAlert },
 } satisfies Record<string, { label: string; icon: Icon }>
@@ -45,9 +46,10 @@ const RULES: [RegExp, keyof typeof KINDS][] = [
   [/tfa|admin_timeout|^app\./, "login"],
   [/^pbs\.(store_|gc)/, "disk"],
   [/backup|^pbs\./, "backup"],
-  [/disk|zfs|storage/, "disk"],
-  [/node_offline|quorum|ipsec|_ha_|\.ha_/, "down"],
-  [/^version\.|license|forticare|updates/, "old"],
+  [/disk|zfs|storage|datastore|snapshot/, "disk"],
+  [/^vmw\.sensor/, "hardware"],
+  [/node_offline|host_offline|quorum|ipsec|_ha_|\.ha_/, "down"],
+  [/^version\.|version_eol|license|forticare|updates/, "old"],
   [/cpu|memory/, "load"],
   [/^ki\./, "ai"],
 ]

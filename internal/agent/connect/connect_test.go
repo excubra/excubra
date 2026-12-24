@@ -327,6 +327,31 @@ func TestRunnerApplyStartsStopsAndForgets(t *testing.T) {
 	}
 }
 
+// What a reader remembers belongs to one device and one login.
+func TestRunnerForgetsTheStateOfAnotherLogin(t *testing.T) {
+	r := testRunner()
+	cfg := wire.ConnectorConfig{ID: "con_1", Kind: "toaster", URL: "https://192.0.2.1", Sealed: "a", Version: "v1"}
+	for _, tc := range []struct {
+		what   string
+		change func()
+		keeps  bool
+	}{
+		{"another interval", func() { cfg.IntervalS = 600 }, true},
+		{"a pinned certificate", func() { cfg.TLSFingerprint = strings.Repeat("a", 64) }, true},
+		{"a credential saved anew", func() { cfg.Sealed = "b" }, false},
+		{"another address", func() { cfg.URL = "https://192.0.2.2" }, false},
+	} {
+		r.Apply([]wire.ConnectorConfig{cfg})
+		r.state["con_1"] = map[string]string{"cursor": "7"}
+		tc.change()
+		cfg.Version += "x"
+		r.Apply([]wire.ConnectorConfig{cfg})
+		if kept := r.state["con_1"] != nil; kept != tc.keeps {
+			t.Errorf("%s: state kept %v", tc.what, kept)
+		}
+	}
+}
+
 // Many connectors, each with as many facts as one may have: after a start all of them
 // are new at once. They go over several heartbeats, because one that is larger than the
 // server takes is refused whole, every minute again.

@@ -1742,6 +1742,9 @@ func (s *Store) DeleteConnector(ctx context.Context, id string) error {
 // none — a guest nobody has seen on the network matches no row (E27). host,
 // when it has a name, is noted on the device the connector hangs on: the node
 // that answers. It reports how many devices carry a note afterwards.
+//
+// Two hypervisors may know the same address: the replica of a machine waits, switched
+// off, on the second one. It does not take the name from the machine that runs.
 func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string, guests map[string]DeviceGuest, hostDeviceID string, host DeviceGuest) (int, error) {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
@@ -1756,8 +1759,8 @@ func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string,
 		if mac == "" {
 			continue
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE site_id = ? AND mac = ? AND external = 0`,
-			connectorID, g.Ref, g.Name, siteID, mac)
+		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE site_id = ? AND mac = ? AND external = 0 AND (guest_connector = '' OR NOT ?)`,
+			connectorID, g.Ref, g.Name, siteID, mac, g.Off)
 		if err != nil {
 			return 0, wrap("device guests", err)
 		}

@@ -260,15 +260,16 @@ type Device struct {
 	// (ADR-0027 §6): which connector says so, where the guest runs, and the name
 	// its administrator gave it. Empty for every other device.
 	GuestConnector string
-	GuestRef       string // qemu/100@pve1
+	GuestRef       string // qemu/100@pve1, vmware/12@esx1
 	GuestName      string
 }
 
 // DeviceGuest is what a hypervisor's connector knows about a device: one of its
 // guests, or the node the connector itself talks to.
 type DeviceGuest struct {
-	Ref  string // kind/id@node for a guest (lxc/102@pve2), node/name for a node
+	Ref  string // kind/id@node for a guest (lxc/102@pve2), node/name or esxi/name for a node
 	Name string
+	Off  bool // the guest is switched off: it leaves the device to the hypervisor that has named it
 }
 
 // Box roles.
