@@ -2,11 +2,13 @@ package alarm
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -80,6 +82,48 @@ func TestCustomersOfARecipient(t *testing.T) {
 	if b := read("bodo"); b != "" {
 		t.Errorf("Bodo still hears about A:\n%s", b)
 	}
+}
+
+// An outage at a customer nobody hears about is told to whoever gets that customer while it lasts.
+func TestCustomerNobodyHeardOf(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.second()
+	l.set(func(s *Settings) { s.Delay = 0 })
+	bodo := l.person("Bodo", only("ten_b"))
+	l.run(5 * time.Minute)
+	l.phone.take("bodo")
+	l.down["host_1"] = true
+	l.run(10 * time.Minute)
+	l.want("bodo", "")
+	_, err := l.svc.SaveRecipient(t.Context(), Input{ID: bodo.ID, Name: "Bodo", Channel: store.AlarmNtfy, Address: bodo.Address, Tenants: []string{"ten_b", "ten_a"}})
+	must(t, err)
+	l.run(2 * time.Minute)
+	if got := l.phone.take("bodo"); len(got) != 1 {
+		t.Errorf("%d messages about what still lasts: %+v", len(got), got)
+	}
+}
+
+// A stranger outside somebody's hours is still news when they begin, also after more than a
+// day; and a flood of them is not a flood of messages.
+func TestUnknownDeviceAtTheWeekend(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	must(t, l.st.SetSiteNewDeviceAlarm(t.Context(), "site_a", true))
+	l.seen = append(l.seen, wire.Sighting{MAC: "02:00:00:00:01:01", IP: "192.0.2.10", Hostname: "kasse", LastSeen: l.now})
+	l.run(25 * time.Hour)
+	works := l.now.In(l.eng.Zone()).Add(30 * time.Hour)
+	l.person("Anna", func(in *Input) {
+		in.Hours = hours.Week{{Days: []int{int(works.Weekday()+6)%7 + 1}, From: works.Format("15:04"), To: works.Add(time.Hour).Format("15:04")}}
+	})
+	l.run(time.Minute)
+	for i := range 60 {
+		l.seen = append(l.seen, wire.Sighting{MAC: fmt.Sprintf("02:00:00:00:02:%02x", i), IP: fmt.Sprintf("192.0.2.%d", 100+i), Hostname: "fremd", LastSeen: l.now})
+	}
+	l.run(29 * time.Hour)
+	l.want("anna", "")
+	l.run(65 * time.Minute)
+	l.want("anna", "20 unbekannte Geräte")
 }
 
 // A message that waits for its next attempt leaves out what is not theirs any more.

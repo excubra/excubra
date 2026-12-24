@@ -22,7 +22,8 @@ ADR-0023 §7 put a direct channel off to a decision of its own. This is it.
    It decides nothing about outages. What ADR-0004 holds back, during maintenance, in
    quiet times, behind a silent box or a dead uplink, never becomes an event, and so
    never an alarm. Nothing is sent, and nothing is kept, before a person adds a
-   recipient in the console.
+   recipient in the console; from then on every customer's problems are kept, also those
+   nobody hears about (§5).
 
 2. **Four kinds, one switch each:** a box went silent, a monitored device is down, a
    `security.alert` of severity critical, a source stopped reporting (`app.silent`).
@@ -30,8 +31,10 @@ ADR-0023 §7 put a direct channel off to a decision of its own. This is it.
    *Amended 2026-12-25:* a fifth, **a device never seen at the site before**, with its switch
    at the site and off. A guest network has a new device every day, a workshop none in a
    year; one switch for the house would be wrong for most of its sites. It tells at once and
-   has no all-clear. It is over when somebody watches the device or hides it, and after a
-   day. Nothing is said about a device that was gone and is back, during a maintenance,
+   has no all-clear. It is over when somebody watches the device or hides it, and after
+   seven days, so that a stranger on Saturday is still told on Monday. After twenty in an
+   hour the site is quiet about more: that is somebody inventing addresses, and twenty are
+   on the phone already. Nothing is said about a device that was gone and is back, during a maintenance,
    when whoever works there brought it, and on the first day after the first device of a
    site was seen: everything is new then. A phone that changes its address counts as new
    each time; the console says so next to the switch.

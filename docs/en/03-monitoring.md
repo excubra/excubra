@@ -51,7 +51,7 @@ ports once a day. That is off until it is clear that the outpost's hoster allows
 keeps strangers out. So the outpost knocks at the EX0 box itself every hour, and the box reports whether
 that got through. If it did, all devices can be reached, and there is an urgent finding. Nobody asks the
 customer's devices. *Nicht geprüft* means that the outpost has no IPv6, or that the box does not reach it
-over IPv6 on port 443 ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
+over IPv6 on port 443. *Zu* (shut) needs two rounds, about two hours ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
 
 ## Live detection (decoys)
 
@@ -101,7 +101,7 @@ What goes to whom is in [chapter 7](07-what-the-box-does.md).
 Every new device is on the site's page and goes to the CRM. If it should be an **alarm** as well: **Standort →
 Technik → Live-Erkennung → Alarm bei unbekanntem Gerät**. It comes at once, one per device, not during a
 maintenance and not on the first day of a new site. It is no use for a guest network: phones change their
-address there and count as new each time.
+address there and count as new each time. After twenty alarms in an hour the site is quiet about it.
 
 ## The monthly report by mail
 

@@ -238,6 +238,12 @@ func (s *Store) OpenAlarmProblem(ctx context.Context, p AlarmProblem, replaces b
 	return wrap("alarm problem", tx.Commit())
 }
 
+// AlarmProblemsSince counts what was reported of one kind at a site since then.
+func (s *Store) AlarmProblemsSince(ctx context.Context, kind, siteID string, since time.Time) (n int, err error) {
+	err = s.main.QueryRowContext(ctx, `SELECT count(*) FROM alarm_problems WHERE kind = ? AND site_id = ? AND reported_at > ?`, kind, siteID, ts(since)).Scan(&n)
+	return n, wrap("alarm problems", err)
+}
+
 // AlarmTargetBack ends the open problem of something that came back at this moment. The
 // event may come late or again: what was reported after it goes on.
 func (s *Store) AlarmTargetBack(ctx context.Context, kind, targetID string, at time.Time) error {

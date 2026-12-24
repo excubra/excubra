@@ -53,7 +53,7 @@ Außenpostens es erlaubt.
 Fremde draußen. Der Außenposten klopft deshalb jede Stunde an der EX0-Box selbst an, und die Box meldet, ob
 das durchkam. Kam es durch, sind alle Geräte erreichbar, und es gibt einen dringenden Befund. Geräte des
 Kunden fragt dabei niemand ab. „Nicht geprüft“ steht dort, wenn der Außenposten kein IPv6 hat oder die Box
-ihn über IPv6 auf Port 443 nicht erreicht ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
+ihn über IPv6 auf Port 443 nicht erreicht. „Zu“ steht erst nach zwei Runden dort, also nach etwa zwei Stunden ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
 
 ## Live-Erkennung (Köder)
 
@@ -106,7 +106,8 @@ Was dabei an wen geht, steht in [Kapitel 7](07-what-the-box-does.md).
 Jedes neue Gerät steht auf der Seite des Standorts und geht ans CRM. Soll es auch ein **Alarm** sein:
 **Standort → Technik → Live-Erkennung → Alarm bei unbekanntem Gerät**. Er kommt sofort, einmal je Gerät,
 nicht während einer Wartung und nicht am ersten Tag eines neuen Standorts. Für ein Gäste-WLAN taugt er
-nicht: Telefone wechseln dort ihre Kennung und gelten jedes Mal als neu.
+nicht: Telefone wechseln dort ihre Kennung und gelten jedes Mal als neu. Nach zwanzig Alarmen in einer Stunde
+schweigt der Standort dazu.
 
 ## Monatsbericht per Mail
 

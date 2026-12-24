@@ -44,7 +44,7 @@ export function CanaryCard({ siteId }: { siteId: string }) {
         <Fact k="Befunde"><FindingsLink n={d.signals} site={siteId} only="regel=signal." /></Fact>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-3 text-sm">
           <span className={cn("flex items-center gap-2 font-medium", !d.newDevice && "text-muted-foreground")}><MonitorSmartphone className="size-4" />Alarm bei unbekanntem Gerät</span>
-          <Hint><p>Taucht ein Gerät auf, das hier noch nie war, kommt sofort ein Alarm. Nicht während einer Wartung und nicht am ersten Tag eines neuen Standorts.</p><p>In einem Gäste-WLAN meldet das jeden Tag etwas.</p></Hint>
+          <Hint><p>Taucht ein Gerät auf, das hier noch nie war, kommt sofort ein Alarm. Nicht während einer Wartung und nicht am ersten Tag eines neuen Standorts.</p><p>In einem Gäste-WLAN meldet das jeden Tag etwas, ebenso bei Handys, die ihre Adresse wechseln.</p></Hint>
           <span className="ml-auto">{!admin ? <OnOff on={d.newDevice} /> : <Switch checked={d.newDevice} aria-label="Alarm bei unbekanntem Gerät" disabled={!d.hasBox || fresh.isPending} onCheckedChange={(on) => fresh.mutate(on)} />}</span>
           {d.newDevice && !d.told && <p className="flex basis-full items-center gap-1.5 text-amber-600 dark:text-amber-400"><BellOff className="size-4 shrink-0" />{admin ? <Link to="/settings" className="underline underline-offset-2">Noch bekommt niemand einen Alarm</Link> : "Noch bekommt niemand einen Alarm"}</p>}
         </div>

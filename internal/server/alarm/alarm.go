@@ -43,6 +43,7 @@ const (
 	stale        = 7 * 24 * time.Hour // after that neither an alert nor an all-clear is news
 	unfound      = 24 * time.Hour     // how long an alert counts whose finding nobody finds
 	settled      = 24 * time.Hour     // after its first device a site knows what belongs to it
+	maxNew       = 20                 // unknown devices of a site in an hour that are told of
 	keep         = 30 * 24 * time.Hour
 	sendTimeout  = 20 * time.Second
 	maxTogether  = 8 // recipients written to at the same time
@@ -206,7 +207,7 @@ func (s *Service) Take(ctx context.Context, ev event.Event) error {
 	default:
 		return nil
 	}
-	if wanted, err := s.wanted(ctx, p.Kind, p.TenantID); err != nil || !wanted {
+	if wanted, err := s.wanted(ctx, p.Kind); err != nil || !wanted {
 		return err
 	}
 	switch p.Kind {
@@ -241,17 +242,23 @@ func (s *Service) unknownDevice(ctx context.Context, ev event.Event) (bool, erro
 		return false, err
 	}
 	first, err := s.Store.SiteKnownSince(ctx, ev.SiteID)
-	return err == nil && !first.IsZero() && ev.OccurredAt.Sub(first) >= settled, err
+	if err != nil || first.IsZero() || ev.OccurredAt.Sub(first) < settled {
+		return false, err
+	}
+	// a device that invents an address a second would otherwise be a message a minute, for days
+	n, err := s.Store.AlarmProblemsSince(ctx, KindDevice, ev.SiteID, ev.OccurredAt.Add(-time.Hour))
+	return err == nil && n < maxNew, err
 }
 
-// wanted says whether there is anybody to tell about this kind of problem at a customer.
-func (s *Service) wanted(ctx context.Context, kind, tenantID string) (bool, error) {
+// wanted says whether there is anybody to tell about this kind of problem. Whether somebody
+// hears about this customer does not matter: the customer may be given to them while it lasts.
+func (s *Service) wanted(ctx context.Context, kind string) (bool, error) {
 	rs, err := s.Store.AlarmRecipients(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, r := range rs {
-		if r.Enabled && r.HearsOf(tenantID) {
+		if r.Enabled {
 			set, err := s.Settings(ctx)
 			return set.tells(kind), err
 		}

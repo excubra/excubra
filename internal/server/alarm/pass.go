@@ -161,8 +161,8 @@ func (s *Service) stand(ctx context.Context, p store.AlarmProblem, acks map[stri
 	return standing{over: true}, nil
 }
 
-// device: an unknown device is news for a day, until somebody watches it or says that it
-// does not matter. One that turned up during a maintenance was brought by whoever works there.
+// device: an unknown device is news until somebody watches it or says that it does not
+// matter, and for a week at most: whoever only reads on Mondays has to hear about Saturday's. One that turned up during a maintenance was brought by whoever works there.
 func (s *Service) device(ctx context.Context, p store.AlarmProblem, now time.Time) (standing, error) {
 	dev, err := s.Store.Device(ctx, p.TargetID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -176,7 +176,7 @@ func (s *Service) device(ctx context.Context, p store.AlarmProblem, now time.Tim
 		return standing{}, err
 	}
 	watched := slices.ContainsFunc(hosts, func(h store.Host) bool { return h.DeviceID == dev.ID })
-	return standing{over: dev.Ignored || watched || now.Sub(p.ReportedAt) > unfound || s.Engine.SiteInMaintenance(p.TenantID, p.SiteID)}, nil
+	return standing{over: dev.Ignored || watched || now.Sub(p.ReportedAt) > stale || s.Engine.SiteInMaintenance(p.TenantID, p.SiteID)}, nil
 }
 
 func away(a core.Away, acks map[string]store.Ack, key string) standing {
