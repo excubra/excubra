@@ -146,13 +146,13 @@ function AISettingsCard({ s, live, models, onSaved }: { s: AISettings; live: AIL
           <FormDialog trigger={setup(on)} title="KI-Auswertung" submit="Speichern" onOpen={() => setV({ provider: s.provider || "off", url: s.url, model: s.model, key: "", liveModel: live.model, siteCap: String(live.siteCap), totalCap: String(live.totalCap) })} onSubmit={async () => { const r = await post("/api/settings/ai", v); onSaved(); return r }}>
             <Field id="ai-provider" label="Anbieter"><Select value={v.provider} onValueChange={(provider) => setV({ ...v, provider })}><SelectTrigger id="ai-provider" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="anthropic">Anthropic</SelectItem><SelectItem value="openai">OpenAI-kompatibel (Ollama, OpenAI, …)</SelectItem><SelectItem value="off">aus</SelectItem></SelectContent></Select></Field>
             {v.provider !== "off" && <>
+              <Field id="ai-key" label="API-Schlüssel"><SecretInput id="ai-key" value={v.key} onChange={(key) => setV({ ...v, key })} stored={s.hasKey} /></Field>
               <Field id="ai-model" label="Modell für die Nacht"><Input id="ai-model" spellCheck={false} value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder={v.provider === "anthropic" ? models.night : "gpt-oss:120b"} className="font-mono" /></Field>
               <Field id="ai-live-model" label="Modell für Angriffssignale" hint={v.provider === "anthropic" ? undefined : "Leer lassen für dasselbe Modell."}><Input id="ai-live-model" spellCheck={false} value={v.liveModel} onChange={(e) => setV({ ...v, liveModel: e.target.value })} placeholder={v.provider === "anthropic" ? models.live : v.model} className="font-mono" /></Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field id="ai-site-cap" label="Am Tag je Standort"><Input id="ai-site-cap" type="number" inputMode="numeric" min={1} max={48} required value={v.siteCap} onChange={(e) => setV({ ...v, siteCap: e.target.value })} /></Field>
-                <Field id="ai-total-cap" label="Am Tag insgesamt"><Input id="ai-total-cap" type="number" inputMode="numeric" min={1} max={500} required value={v.totalCap} onChange={(e) => setV({ ...v, totalCap: e.target.value })} /></Field>
+                <Field id="ai-site-cap" label="Grenze je Standort und Tag"><Input id="ai-site-cap" type="number" inputMode="numeric" min={1} max={48} required value={v.siteCap} onChange={(e) => setV({ ...v, siteCap: e.target.value })} /></Field>
+                <Field id="ai-total-cap" label="Grenze am Tag gesamt"><Input id="ai-total-cap" type="number" inputMode="numeric" min={1} max={500} required value={v.totalCap} onChange={(e) => setV({ ...v, totalCap: e.target.value })} /></Field>
               </div>
-              <Field id="ai-key" label="API-Schlüssel"><SecretInput id="ai-key" value={v.key} onChange={(key) => setV({ ...v, key })} stored={s.hasKey} /></Field>
               <Field id="ai-url" label="Adresse" hint="Leer lassen für die Standardadresse des Anbieters."><Input id="ai-url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder={v.provider === "anthropic" ? "https://api.anthropic.com" : "http://127.0.0.1:11434"} className="font-mono" /></Field>
             </>}
           </FormDialog>
