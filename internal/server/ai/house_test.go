@@ -686,9 +686,10 @@ func TestEverySignalIsLookedAt(t *testing.T) {
 	f.dev["site_b"] = camera
 	f.pass(0)
 	f.pass(2 * time.Minute)
-	first := f.verdicts("site_b")[0]
-	if n := len(first.Findings); first.State != store.VerdictDone || n > liveSignals || n < 5 {
-		t.Fatalf("%s with %d signals", first.State, n)
+	looks := f.verdicts("site_b")
+	first := looks[1]
+	if n := len(first.Findings); looks[0].State != store.VerdictWaiting || first.State != store.VerdictDone || n > liveSignals || n < 5 {
+		t.Fatalf("%s above %s with %d signals", looks[0].State, first.State, n)
 	}
 	// the rest waits since the same time, so it is not too old when it is its turn
 	seen := map[string]bool{}
@@ -696,7 +697,7 @@ func TestEverySignalIsLookedAt(t *testing.T) {
 		f.pass(20 * time.Minute)
 	}
 	for _, v := range f.verdicts("site_b") {
-		if v.State == store.VerdictWaiting || !v.SeenAt.Equal(first.SeenAt) && v.SeenAt.After(first.SeenAt) {
+		if v.State == store.VerdictWaiting || v.SeenAt.After(first.SeenAt.Add(time.Second)) {
 			t.Errorf("%s since %s", v.State, v.SeenAt)
 		}
 		for _, x := range v.Findings {

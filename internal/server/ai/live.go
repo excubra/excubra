@@ -548,8 +548,8 @@ func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.
 	}
 	if left := slices.DeleteFunc(slices.Clone(batch), func(f store.Finding) bool {
 		return slices.ContainsFunc(v.Findings, func(c store.VerdictFinding) bool { return c.ID == f.ID })
-	}); len(left) > 0 { // what had no room waits since the same time: it does not grow old in the queue
-		next := store.AIVerdict{ID: id.New("vrd"), TenantID: v.TenantID, SiteID: v.SiteID, State: store.VerdictWaiting, SeenAt: v.SeenAt}
+	}); len(left) > 0 { // what had no room waits since the same time (and stands above this one): it does not grow old in the queue
+		next := store.AIVerdict{ID: id.New("vrd"), TenantID: v.TenantID, SiteID: v.SiteID, State: store.VerdictWaiting, SeenAt: v.SeenAt.Add(time.Millisecond)}
 		if err := s.Store.SaveAIVerdict(ctx, next); err != nil {
 			s.Log.Error("ai: live: store", "err", err)
 		}
