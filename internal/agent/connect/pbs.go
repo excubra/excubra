@@ -119,7 +119,7 @@ func (pbs) Read(ctx context.Context, t Target) (Reading, error) {
 	if err := json.Unmarshal(t.Secret, &cred); err != nil || !pveTokenID.MatchString(cred.TokenID) || !pveSecret.MatchString(cred.Secret) {
 		return Reading{}, errors.New("credential needs token_id (user@realm!name) and secret")
 	}
-	base, err := proxmoxBase(t.URL, "8007")
+	base, err := httpsBase(t.URL, "8007", "Proxmox")
 	if err != nil {
 		return Reading{}, err
 	}

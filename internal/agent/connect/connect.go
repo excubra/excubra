@@ -40,7 +40,8 @@ type Target struct {
 	Secret []byte // the sealed JSON document, opened
 	Client *http.Client
 	// State is the reader's memory between reads of the same connector (log
-	// cursors); the runner keeps it per connector and drops it on removal.
+	// cursors, a refused login); the runner keeps it per connector and drops it on
+	// removal and when the address or the credential is a new one.
 	State map[string]string
 	Now   time.Time
 }
@@ -134,6 +135,9 @@ func (r *Runner) Apply(cfgs []wire.ConnectorConfig) {
 			}
 			if l.cancel != nil {
 				l.cancel()
+			}
+			if l.cfg.URL != cfg.URL || l.cfg.Sealed != cfg.Sealed {
+				delete(r.state, cfg.ID) // what was remembered belongs to the other device or login
 			}
 		}
 		l := &loop{cfg: cfg}
@@ -236,6 +240,10 @@ func (r *Runner) read(ctx context.Context, cfg wire.ConnectorConfig) (Reading, s
 	cctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	r.mu.Lock()
+	if err := ctx.Err(); err != nil { // Apply cancels under this lock: the state is the next loop's
+		r.mu.Unlock()
+		return Reading{}, "", err
+	}
 	state := r.state[cfg.ID]
 	if state == nil {
 		state = map[string]string{}

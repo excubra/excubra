@@ -400,16 +400,17 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 // pveBase is where the API lives: https, and port 8006 when the address names
 // none. Plain http is refused — the token would cross the LAN in the clear, and
 // Proxmox does not speak it anyway.
-func pveBase(raw string) (string, error) { return proxmoxBase(raw, "8006") }
+func pveBase(raw string) (string, error) { return httpsBase(raw, "8006", "Proxmox") }
 
-// proxmoxBase is the same for both products, which differ in the port.
-func proxmoxBase(raw, port string) (string, error) {
+// httpsBase is the same for every product that is read over https only; they differ in
+// the port. Of the address only host and port count: a page's path is not the API's.
+func httpsBase(raw, port, product string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return "", errors.New("the address is not a URL")
 	}
 	if u.Scheme != "https" {
-		return "", errors.New("Proxmox is read over https only")
+		return "", errors.New(product + " is read over https only")
 	}
 	host := u.Host
 	if u.Port() == "" {
