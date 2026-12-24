@@ -37,14 +37,14 @@ func (s *Store) CreateTenant(ctx context.Context, t Tenant) error {
 func (s *Store) Tenant(ctx context.Context, tenantID string) (Tenant, error) {
 	var t Tenant
 	var created string
-	err := s.main.QueryRowContext(ctx, `SELECT id, name, created_at, ai_scope, syslog_keep_days, syslog_cap_mb FROM tenants WHERE id = ?`, tenantID).Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.SyslogKeepDays, &t.SyslogCapMB)
+	err := s.main.QueryRowContext(ctx, `SELECT id, name, created_at, ai_scope, ai_live, syslog_keep_days, syslog_cap_mb FROM tenants WHERE id = ?`, tenantID).Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.AILive, &t.SyslogKeepDays, &t.SyslogCapMB)
 	t.CreatedAt = parseTS(created)
 	return t, wrap("tenant", err)
 }
 
 // Tenants returns all tenants by name.
 func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
-	rows, err := s.main.QueryContext(ctx, `SELECT id, name, created_at, ai_scope, syslog_keep_days, syslog_cap_mb FROM tenants ORDER BY name`)
+	rows, err := s.main.QueryContext(ctx, `SELECT id, name, created_at, ai_scope, ai_live, syslog_keep_days, syslog_cap_mb FROM tenants ORDER BY name`)
 	if err != nil {
 		return nil, wrap("tenants", err)
 	}
@@ -53,7 +53,7 @@ func (s *Store) Tenants(ctx context.Context) ([]Tenant, error) {
 	for rows.Next() {
 		var t Tenant
 		var created string
-		if err := rows.Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.SyslogKeepDays, &t.SyslogCapMB); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &created, &t.AIScope, &t.AILive, &t.SyslogKeepDays, &t.SyslogCapMB); err != nil {
 			return nil, wrap("tenants", err)
 		}
 		t.CreatedAt = parseTS(created)

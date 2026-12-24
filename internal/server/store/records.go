@@ -19,6 +19,7 @@ type Tenant struct {
 	Name      string
 	CreatedAt time.Time
 	AIScope   string // what the AI may see for this tenant: off | facts (ADR-0019)
+	AILive    bool   // the AI looks at an urgent signal at once (ADR-0035); only with a scope
 	// How many days the devices' logs are kept, and how many megabytes of them a day (ADR-0030).
 	SyslogKeepDays int
 	SyslogCapMB    int
