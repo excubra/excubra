@@ -44,6 +44,12 @@ func TestVerdictsBelongToTheIncident(t *testing.T) {
 		t.Fatal("the switch is not read back")
 	}
 
+	must(t, s.SetTenantAI(ctx, "ten_a", AIScopeOff))
+	must(t, s.SetTenantAI(ctx, "ten_a", AIScopeFacts))
+	if n := urgent(t0); n != 0 {
+		t.Fatal("the consent was taken back and given again, and the switch came back by itself")
+	}
+
 	judged := func(day string, f Finding) bool {
 		t.Helper()
 		m, err := s.JudgedIncidents(ctx, day)

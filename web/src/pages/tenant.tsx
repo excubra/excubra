@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Activity, Bot, FileText, MapPin, Plus, ShieldAlert } from "lucide-react"
+import { Activity, Bot, FileText, MapPin, Plus, ShieldAlert, Zap } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { PinButton } from "@/components/pin-button"
@@ -19,6 +19,7 @@ import { Waiting } from "@/components/waiting"
 import { OnOff } from "@/components/status"
 import { get, post, type Me, type TenantDetail } from "@/lib/api"
 import { useAdmin } from "@/lib/role"
+import { cn } from "@/lib/utils"
 
 export default function TenantPage() {
   const { id = "" } = useParams()
@@ -31,9 +32,14 @@ export default function TenantPage() {
     onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["tenant", id] }) },
     onError: (e) => toast.error(e.message),
   })
+  const liveSet = useMutation({
+    mutationFn: (on: boolean) => post(`/api/tenants/${id}/ai/live`, { on: on ? "1" : "0" }),
+    onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["tenant", id] }) },
+    onError: (e) => toast.error(e.message),
+  })
   const d = q.data
   if (!d) return <Waiting q={q} className="h-64" />
-  const aiOn = d.tenant.AIScope === "facts"
+  const aiOn = d.tenant.AIScope === "facts", liveOn = aiOn && !!d.tenant.AILive
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.tenant.Name }]} title={d.tenant.Name} extra={<CopyId id={d.tenant.ID} label="Kundenkennung" />}
@@ -54,7 +60,8 @@ export default function TenantPage() {
       </section>
       {admin && <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />}
       <PatchMachines tenantId={d.tenant.ID} />
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-foreground/10">
+      <section className="flex flex-col divide-y rounded-xl bg-card text-sm ring-1 ring-foreground/10">
+       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className="flex items-center gap-2 font-medium"><Bot className="size-4" />KI-Auswertung<Hint>
           <p><span className="font-medium">An:</span> Das Modell sieht Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen. Nie Zugangsdaten oder Logs.</p>
           <p><span className="font-medium">Aus:</span> Nichts verlässt den Server.</p>
@@ -63,6 +70,18 @@ export default function TenantPage() {
           ? <Switch checked disabled={aiSet.isPending} aria-label="KI-Auswertung" onCheckedChange={() => aiSet.mutate("off")} />
           : <Confirm danger={false} title={`KI-Auswertung für ${d.tenant.Name} einschalten?`} action="Zustimmung liegt vor, einschalten" onConfirm={() => aiSet.mutate("facts")}
               trigger={<Switch checked={false} disabled={aiSet.isPending} aria-label="KI-Auswertung" />}>Dafür braucht es die Zustimmung des Kunden und einen Vertrag zur Auftragsverarbeitung mit dem KI-Anbieter.</Confirm>}
+       </div>
+       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <span className={cn("flex items-center gap-2 font-medium", !aiOn && "text-muted-foreground")}><Zap className="size-4" />Angriffssignale sofort bewerten<Hint>
+          <p>Meldet EX0 ein dringendes Angriffssignal, liest die KI wenige Minuten später mit und sagt: eher Angriff, unklar oder eher Werkzeug. Der Alarm wartet nicht darauf.</p>
+          <p>Der Name des Kunden geht nicht mit.</p>
+        </Hint></span>
+        {!admin ? <OnOff on={liveOn} /> : liveOn
+          ? <Switch checked disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" onCheckedChange={() => liveSet.mutate(false)} />
+          : !aiOn ? <Switch checked={false} disabled aria-label="Angriffssignale sofort bewerten" />
+          : <Confirm danger={false} title="Angriffssignale sofort bewerten?" action="Einschalten" onConfirm={() => liveSet.mutate(true)}
+              trigger={<Switch checked={false} disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" />}>Bei einem dringenden Signal gehen Angaben zu Geräten, Diensten und Ereignissen sofort an den KI-Anbieter, auch nachts. Die Zustimmung des Kunden muss das abdecken.</Confirm>}
+       </div>
       </section>
     </>
   )

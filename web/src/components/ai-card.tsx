@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Ago } from "@/components/clock"
+import { LiveCard } from "@/components/look"
 import { Level } from "@/components/sign"
 import { Waiting } from "@/components/waiting"
 import { actorName } from "@/lib/audit"
@@ -20,7 +21,7 @@ import { useAdmin } from "@/lib/role"
 export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string }) {
   const qc = useQueryClient()
   const admin = useAdmin()
-  const q = useQuery({ queryKey: ["site-ai", siteId], queryFn: () => get<SiteAI>(`/api/sites/${siteId}/ai`), refetchInterval: (query) => (query.state.data?.busy ? 5_000 : 60_000) })
+  const q = useQuery({ queryKey: ["site-ai", siteId], queryFn: () => get<SiteAI>(`/api/sites/${siteId}/ai`), refetchInterval: (query) => (query.state.data?.busy || query.state.data?.live.looks.some((l) => l.state === "running") ? 5_000 : 60_000) })
   const m = useMutation({
     mutationFn: () => post(`/api/sites/${siteId}/ai/assess`),
     onSuccess: (r) => { toast.success(r.message); qc.invalidateQueries({ queryKey: ["site-ai", siteId] }) },
@@ -34,6 +35,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
   const sevCls = (s: string) => s === "high" ? "text-destructive" : s === "low" ? "text-muted-foreground" : ""
   return (
     <div className="flex flex-col gap-4">
+      <LiveCard live={d.live} ready={d.available && d.scope === "facts"} tenantId={tenantId} />
       <Card>
         <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={"h-6 " + riskCls(b.Risk)}>{level(b.Risk)}Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
           hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}

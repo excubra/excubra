@@ -106,6 +106,21 @@ func (s *Service) liveProvider(ctx context.Context) (Provider, error) {
 	return s.providerFor(ctx, st)
 }
 
+// LiveToday is how many looks at a site count for this day.
+func (s *Service) LiveToday(ctx context.Context, siteID string) int {
+	today, err := s.Store.AIVerdictsOfDay(ctx, s.day(s.Now()))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, v := range today {
+		if v.SiteID == siteID && v.Attempts > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 // RunLive looks for urgent signals until the context ends.
 func (s *Service) RunLive(ctx context.Context) {
 	if err := s.recoverLive(ctx); err != nil {

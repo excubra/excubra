@@ -2475,7 +2475,8 @@ func (s *Store) SetTenantAI(ctx context.Context, tenantID, scope string) error {
 	if scope != AIScopeOff && scope != AIScopeFacts {
 		return errors.New("store: ai scope must be off or facts")
 	}
-	return s.exec1(ctx, "set tenant ai", `UPDATE tenants SET ai_scope = ? WHERE id = ?`, scope, tenantID)
+	// the look at urgent signals goes with the consent: giving it again is not asking for that
+	return s.exec1(ctx, "set tenant ai", `UPDATE tenants SET ai_scope = ?1, ai_live = CASE WHEN ?1 = 'off' THEN 0 ELSE ai_live END WHERE id = ?2`, scope, tenantID)
 }
 
 // SetAIBrief stores an assessment.

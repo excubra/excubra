@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Ago } from "@/components/clock"
+import { LookBadge, LookText } from "@/components/look"
 import { Level, Sign } from "@/components/sign"
 import { findingKind } from "@/lib/finding-kind"
 import { failText, type FindingView } from "@/lib/api"
@@ -31,6 +32,9 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
   if (items.length === 0) {
     return <Empty className="py-8"><EmptyHeader><EmptyMedia variant="icon"><ShieldCheck /></EmptyMedia><EmptyTitle>{emptyTitle}</EmptyTitle></EmptyHeader></Empty>
   }
+  // one verdict covers several signals of the same attack: it is told once, at the first
+  const told = new Map<string, string>()
+  for (const f of items) if (f.look && !told.has(f.look.id)) told.set(f.look.id, f.id)
   const can = items.filter((f) => !f.ack && !f.resolvedAt)
   const picked = can.filter((f) => ticked.includes(f.id))
   const tick = (ids: string[], on: boolean) => setTicked((t) => on ? [...new Set([...t, ...ids])] : t.filter((x) => !ids.includes(x)))
@@ -46,6 +50,7 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
             <span className="min-w-0 flex-1 pt-0.5 text-sm font-medium wrap-anywhere">{f.title}
               {f.ackLapsed && <Badge variant="outline" className="ml-2 border-destructive/40 text-destructive">wieder offen</Badge>}
               {f.awaySince && <Badge variant="secondary" className="ml-2">Gerät aus</Badge>}
+              {f.look && !quiet && <LookBadge l={f.look} className="ml-2" />}
             </span>
             <span className="mt-0.5 hidden shrink-0 text-xs text-muted-foreground sm:block">{f.resolvedAt ? <>behoben <Ago t={f.resolvedAt} /></> : f.ack ? <>quittiert <Ago t={f.ack.at} /></> : <Ago t={f.firstSeen} />}</span>
             <ChevronRight className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", shown && "rotate-90")} />
@@ -57,6 +62,7 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
         {shown && (
           <div className="flex flex-col gap-1.5 px-3 pb-3 text-sm sm:pl-[4.75rem]">
             <p className="max-w-[80ch] wrap-anywhere text-muted-foreground">{f.detail}</p>
+            {f.look && told.get(f.look.id) === f.id && <LookText l={f.look} />}
             {f.ackLapsed && <p>War quittiert von {f.ackLapsed.actor}{f.ackLapsed.note ? `: „${f.ackLapsed.note}“` : ""}. {f.ackLapsed.why}.</p>}
             {f.ack && <p>{f.ack.actor}{f.ack.note ? `: „${f.ack.note}“` : " hat quittiert"}</p>}
             <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">

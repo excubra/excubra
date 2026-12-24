@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Bot, Bug, Building2, ExternalLink, Globe, ListX, MonitorCheck, PlugZap, Settings2, Waypoints } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
-import { CardHead } from "@/components/card-head"
+import { CardHead, Fact } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { AlarmCard } from "@/components/alarm-card"
 import { FormDialog } from "@/components/form-dialog"
@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
-import { get, post, type AISettings, type AlarmData, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
+import { get, post, type AIData, type AILiveSettings, type AISettings, type AlarmData, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
 import { count, isZero, n } from "@/lib/format"
 
 // What the server itself is connected to: one card per service, its state, and one button
@@ -27,7 +27,7 @@ import { count, isZero, n } from "@/lib/format"
 export default function SettingsPage() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ["settings-netbird"], queryFn: () => get<{ available: boolean; settings?: NetbirdSettings }>("/api/settings/netbird") })
-  const qa = useQuery({ queryKey: ["settings-ai"], queryFn: () => get<{ available: boolean; settings?: AISettings }>("/api/settings/ai") })
+  const qa = useQuery({ queryKey: ["settings-ai"], queryFn: () => get<AIData>("/api/settings/ai") })
   const qv = useQuery({ queryKey: ["settings-vuln"], queryFn: () => get<{ available: boolean; hasKey?: boolean }>("/api/settings/vuln") })
   const qp = useQuery({ queryKey: ["patches"], queryFn: () => get<PatchesData>("/api/patches") })
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean; sensors?: number }>("/api/settings/dns") })
@@ -44,7 +44,7 @@ export default function SettingsPage() {
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
         {d.available && d.settings ? <NetbirdCard s={d.settings} onSaved={saved("settings-netbird")} /> : <Card><CardHead icon={Waypoints} title="NetBird der Techniker" badge={<Badge variant="secondary">auf diesem Server aus</Badge>} /></Card>}
         {dn.available && dn.status && <DNSCard status={dn.status} extra={dn.extra ?? ""} hasKey={!!dn.hasKey} sensors={dn.sensors ?? 0} onSaved={saved("settings-dns")} />}
-        {a.available && a.settings && <AISettingsCard s={a.settings} onSaved={saved("settings-ai")} />}
+        {a.available && <AISettingsCard s={a.settings} live={a.live} models={a.models} onSaved={saved("settings-ai")} />}
         {qx.data && <OutsideCard allPorts={qx.data.allPorts} onSaved={saved("settings-outside")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
         {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
@@ -133,26 +133,35 @@ function DNSCard({ status, extra, hasKey, sensors, onSaved }: { status: Blocklis
 
 const PROVIDERS: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI-kompatibel", off: "aus" }
 
-function AISettingsCard({ s, onSaved }: { s: AISettings; onSaved: () => void }) {
-  const [v, setV] = useState({ provider: "off", url: "", model: "", key: "" })
+function AISettingsCard({ s, live, models, onSaved }: { s: AISettings; live: AILiveSettings; models: { night: string; live: string }; onSaved: () => void }) {
+  const [v, setV] = useState({ provider: "off", url: "", model: "", key: "", liveModel: "", siteCap: "", totalCap: "" })
   const run = useRun(onSaved)
   const on = !!s.provider && s.provider !== "off"
   return (
     <Card>
       <CardHead icon={Bot} title="KI-Auswertung" badge={!on ? <Badge variant="secondary">aus</Badge> : s.provider === "anthropic" && !s.hasKey ? <StateBadge cls="bad" label="Schlüssel fehlt" /> : <StateBadge cls="ok" label={PROVIDERS[s.provider] ?? s.provider} />}
-        hint="Das Modell, das die Lage eines Standorts liest und einschätzt. Ob ein Kunde dabei ist, entscheidet der Schalter auf seiner Seite."
+        hint={<><p>Das Modell liest nachts die Lage jedes Standorts. Bei einem dringenden Angriffssignal liest es sofort mit.</p><p>Ob ein Kunde dabei ist, entscheiden die Schalter auf seiner Seite.</p></>}
         action={<>
           <TestButton run={run} path="/api/settings/ai/test" disabled={!on} />
-          <FormDialog trigger={setup(on)} title="KI-Auswertung" submit="Speichern" onOpen={() => setV({ provider: s.provider || "off", url: s.url, model: s.model, key: "" })} onSubmit={async () => { const r = await post("/api/settings/ai", v); onSaved(); return r }}>
+          <FormDialog trigger={setup(on)} title="KI-Auswertung" submit="Speichern" onOpen={() => setV({ provider: s.provider || "off", url: s.url, model: s.model, key: "", liveModel: live.model, siteCap: String(live.siteCap), totalCap: String(live.totalCap) })} onSubmit={async () => { const r = await post("/api/settings/ai", v); onSaved(); return r }}>
             <Field id="ai-provider" label="Anbieter"><Select value={v.provider} onValueChange={(provider) => setV({ ...v, provider })}><SelectTrigger id="ai-provider" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="anthropic">Anthropic</SelectItem><SelectItem value="openai">OpenAI-kompatibel (Ollama, OpenAI, …)</SelectItem><SelectItem value="off">aus</SelectItem></SelectContent></Select></Field>
             {v.provider !== "off" && <>
-              <Field id="ai-model" label="Modell"><Input id="ai-model" spellCheck={false} value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder={v.provider === "anthropic" ? "claude-fable-5-1" : "gpt-oss:120b"} className="font-mono" /></Field>
+              <Field id="ai-model" label="Modell für die Nacht"><Input id="ai-model" spellCheck={false} value={v.model} onChange={(e) => setV({ ...v, model: e.target.value })} placeholder={v.provider === "anthropic" ? models.night : "gpt-oss:120b"} className="font-mono" /></Field>
+              <Field id="ai-live-model" label="Modell für Angriffssignale" hint={v.provider === "anthropic" ? undefined : "Leer lassen für dasselbe Modell."}><Input id="ai-live-model" spellCheck={false} value={v.liveModel} onChange={(e) => setV({ ...v, liveModel: e.target.value })} placeholder={v.provider === "anthropic" ? models.live : v.model} className="font-mono" /></Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="ai-site-cap" label="Am Tag je Standort"><Input id="ai-site-cap" type="number" inputMode="numeric" min={1} max={48} required value={v.siteCap} onChange={(e) => setV({ ...v, siteCap: e.target.value })} /></Field>
+                <Field id="ai-total-cap" label="Am Tag insgesamt"><Input id="ai-total-cap" type="number" inputMode="numeric" min={1} max={500} required value={v.totalCap} onChange={(e) => setV({ ...v, totalCap: e.target.value })} /></Field>
+              </div>
               <Field id="ai-key" label="API-Schlüssel"><SecretInput id="ai-key" value={v.key} onChange={(key) => setV({ ...v, key })} stored={s.hasKey} /></Field>
               <Field id="ai-url" label="Adresse" hint="Leer lassen für die Standardadresse des Anbieters."><Input id="ai-url" value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder={v.provider === "anthropic" ? "https://api.anthropic.com" : "http://127.0.0.1:11434"} className="font-mono" /></Field>
             </>}
           </FormDialog>
         </>} />
-      {on && s.model && <CardContent className="font-mono text-sm text-muted-foreground">{s.model}</CardContent>}
+      {on && <CardContent className="flex flex-col gap-1.5">
+        <Fact k="Nachts" mono>{s.model || (s.provider === "anthropic" ? models.night : "–")}</Fact>
+        <Fact k="Bei Angriffen" mono>{live.model || (s.provider === "anthropic" ? models.live : s.model || "–")}</Fact>
+        <Fact k="Grenze am Tag">{live.siteCap} je Standort, {live.totalCap} insgesamt</Fact>
+      </CardContent>}
     </Card>
   )
 }

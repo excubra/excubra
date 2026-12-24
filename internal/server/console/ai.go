@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,8 @@ func (s *Server) apiAISettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"available": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"available": true, "settings": s.AI.Settings(r.Context())})
+	writeJSON(w, http.StatusOK, map[string]any{"available": true, "settings": s.AI.Settings(r.Context()), "live": s.AI.LiveSettings(r.Context()),
+		"models": map[string]string{"night": ai.DefaultAnthropicModel, "live": ai.DefaultLiveModel}})
 }
 
 func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +32,14 @@ func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
+	if f.Has("siteCap") { // first, because it can be refused
+		site, _ := strconv.Atoi(strings.TrimSpace(f.Get("siteCap")))
+		total, _ := strconv.Atoi(strings.TrimSpace(f.Get("totalCap")))
+		if err := s.AI.SaveLiveSettings(r.Context(), ai.LiveSettings{Model: f.Get("liveModel"), SiteCap: site, TotalCap: total}); err != nil {
+			s.flashErr(w, r, err.Error(), "/settings")
+			return
+		}
+	}
 	if err := s.AI.SaveSettings(r.Context(), f.Get("provider"), f.Get("url"), f.Get("model"), f.Get("key")); err != nil {
 		s.flashErr(w, r, err.Error(), "/settings")
 		return
@@ -64,6 +74,7 @@ type siteAIView struct {
 	Provider  string            `json:"provider"`
 	Model     string            `json:"model"`
 	Labels    map[string]string `json:"labels"`
+	Live      liveView          `json:"live"`
 }
 
 type briefView struct {
@@ -99,6 +110,7 @@ func (s *Server) apiSiteAI(w http.ResponseWriter, r *http.Request) {
 			v.History = append(v.History, bv)
 		}
 	}
+	v.Live = s.siteLive(ctx, tenant, siteID)
 	if open, err := s.leftToDo(ctx, site.TenantID); err == nil {
 		for _, f := range open {
 			if f.SiteID == siteID && f.ConnectorID == "ki" {

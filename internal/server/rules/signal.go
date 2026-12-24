@@ -57,7 +57,7 @@ func EvaluateSignal(sg Signal) (Finding, bool) {
 			Detail: fmt.Sprintf("Das Gerät hat innerhalb einer Minute an %d verschiedene Ports der Box geklopft (%s). Das macht ein Scanner, kein Anwender: Erkundung des Netzes von diesem Gerät aus.", sg.Count, sg.Detail), Evidence: ev}, true
 	case "arp_scan":
 		return Finding{Rule: "signal.arp_scan", Severity: High, Title: "Netz wird abgesucht (ARP)",
-			Detail: fmt.Sprintf("Das Gerät hat innerhalb einer Minute nach %d Adressen im LAN gefragt. So erkundet nmap, ein Wurm oder ein Angreifer das Netz. Ein Inventar- oder Monitoring-Werkzeug sieht genauso aus; dann ist es bekannt und wird einmal quittiert.", sg.Count), Evidence: ev}, true
+			Detail: fmt.Sprintf("Das Gerät hat innerhalb einer Minute nach %d Adressen im LAN gefragt. So erkundet nmap, ein Wurm oder ein Angreifer das Netz. Ein Inventar- oder Monitoring-Werkzeug sieht genauso aus; dann ist es bekannt und wird mit einer Notiz quittiert.", sg.Count), Evidence: ev}, true
 	case "fgt_admin_fail":
 		where := origin(sg.IP, sg.Local)
 		sev := Medium
@@ -110,7 +110,7 @@ func EvaluateSignal(sg Signal) (Finding, bool) {
 			Detail: fmt.Sprintf("Das Gerät hat in fünf Minuten nach %d zufällig wirkenden Namen gefragt, die es nicht gibt (z. B. %s). So sucht Malware ihren Steuerserver, wenn die fest eingebauten Adressen gesperrt sind. Gerät vom Netz trennen und prüfen.", sg.Count, sg.Detail), Evidence: ev}, true
 	case "dns_tunnel":
 		return Finding{Rule: "signal.dns_tunnel", Key: sg.Detail, Severity: High, Title: "DNS-Tunnel-Verdacht: " + sg.Detail,
-			Detail: fmt.Sprintf("Das Gerät hat in fünf Minuten %d lange oder TXT-Anfragen an %s gesendet. So fließen Daten oder Befehle durch DNS, an der Firewall vorbei. Ein Virenscanner oder ein Sicherheitsprodukt kann das ebenfalls tun (Reputationsabfragen); dann ist es bekannt und wird einmal quittiert.", sg.Count, sg.Detail), Evidence: ev}, true
+			Detail: fmt.Sprintf("Das Gerät hat in fünf Minuten %d lange oder TXT-Anfragen an %s gesendet. So fließen Daten oder Befehle durch DNS, an der Firewall vorbei. Ein Virenscanner oder ein Sicherheitsprodukt kann das ebenfalls tun (Reputationsabfragen); dann ist es bekannt und wird mit einer Notiz quittiert.", sg.Count, sg.Detail), Evidence: ev}, true
 	case "arp_spoof":
 		macs := sg.Detail
 		if i := strings.IndexByte(macs, ' '); i > 0 {

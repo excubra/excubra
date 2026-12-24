@@ -40,6 +40,7 @@ type findingView struct {
 	Ack         *ackView        `json:"ack,omitempty"`
 	AckLapsed   *lapsedView     `json:"ackLapsed,omitempty"` // it was acknowledged, and got worse since
 	AwaySince   *time.Time      `json:"awaySince,omitempty"` // the device is not in the network, so the scan could not look again
+	Look        *lookView       `json:"look,omitempty"`      // what the AI says about an urgent signal (ADR-0035)
 }
 
 // lapsedView is an acknowledgement that no longer covers its finding, and why.
@@ -110,6 +111,7 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 	if err != nil {
 		s.Log.Error("findings: names", "err", err)
 	}
+	looks := s.looks(ctx, fs)
 	names, addrs := map[string]string{}, map[string]string{}
 	kinds := map[string]string{}
 	for _, f := range fs {
@@ -138,6 +140,7 @@ func (s *Server) viewFindings(ctx context.Context, fs []store.Finding) []finding
 		v.OwnBox = isBox[f.DeviceID]
 		v.Source = s.findingSource(ctx, f.ConnectorID, kinds)
 		if f.ResolvedAt == nil {
+			v.Look = looks(f)
 			v.Ack = ackFor(acks, store.AckFinding, f.ID, f.FirstSeen)
 			if a := ackFor(lapsed, store.AckFinding, f.ID, f.FirstSeen); a != nil {
 				v.AckLapsed = &lapsedView{ackView: *a, Why: whyLapsed(lapsed[store.AckFinding+"/"+f.ID], f.Severity)}

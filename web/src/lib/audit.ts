@@ -6,7 +6,7 @@ const WORDS: Record<string, string> = {
   "login": "Angemeldet", "login.failed": "Anmeldung abgelehnt", "login.slowed": "Anmeldungen gebremst",
   "user.add": "Benutzer angelegt", "user.setup": "Zugang eingerichtet", "user.name": "Name geändert", "user.role": "Rolle geändert", "user.reset": "Zugang zurückgesetzt", "user.passwd": "Passwort gesetzt", "user.sessions": "Andere Sitzungen beendet", "user.disable": "Benutzer gesperrt", "user.enable": "Benutzer entsperrt", "user.delete": "Benutzer gelöscht",
   "setting.set": "Einstellung gesetzt",
-  "tenant.create": "Kunde angelegt", "tenant.add": "Kunde angelegt", "site.add": "Standort angelegt", "tenant.ai": "KI-Auswertung geschaltet", "site.create": "Standort angelegt", "site.location": "Adresse geändert",
+  "tenant.create": "Kunde angelegt", "tenant.add": "Kunde angelegt", "site.add": "Standort angelegt", "tenant.ai": "KI-Auswertung geschaltet", "tenant.ai.live": "Sofort-Bewertung geschaltet", "site.create": "Standort angelegt", "site.location": "Adresse geändert",
   "site.local_nets": "Eigenes Netz erklärt", "site.watch.suggested": "Vorschlag beobachtet", "site.scan": "Schwachstellen-Scan geschaltet", "site.scan.consent": "Einwilligung zum Scan",
   "site.outside": "Außenansicht geschaltet", "site.dns": "DNS-Sensor geändert", "site.canary": "Live-Erkennung geschaltet", "site.cut": "Zwangstrennung geändert",
   "site.syslog": "Geräte-Logs geschaltet", "site.syslog.delete": "Geräte-Logs gelöscht", "site.syslog.download": "Geräte-Logs geladen", "tenant.syslog": "Aufbewahrung der Geräte-Logs",
@@ -22,7 +22,7 @@ const WORDS: Record<string, string> = {
   "patches.link": "Patch-Organisation verknüpft", "patches.unlink": "Patch-Organisation getrennt", "patches.assign": "Maschine zugeordnet", "patches.unassign": "Zuordnung gelöst",
   "release.channel": "Kanal gesetzt", "release.add": "Version importiert", "release.catalog": "Neue Version gefunden", "server.update": "Server aktualisiert", "server.update.failed": "Server-Update fehlgeschlagen", "server.update.rolled_back": "Server-Update zurückgerollt", "server.channel": "Server-Kanal gesetzt", "server.update.request": "Server-Update angestoßen", "server.update.anyway": "Server-Update erzwungen",
   "report.download": "Monatsbericht geladen", "prevention.download": "Präventionsliste geladen", "ack": "Quittiert", "ack.undo": "Quittierung zurückgenommen",
-  "ai.assess": "KI-Einschätzung", "ai.import": "KI-Befund übernommen", "ai.discard": "KI-Einschätzung verworfen",
+  "ai.assess": "KI-Einschätzung", "ai.import": "KI-Befund übernommen", "ai.discard": "KI-Einschätzung verworfen", "ai.look": "KI hat ein Signal gelesen",
 }
 const ICONS: Record<string, LucideIcon> = {
   login: User, user: User, setting: Settings2, tenant: Building2, site: MapPin, key: KeyRound, token: KeyRound, source: KeyRound, webhook: Webhook, maintenance: Wrench, host: Radar, device: Monitor, box: Box,
@@ -33,7 +33,7 @@ export function auditWords(action: string): { label: string; icon: LucideIcon } 
   return { label: WORDS[action] ?? action, icon: ICONS[action.split(".")[0]] ?? ScrollText }
 }
 
-const ACTORS: Record<string, string> = { cli: "Kommandozeile", ingest: "Server", server: "Server", catalog: "Server", operator: "Server", console: "Konsole", nightly: "EX0" }
+const ACTORS: Record<string, string> = { cli: "Kommandozeile", ingest: "Server", server: "Server", catalog: "Server", operator: "Server", console: "Konsole", nightly: "EX0", live: "EX0" }
 
 /** Who did it: a person by name, a box as a box, the server's own parts as the server. */
 export function actorName(actor: string): string {

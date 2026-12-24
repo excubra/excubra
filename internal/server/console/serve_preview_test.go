@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/seal"
+	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/alarm"
 	"github.com/excubra/excubra/internal/server/api"
 	"github.com/excubra/excubra/internal/server/blocklist"
@@ -189,6 +190,8 @@ func seedPreview(t *testing.T) *fixture {
 			}
 		}
 	}
+
+	seedAttack(t, f, box, append(seen, self), now)
 
 	// One point everybody knows about already.
 	found, err := f.st.OpenFindings(ctx, "ten_muster")
@@ -541,4 +544,63 @@ func seedFortiGate(t *testing.T, f *fixture, box store.Box, mac string, now time
 		return
 	}
 	t.Fatalf("no device with %s to hang the connector on", mac)
+}
+
+// seedAttack lets a camera walk through the network, and shows what the AI says about it
+// (ADR-0035) and about what was there on the days before. No model is asked.
+func seedAttack(t *testing.T, f *fixture, box store.Box, seen []wire.Sighting, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	f.con.AI = ai.New(f.st, nil, time.Local)
+	must(t, f.con.AI.SaveSettings(ctx, "anthropic", "", "", "nur-fuer-die-vorschau"))
+	must(t, f.st.SetTenantAI(ctx, "ten_muster", store.AIScopeFacts))
+	must(t, f.st.SetTenantAILive(ctx, "ten_muster", true))
+	cam := wire.Sighting{MAC: "02:00:00:3f:21:61", IP: "192.168.20.61", Vendor: "Hangzhou Hikvision Digital Technology Co.,Ltd.", Hostname: "IPCAM-3F21", LastSeen: now.Add(-20 * time.Second)}
+	at := now.Add(-7 * time.Minute)
+	sig := func(kind string, port, count int, detail string) wire.Signal {
+		return wire.Signal{Kind: kind, IP: cam.IP, MAC: cam.MAC, Port: port, Count: count, Detail: detail, FirstAt: at, LastAt: at.Add(3 * time.Second)}
+	}
+	if _, err := f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: now.Add(-10 * time.Second), Agent: wire.AgentInfo{Version: "v0.21.0", UptimeS: 25080}, Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: "192.168.20.5", Canary: []int{23, 445, 1433, 3389, 5900}},
+		Discovery: wire.DiscoveryReport{Seen: append(seen, cam)}, Signals: []wire.Signal{sig("arp_scan", 0, 254, ""), sig("canary", 445, 4, ""), sig("canary", 23, 2, "")}}); err != nil {
+		t.Fatal(err)
+	}
+	open, err := f.st.OpenFindings(ctx, "ten_muster")
+	must(t, err)
+	covers, reasons := []store.VerdictFinding{}, []ai.LVReason{}
+	var dev string
+	for _, fd := range open {
+		if fd.ConnectorID != "signal" {
+			continue
+		}
+		dev = fd.DeviceID
+		covers = append(covers, store.VerdictFinding{ID: fd.ID, Since: fd.FirstSeen, Rule: fd.Rule})
+		reasons = append(reasons, ai.LVReason{FindingID: fd.ID, Title: fd.Title, Text: map[string]string{
+			"":    "IPCAM-3F21 hat in einer Minute 254 Adressen im LAN abgefragt. Das ist eine Suche nach allen Geräten im Netz, für eine Kamera ist das ungewöhnlich.",
+			"445": "40 Sekunden nach der Suche hat dieselbe Kamera den Köder-Port 445 (SMB) 4-mal angesprochen. Erst suchen, dann Windows-Freigaben prüfen: Das spricht für Ausbreitung.",
+			"23":  "Kurz danach folgten 2 Versuche auf Port 23 (Telnet). Das Tempo und die verschiedenen Ports sprechen für ein automatisiertes Vorgehen.",
+		}[fd.Key]})
+	}
+	if len(covers) != 3 {
+		t.Fatalf("%d signals", len(covers))
+	}
+	said := func(id, verdict, summary string, seen time.Time, covers []store.VerdictFinding, v ai.LiveVerdict) {
+		v.Verdict, v.Summary = verdict, summary
+		body, _ := json.Marshal(v)
+		end := seen.Add(3 * time.Minute)
+		must(t, f.st.SaveAIVerdict(ctx, store.AIVerdict{ID: id, TenantID: "ten_muster", SiteID: box.SiteID, State: store.VerdictDone, SeenAt: seen, At: &end, Day: seen.Format("2006-01-02"), Attempts: 1, Verdict: verdict, Summary: summary, Body: body, Provider: "anthropic", Model: "claude-opus-5-6", DurationMS: 21000, Findings: covers}))
+	}
+	said("vrd_1", ai.LooksAttack, "Die Kamera IPCAM-3F21 (192.168.20.61) sucht das Netz ab und spricht gleich danach Köder-Ports für Dateifreigabe und Telnet an. Das passt sehr wahrscheinlich zu einem befallenen Gerät, das nach weiteren Zielen sucht.", at, covers, ai.LiveVerdict{
+		Reasons: reasons, Devices: []ai.LVDevice{{ID: dev, Name: "IPCAM-3F21"}}, Steps: []string{
+			"IPCAM-3F21 (192.168.20.61) sofort vom Netz trennen, am besten den Switch-Port abschalten. Die Kamera nicht zurücksetzen, damit sie untersucht werden kann.",
+			"In der Firewall prüfen, wohin die Kamera in den letzten Stunden Verbindungen hatte und ob sie aus dem Internet erreichbar ist.",
+			"Beim Kunden nachfragen, wer die Kamera betreut und ob gerade jemand daran arbeitet.",
+		}})
+	day := 24 * time.Hour
+	past := func(id, state, why string, seen time.Time) {
+		must(t, f.st.SaveAIVerdict(ctx, store.AIVerdict{ID: id, TenantID: "ten_muster", SiteID: box.SiteID, State: state, SeenAt: seen, At: &seen, Day: seen.Format("2006-01-02"), Attempts: 1, Error: why, Provider: "anthropic", Model: "claude-opus-5-6", Findings: covers[:1]}))
+	}
+	past("vrd_2", store.VerdictCapped, ai.CappedKind, now.Add(-2*day))
+	past("vrd_3", store.VerdictDeclined, "the model declined to answer (cyber)", now.Add(-3*day))
+	said("vrd_4", ai.LooksUnclear, "MUSTER-RDS hat einmal den Köder-Port 8080 angesprochen, zur Arbeitszeit und ohne weitere Signale. Die Daten entscheiden nicht, ob das ein Aufruf im Browser war.", now.Add(-4*day), covers[:1], ai.LiveVerdict{Reasons: []ai.LVReason{{Text: "Es gab genau 1 Versuch. Für ein Durchprobieren ist das zu wenig."}}, Steps: []string{"Die Person am Gerät fragen, was sie um diese Zeit gemacht hat."}})
+	said("vrd_5", ai.LooksTool, "Das ist sehr wahrscheinlich der wöchentliche Inventarlauf. Gerät, Wochentag und Umfang passen zu dem Lauf, den ein Techniker erklärt hat.", now.Add(-7*day), covers[:1], ai.LiveVerdict{Reasons: []ai.LVReason{{Text: "Derselbe Server hat an vier Montagen um 8 Uhr ebenfalls 254 Adressen abgefragt."}}, Steps: []string{"Das Signal mit Verweis auf den Inventarlauf quittieren."}})
 }

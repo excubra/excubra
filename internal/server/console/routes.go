@@ -169,6 +169,7 @@ func (s *Server) routes() []route {
 		{"GET /api/settings/vuln", admin, s.apiVulnSettings},
 		{"POST /api/settings/vuln", admin, s.vulnSettingsSave},
 		{"POST /api/tenants/{id}/ai", admin, s.tenantAISet},
+		{"POST /api/tenants/{id}/ai/live", admin, s.tenantAILiveSet},
 		{"POST /api/sites/{id}/scan", admin, s.siteScanSet},
 		{"POST /api/sites/{id}/outside", admin, s.siteOutsideSet},
 		{"POST /api/sites/{id}/canary", admin, s.siteCanarySet},

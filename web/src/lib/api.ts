@@ -119,7 +119,7 @@ export interface SystemInfo {
 }
 /** The server's verdict on it; `points` says what a person should look at. */
 export interface BoxHealth { state: "ok" | "attention" | "unknown"; points: { key: string; text: string; since?: string }[]; support_until?: string }
-export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string }
+export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string; AILive?: boolean }
 export interface Site {
   ID: string; TenantID: string; Name: string; CreatedAt: string
   ScanEnabled?: boolean; CanaryEnabled?: boolean; DNSEnabled?: boolean; DNSBlock?: boolean; DNSUpstreams?: string[] | null; SyslogEnabled?: boolean
@@ -298,7 +298,16 @@ export interface FindingView {
   ackLapsed?: AckView & { why: string }
   /** the device has not been in the network since, so no scan could look again */
   awaySince?: string
+  /** what the AI says about an urgent signal */
+  look?: Look
 }
+/** One look of the AI at the urgent signals of a site (ADR-0035). It changes nothing. */
+export interface Look {
+  id: string; state: "waiting" | "running" | "done" | "failed" | "declined" | "capped"; seenAt: string; at?: string; retryAt?: string
+  verdict?: "attack" | "unclear" | "tool"; summary?: string; reasons?: { finding: string; text: string }[]; devices?: { id: string; name: string }[]; steps?: string[]
+  signals: number; why?: string; error?: string; model?: string; seconds?: number
+}
+export interface SiteLive { on: boolean; looks: Look[]; today: number; cap: number }
 export interface PreventionPoint { n?: number; title: string; detail: string; refs?: string[]; devices: string[]; since: string }
 export interface PreventionSheet {
   tenantId: string; tenant: string; generated: string; box: string[]; boxNote: string; decoyNote: string; known: PreventionPoint[]
@@ -314,6 +323,8 @@ export interface RemoteNet { SiteID: string; CIDR: string; Note: string; Resourc
 export interface SiteRemote { configured: boolean; access: RemoteAccessRow | null; suggested: string; boxOperator: string; boxOpIp: string; labels: Record<string, string>; other: string[] | null; declared: string[] | null; nets: RemoteNet[] | null }
 export interface NetbirdSettings { url: string; hasToken: boolean; techGroup: string; lanGroup: string; boxGroup: string }
 export interface AISettings { provider: string; url: string; model: string; hasKey: boolean }
+export interface AILiveSettings { model: string; siteCap: number; totalCap: number }
+export type AIData = { available: false } | { available: true; settings: AISettings; live: AILiveSettings; models: { night: string; live: string } }
 /** Direct alarms (ADR-0029). Of a secret only that one is stored. */
 export interface AlarmRecipient { id: string; name: string; channel: "mail" | "ntfy"; address: string; enabled: boolean; hours: Week | null; hasToken: boolean; lastOk: string | null; failingSince: string | null; error: string; errorAt: string | null; gaveUpAt: string | null }
 export interface AlarmSettings { box: boolean; host: boolean; security: boolean; source: boolean; delay: number; names: boolean }
@@ -323,7 +334,7 @@ export type AlarmData = { available: false } | { available: true; settings: Alar
 export interface AIPriority { title: string; why: string; action: string; device_id?: string; severity: string }
 export interface AIResult { risk: string; summary: string; priorities: AIPriority[] | null; findings: { device_id: string; slug: string; severity: string; title: string; detail: string }[] | null }
 export interface AIBriefView { ID: string; SiteID: string; TenantID: string; At: string; Provider: string; Model: string; Risk: string; Summary: string; PromptBytes: number; ResponseBytes: number; DurationMS: number; RequestedBy: string; Result: AIResult }
-export interface SiteAI { available: boolean; scope: string; latest: AIBriefView | null; history: AIBriefView[]; busy: boolean; findings: number; provider: string; model: string }
+export interface SiteAI { available: boolean; scope: string; latest: AIBriefView | null; history: AIBriefView[]; busy: boolean; findings: number; provider: string; model: string; live: SiteLive }
 
 // The monthly report of a customer (GET /api/tenants/{id}/report?month=YYYY-MM); durations in seconds.
 export interface ReportOutage { id: string; name: string; from: string; to: string; open: boolean; duration: number }
