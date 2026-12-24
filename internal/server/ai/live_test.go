@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -386,6 +387,36 @@ func TestTheLivePacket(t *testing.T) {
 	// a name a device gave itself does not become a person's word by being watched
 	if len(pk.Network.Devices) != 1 || pk.Network.Devices[0].Named != "" || pk.Network.Devices[0].Hostname == "" {
 		t.Errorf("network: %+v", pk.Network)
+	}
+}
+
+// The same thing every Monday: the acknowledgement went with the quiet days, what it said
+// is still told, and so is that it happened before.
+func TestWhatWasExplainedBeforeIsTold(t *testing.T) {
+	f := newLive(t)
+	ctx := t.Context()
+	d := f.dev["site_a"]
+	for range 2 {
+		fnd := f.signal("site_a", "signal.arp_scan", "")
+		al := event.New(event.SecurityAlert, f.now)
+		al.Source, al.TenantID, al.SiteID, al.DeviceID = event.SourceSignals, "ten_a", "site_a", d.ID
+		al.Details = map[string]any{"kind": "arp_scan", "ip": d.IP, "count": 254}
+		body, _ := json.Marshal(al)
+		must(t, f.st.InsertEvent(ctx, al, body, nil, f.now))
+		must(t, f.st.Audit(ctx, f.now.Add(time.Minute), "u", "ack", "finding/"+fnd.ID, "Inventarlauf, montags"))
+		_, err := f.st.ResolveQuietFindings(ctx, "signal", f.now.Add(time.Hour), f.now.Add(25*time.Hour))
+		must(t, err)
+		f.now = f.now.Add(7 * 24 * time.Hour)
+	}
+	f.signal("site_a", "signal.arp_scan", "")
+	f.pass(0)
+	f.pass(2 * time.Minute)
+	pk := f.asked[0]
+	if got := pk.Judge[0]; got.Explained != "2026-12-08 03:01:00: Inventarlauf, montags" || got.Acked != "" {
+		t.Fatalf("judge: %+v", got)
+	}
+	if len(pk.Alerts) != 2 || pk.Alerts[0] != (LAlert{At: "2026-12-08 03:00:00", Kind: "arp_scan", Device: pk.Judge[0].Device, Count: 254}) {
+		t.Fatalf("alerts: %+v", pk.Alerts)
 	}
 }
 

@@ -101,3 +101,24 @@ func TestVerdictsBelongToTheIncident(t *testing.T) {
 		t.Fatal("the pruned verdict's findings are still there")
 	}
 }
+
+func TestPastAcks(t *testing.T) {
+	s := open(t)
+	seed(t, s)
+	t0 := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	for i, e := range []struct{ action, target, note string }{
+		{"ack", "finding/fnd_1", "zuerst"}, {"ack", "finding/fnd_1", "Inventarlauf"},
+		{"ack", "finding/fnd_2", "vertan"}, {"ack.undo", "finding/fnd_2", ""},
+		{"ack", "host/hst_1", "ein Host"}, {"ack", "finding/fnd_3", ""},
+	} {
+		must(t, s.Audit(ctx, t0.Add(time.Duration(i)*time.Hour), "u", e.action, e.target, e.note))
+	}
+	got, err := s.PastAcks(ctx, t0)
+	must(t, err)
+	if len(got) != 2 || got["fnd_1"].Note != "Inventarlauf" || !got["fnd_1"].At.Equal(t0.Add(time.Hour)) || got["fnd_3"].At.IsZero() {
+		t.Fatalf("%+v", got)
+	}
+	if got, _ := s.PastAcks(ctx, t0.Add(90*time.Minute)); len(got) != 1 {
+		t.Fatalf("too old, but there: %+v", got)
+	}
+}

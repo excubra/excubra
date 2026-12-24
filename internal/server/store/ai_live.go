@@ -207,3 +207,35 @@ func (s *Store) VerdictsOfOpenFindings(ctx context.Context) (map[string]AIVerdic
 	}
 	return out, nil
 }
+
+// PastAck is what somebody said about a finding when they acknowledged it, some time ago.
+type PastAck struct {
+	At   time.Time
+	Note string
+}
+
+// PastAcks returns the last acknowledgement of each finding since the given time, from the
+// audit log: the acknowledgement itself goes when a signal is quiet for a day, and what
+// explained it is worth knowing when the same thing begins again. One that was taken back
+// says nothing.
+func (s *Store) PastAcks(ctx context.Context, since time.Time) (map[string]PastAck, error) {
+	const prefix = AckFinding + "/"
+	rows, err := s.main.QueryContext(ctx, `SELECT at, action, substr(target, ?), summary FROM audit_log WHERE action IN ('ack', 'ack.undo') AND target LIKE ? AND at >= ? ORDER BY id`, len(prefix)+1, prefix+"%", ts(since))
+	if err != nil {
+		return nil, wrap("past acks", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]PastAck{}
+	for rows.Next() {
+		var at, action, id, note string
+		if err := rows.Scan(&at, &action, &id, &note); err != nil {
+			return nil, wrap("past acks", err)
+		}
+		if action == "ack" {
+			out[id] = PastAck{At: parseTS(at), Note: note}
+		} else {
+			delete(out, id)
+		}
+	}
+	return out, wrap("past acks", rows.Err())
+}
