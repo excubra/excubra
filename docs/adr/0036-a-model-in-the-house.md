@@ -43,8 +43,8 @@ belongs into the overlay.
 An address in the house is not enough. Ollama, the usual server, also knows names for models
 it runs in a cloud of its own, and passes a request for one on. Such a name is refused. A
 server can hold one under any other name, so it is asked before every request whether the
-model runs there; if not, nothing is sent. Servers that do not know the question are taken
-at their word: whoever runs one knows what is behind it.
+model runs there; if not, or if it will not say, nothing is sent. Servers that do not know
+the question are taken at their word: whoever runs one knows what is behind it.
 
 ### 4. The switch may move while a model reads, or while a customer waits for it
 
@@ -69,8 +69,9 @@ signals (ADR-0035) off, and somebody has to switch it on again.
   stays. Where anything was cut, one that is not repeated stays for a week, because what it
   rested on may be what is missing. A verdict about urgent signals speaks for the signals in
   the packet and for more of the same kind from the same device; the others get their own.
-- **It answers one after the other.** One request at a time, and the clock of a request
-  starts when it is its turn. It has 20 minutes for a site and ten for a signal. At night its
+- **It answers one after the other.** The server sends one request at a time, and the clock of
+  a request starts when it is its turn. (The command line asks beside it and waits at the
+  model's server.) It has 20 minutes for a site and ten for a signal. At night its
   customers and the provider's go side by side.
 - **It is held to the shape** of the answer by a JSON schema, where the server knows them,
   and an answer that ran out of tokens is one that ran out, not half of one.

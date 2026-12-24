@@ -59,6 +59,8 @@ var (
 	ErrTruncated = errors.New("the model saw only a part of the request: its context is too short")
 	// ErrCloudModel is a name on our own server for a model that runs on somebody else's.
 	ErrCloudModel = errors.New("this model runs in a cloud, not on the server it is asked on")
+	// ErrUnsaid is a server that will not say whether it does.
+	ErrUnsaid = errors.New("the server does not say where the model runs")
 )
 
 // HouseSettings is the configuration as the console shows it, without the key.

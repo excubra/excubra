@@ -32,7 +32,7 @@ rules do not depend on them.
 ## Setting it up
 
 An example with [Ollama](https://ollama.com) on Debian. In the VPN the EX0 server has the address
-`100.64.0.10`, the AI server `100.64.0.20`. Any other server that speaks `/v1/chat/completions` works too.
+`100.64.0.10`, the AI server `100.64.0.20`. Any other server with an OpenAI-compatible interface works too.
 
 1. Install the graphics card's driver. `nvidia-smi` has to show the card.
 2. Install Ollama by its [instructions](https://docs.ollama.com/linux).

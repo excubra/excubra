@@ -183,8 +183,9 @@ func withoutThoughts(text string) string {
 
 // serves asks an Ollama about the model before anything is sent to it: whether it runs
 // there at all, or is a name for one in somebody's cloud, and how much it reads at once.
-// Other servers do not know the question; they are asked for the answer right away.
-func (o *OpenAI) serves(ctx context.Context, headers map[string]string) error {
+// Other servers do not know the question; they are asked for the answer right away. One
+// that knows it and will not say is sent nothing. enough: the server named its context.
+func (o *OpenAI) serves(ctx context.Context, headers map[string]string) (enough bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var is struct {
@@ -192,19 +193,39 @@ func (o *OpenAI) serves(ctx context.Context, headers map[string]string) error {
 		RemoteModel string `json:"remote_model"`
 		Context     int    `json:"serving_context_length"`
 	}
-	err := post(ctx, o.HTTP, o.base()+"/api/show", headers, map[string]string{"model": o.Mdl}, &is)
+	err = post(ctx, o.HTTP, o.base()+"/api/show", headers, map[string]string{"model": o.Mdl}, &is)
 	var down *url.Error
+	var st *StatusError
 	switch {
 	case errors.As(err, &down):
-		return err // out of reach, or out of the house
+		return false, err // out of reach, or out of the house
+	case errors.As(err, &st) && st.Status == http.StatusForbidden:
+		return false, fmt.Errorf("%w (%w)", ErrUnsaid, err)
+	case errors.As(err, &st) && (st.Status == http.StatusUnauthorized || st.Status == http.StatusTooManyRequests || st.Status >= 500):
+		return false, err
 	case err != nil:
-		return nil
+		return false, nil // no such page, or a page that is none of an Ollama's
 	case is.RemoteHost != "" || is.RemoteModel != "":
-		return ErrCloudModel
+		return false, ErrCloudModel
 	case is.Context > 0 && is.Context < o.Context:
-		return fmt.Errorf("%w: the server gives it %d tokens, %d are entered", ErrTruncated, is.Context, o.Context)
+		return false, fmt.Errorf("%w: the server gives it %d tokens, %d are entered", ErrTruncated, is.Context, o.Context)
 	}
-	return nil
+	return is.Context > 0, nil
+}
+
+// leastTokens is fewer than any server counts that read the whole request: German prose has
+// up to four and a half bytes a token, JSON about three. A run of one character, which
+// whoever names a device or a user can choose, is packed into next to nothing: it counts as one.
+func leastTokens(req Request) int {
+	size := func(text string) (n int) {
+		for i := range len(text) {
+			if i == 0 || text[i] != text[i-1] {
+				n++
+			}
+		}
+		return n
+	}
+	return size(req.System)/5 + size(req.User)/4
 }
 
 func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
@@ -236,8 +257,10 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if o.Effort != "" {
 		body["reasoning_effort"] = o.Effort
 	}
+	enough := true
 	if o.Context > 0 {
-		if err := o.serves(ctx, headers); err != nil {
+		var err error
+		if enough, err = o.serves(ctx, headers); err != nil {
 			return Response{}, err
 		}
 	}
@@ -261,8 +284,7 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	usage := Response{Model: o.Mdl, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
 	c := out.Choices[0]
-	if o.Context > 0 && out.Usage.In > 0 && out.Usage.In < len(req.System)/5+len(req.User)/4 {
-		// German prose has up to four and a half bytes a token, JSON about three
+	if !enough && out.Usage.In > 0 && out.Usage.In < leastTokens(req) {
 		return usage, fmt.Errorf("%w: %d bytes sent, %d tokens read", ErrTruncated, len(req.System)+len(req.User), out.Usage.In)
 	}
 	switch {

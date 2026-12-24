@@ -269,8 +269,9 @@ func TestTheSideBarCountsWhatIsLeftToDo(t *testing.T) {
 	f := newFixture(t)
 	f.login(t)
 	seedDownHost(t, f)
+	since := time.Now()
 	for _, id := range []string{"fnd_a", "fnd_b", "fnd_c"} {
-		must(t, f.st.UpsertFinding(context.Background(), store.Finding{ID: id, TenantID: "ten_x", SiteID: "site_x", ConnectorID: "scan", Rule: "scan.telnet", Key: id, Severity: "high", Title: "Telnet offen", Detail: "x"}, time.Now()))
+		must(t, f.st.UpsertFinding(context.Background(), store.Finding{ID: id, TenantID: "ten_x", SiteID: "site_x", ConnectorID: "scan", Rule: "scan.telnet", Key: id, Severity: "high", Title: "Telnet offen", Detail: "x"}, since))
 	}
 	left := func() int {
 		_, _, body := f.getJSON("/api/me")
@@ -281,7 +282,7 @@ func TestTheSideBarCountsWhatIsLeftToDo(t *testing.T) {
 	if n := left(); n != 3 {
 		t.Fatalf("three open findings, the side bar says %d", n)
 	}
-	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"finding"}, "id": {"fnd_b"}, "since": {time.Now().UTC().Format(time.RFC3339)}}, f.csrf); status != 200 {
+	if status, body := f.postJSON("/api/ack", url.Values{"kind": {"finding"}, "id": {"fnd_b"}, "since": {since.UTC().Format(time.RFC3339)}}, f.csrf); status != 200 {
 		t.Fatalf("ack: %d %s", status, body)
 	}
 	if n := left(); n != 2 {

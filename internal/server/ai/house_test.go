@@ -28,6 +28,7 @@ type chat struct {
 	asked  []chatRequest
 	answer func(chatRequest) (status int, body string)
 	show   string // what it says about the model beforehand, as an Ollama does; empty: it does not know the question
+	closed int    // the status it refuses that question with
 }
 
 type chatRequest struct {
@@ -62,8 +63,12 @@ func newChat(t *testing.T, answer func(chatRequest) (int, string)) *chat {
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/show" {
 			c.mu.Lock()
-			show := c.show
+			show, closed := c.show, c.closed
 			c.mu.Unlock()
+			if closed != 0 {
+				w.WriteHeader(closed)
+				return
+			}
 			if show == "" {
 				http.NotFound(w, r)
 				return
@@ -344,6 +349,18 @@ func TestAnswersOfALocalModel(t *testing.T) {
 	if _, err := p.Complete(t.Context(), Request{System: "s", User: strings.Repeat("Gerät ", 2000)}); err != nil {
 		t.Fatalf("read as a whole: %v", err)
 	}
+	// a run of one character is next to no tokens, and whoever attacks chooses what is in it
+	long := strings.Repeat("=", 20000)
+	c.answer = func(chatRequest) (int, string) {
+		return 200, `{"choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens":400}}`
+	}
+	if _, err := p.Complete(t.Context(), Request{System: "s", User: `{"user":"` + long + `"}`}); err != nil {
+		t.Fatalf("read as a whole, and taken for cut: %v", err)
+	}
+	c.show = `{"serving_context_length":8192}` // where the server says what it reads there is nothing to guess
+	if _, err := p.Complete(t.Context(), Request{System: "s", User: strings.Repeat("Gerät ", 5000)}); err != nil {
+		t.Fatalf("%v", err)
+	}
 	for text, want := range map[string]string{
 		"Erst {das},\ndann das.\n</think>\n{\"a\":1}": `{"a":1}`, // the server wrote the opening tag into the question
 		`{"name":"kamera</think>{}"}`:                 `{"name":"kamera</think>{}"}`,
@@ -505,6 +522,13 @@ func TestTheModelRunsWhereItIsAsked(t *testing.T) {
 		f.pass(0)
 		f.pass(2 * time.Minute)
 	}
+	for status, want := range map[int]error{403: ErrUnsaid, 401: nil, 500: nil, 503: nil} { // it knows the question, and does not answer it
+		in.closed = status
+		if _, err := f.s.Assess(ctx, "site_b", "x"); err == nil || (want != nil && (!errors.Is(err, want) || temporary(err))) {
+			t.Errorf("%d: %v", status, err)
+		}
+	}
+	in.closed = 0
 	if n := len(in.requests()); n != 0 {
 		t.Fatalf("%d requests to a model that is none of ours", n)
 	}
@@ -666,10 +690,23 @@ func TestEverySignalIsLookedAt(t *testing.T) {
 	if n := len(first.Findings); first.State != store.VerdictDone || n > liveSignals || n < 5 {
 		t.Fatalf("%s with %d signals", first.State, n)
 	}
-	f.pass(20 * time.Minute)
-	f.pass(2 * time.Minute)
-	if second := f.verdicts("site_b")[0]; second.ID == first.ID || len(second.Findings) == 0 || second.Findings[0].ID == first.Findings[0].ID {
-		t.Fatalf("the ones left out got no look: %+v", second)
+	// the rest waits since the same time, so it is not too old when it is its turn
+	seen := map[string]bool{}
+	for range 12 {
+		f.pass(20 * time.Minute)
+	}
+	for _, v := range f.verdicts("site_b") {
+		if v.State == store.VerdictWaiting || !v.SeenAt.Equal(first.SeenAt) && v.SeenAt.After(first.SeenAt) {
+			t.Errorf("%s since %s", v.State, v.SeenAt)
+		}
+		for _, x := range v.Findings {
+			if x.Rule == "signal.canary" {
+				seen[x.ID] = true
+			}
+		}
+	}
+	if len(seen) != liveSignals+5 {
+		t.Fatalf("%d of %d signals were looked at or counted as over the limit", len(seen), liveSignals+5)
 	}
 }
 
@@ -708,6 +745,21 @@ func TestASiteWithManyPortsFits(t *testing.T) {
 	b, err := fit(&pk, room)
 	if err != nil || len(b) > room || !json.Valid(b) || strings.Contains(string(b), `\u003c`) {
 		t.Fatalf("%d bytes for a room of %d: %v", len(b), room, err)
+	}
+	odd := Packet{}
+	for i := range 40 {
+		odd.Devices = append(odd.Devices, PDevice{ID: fmt.Sprintf("dev_%d", i), Name: strings.Repeat("𝕏", 80), Hostname: strings.Repeat("𝕏", 200), Vendor: strings.Repeat("𝕏", 120), Services: ports(30)})
+		odd.Findings = append(odd.Findings, PFinding{DeviceID: fmt.Sprintf("dev_%d", i), Title: strings.Repeat("𝕏", 200), Detail: strings.Repeat("𝕏", 900)})
+		for k := range odd.Devices[i].Services {
+			sv := &odd.Devices[i].Services[k]
+			sv.Product, sv.Version, sv.TLS = strings.Repeat("𝕏", 100), strings.Repeat("𝕏", 100), strings.Repeat("𝕏", 100)
+		}
+	}
+	if b, err := fit(&odd, room); err != nil || len(b) > room {
+		t.Fatalf("%d bytes for a room of %d: %v", len(b), room, err)
+	}
+	if got := tellingFirst([]PService{{Port: 80}, {Port: 81}, {Port: 445}, {Port: 8080}, {Port: 3389}}, 3); len(got) != 3 || got[0].Port != 80 || got[1].Port != 445 || got[2].Port != 3389 {
+		t.Fatalf("%+v", got)
 	}
 	if n := len(pk.Outside.Services); n == 0 || pk.NotListed.Services < 1000-n || pk.NotListed.Devices+len(pk.Devices) != 100 {
 		t.Fatalf("%d ports outside, %d devices, %+v", n, len(pk.Devices), pk.NotListed)

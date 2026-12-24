@@ -546,6 +546,14 @@ func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.
 		s.Log.Warn("ai: live", "site", v.SiteID, "state", v.State, "attempt", v.Attempts, "err", err)
 		return
 	}
+	if left := slices.DeleteFunc(slices.Clone(batch), func(f store.Finding) bool {
+		return slices.ContainsFunc(v.Findings, func(c store.VerdictFinding) bool { return c.ID == f.ID })
+	}); len(left) > 0 { // what had no room waits since the same time: it does not grow old in the queue
+		next := store.AIVerdict{ID: id.New("vrd"), TenantID: v.TenantID, SiteID: v.SiteID, State: store.VerdictWaiting, SeenAt: v.SeenAt}
+		if err := s.Store.SaveAIVerdict(ctx, next); err != nil {
+			s.Log.Error("ai: live: store", "err", err)
+		}
+	}
 	s.Log.Info("ai: live", "site", v.SiteID, "verdict", v.Verdict, "signals", len(batch), "took_ms", v.DurationMS)
 }
 
@@ -621,7 +629,7 @@ func temporary(err error) bool {
 	if errors.As(err, &st) {
 		return st.Status == 408 || st.Status == 429 || st.Status >= 500
 	}
-	for _, stays := range []error{ErrDeclined, ErrTruncated, ErrTooLong, ErrCloudModel, ownnet.ErrOutside} {
+	for _, stays := range []error{ErrDeclined, ErrTruncated, ErrTooLong, ErrCloudModel, ErrUnsaid, ownnet.ErrOutside} {
 		if errors.Is(err, stays) {
 			return false
 		}

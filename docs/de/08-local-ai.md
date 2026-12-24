@@ -32,7 +32,7 @@ Regeln hängen nicht davon ab.
 ## Einrichten
 
 Beispiel mit [Ollama](https://ollama.com) auf Debian. Der EX0-Server hat im VPN die Adresse `100.64.0.10`,
-der KI-Server `100.64.0.20`. Jeder andere Server mit der Schnittstelle `/v1/chat/completions` geht auch.
+der KI-Server `100.64.0.20`. Jeder andere Server mit einer OpenAI-kompatiblen Schnittstelle geht auch.
 
 1. Treiber der Grafikkarte installieren. `nvidia-smi` muss die Karte zeigen.
 2. Ollama nach [Anleitung](https://docs.ollama.com/linux) installieren.

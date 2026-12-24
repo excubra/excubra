@@ -19,11 +19,12 @@ export const scopeOf = (s?: string): AIScope => (s === "local" || s === "facts" 
 export function ScopeChoice({ scope, name, models, admin, pending, onSet }: { scope: AIScope; name: string; models: Record<"local" | "facts", boolean>; admin: boolean; pending: boolean; onSet: (s: AIScope) => void }) {
   const go = useNavigate()
   const [ask, setAsk] = useState<"local" | "facts" | null>(null)
-  if (!admin) { const { icon: Icon, label } = SCOPES[scope]; return <Badge variant={scope === "off" ? "secondary" : "outline"}><Icon />{label}</Badge> }
+  const lost = scope !== "off" && !models[scope] && <StateBadge cls="bad" label={scope === "local" ? "KI-Server fehlt" : "KI-Anbieter fehlt"} />
+  if (!admin) { const { icon: Icon, label } = SCOPES[scope]; return <div className="flex flex-wrap items-center gap-2">{lost}<Badge variant={scope === "off" ? "secondary" : "outline"}><Icon />{label}</Badge></div> }
   const there = ask !== null && models[ask]
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {scope !== "off" && !models[scope] && <StateBadge cls="bad" label={scope === "local" ? "KI-Server fehlt" : "KI-Anbieter fehlt"} />}
+      {lost}
       <ToggleGroup type="single" variant="outline" size="sm" spacing={0} value={scope} disabled={pending} aria-label="KI-Auswertung" onValueChange={(v) => { if (v === "off") onSet("off"); else if (v === "local" || v === "facts") setAsk(v) }}>
         {(Object.keys(SCOPES) as AIScope[]).map((k) => { const { icon: Icon, label } = SCOPES[k]; return <ToggleGroupItem key={k} value={k} className={k !== "off" && !models[k] && k !== scope ? "gap-1.5 text-muted-foreground" : "gap-1.5"}><Icon />{label}</ToggleGroupItem> })}
       </ToggleGroup>

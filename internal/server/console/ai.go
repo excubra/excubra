@@ -50,6 +50,8 @@ func houseWords(err string) string {
 		return ""
 	case has(ai.ErrCloudModel.Error()):
 		return "Dieses Modell läuft nicht auf dem KI-Server, sondern in der Cloud von Ollama. EX0 hat ihm nichts geschickt."
+	case has(ai.ErrUnsaid.Error()):
+		return "Der KI-Server sagt nicht, ob das Modell dort läuft (/api/show ist gesperrt). EX0 schickt ihm deshalb nichts."
 	case has(ai.ErrTooLong.Error()):
 		return "Das Lagebild passt nicht in die Kontextlänge. Am KI-Server und hier mehr einstellen."
 	case has(ai.ErrTruncated.Error(), "context length", "context size", "context window", "maximum context", "exceed_context"):
@@ -112,6 +114,7 @@ func (s *Server) aiHouseSave(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "Lokaler KI-Server entfernt.", "/settings")
 		return
 	}
+	before := s.AI.House(r.Context())
 	h := ai.HouseSettings{URL: f.Get("url"), Model: f.Get("model"), Context: formNumber(f, "context"), Effort: f.Get("effort")}
 	if err := s.AI.SaveHouse(r.Context(), h, f.Get("key")); err != nil {
 		s.flashErr(w, r, err.Error(), "/settings")
@@ -119,7 +122,11 @@ func (s *Server) aiHouseSave(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai.local", h.URL, fmt.Sprintf("%s, %d tokens", h.Model, h.Context))
 	_ = s.AI.TestHouse(context.WithoutCancel(r.Context())) // one that runs already takes the new settings up
-	s.flash(w, r, "Gespeichert. EX0 prüft den KI-Server, beim ersten Mal dauert das ein paar Minuten.", "/settings")
+	said := "Gespeichert. EX0 prüft den KI-Server, beim ersten Mal dauert das ein paar Minuten."
+	if before.HasKey && !s.AI.House(r.Context()).HasKey {
+		said += " Der Schlüssel galt für die alte Adresse und ist gelöscht."
+	}
+	s.flash(w, r, said, "/settings")
 }
 
 // aiHouseTest tries it in the background: the card shows how it goes.

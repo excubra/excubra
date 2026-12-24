@@ -82,6 +82,31 @@ func varied[T any](all []T, n int, group func(T) string) []T {
 	return out
 }
 
+// tellingPorts are what somebody who got in uses to go on: remote control, file shares,
+// databases, and the consoles of machines that run others.
+var tellingPorts = []int{21, 22, 23, 139, 445, 1433, 2375, 3306, 3389, 5432, 5900, 5985, 6379, 8006, 8007, 9200, 27017}
+
+// tellingFirst keeps n services in their order, those on a telling port before the others.
+func tellingFirst(all []PService, n int) []PService {
+	left := n
+	keep := make([]bool, len(all))
+	for _, telling := range []bool{true, false} {
+		for i, sv := range all {
+			if left > 0 && !keep[i] && slices.Contains(tellingPorts, sv.Port) == telling {
+				keep[i] = true
+				left--
+			}
+		}
+	}
+	out := make([]PService, 0, n)
+	for i, sv := range all {
+		if keep[i] {
+			out = append(out, sv)
+		}
+	}
+	return out
+}
+
 // marshalInto cuts until it fits; room 0 is a model that reads all there is.
 func marshalInto(v any, room int, cuts []func()) ([]byte, error) {
 	for i := 0; ; i++ {
@@ -126,7 +151,7 @@ func fit(pk *Packet, room int) ([]byte, error) {
 				}
 				if cut := len(d.Services) - n; cut > 0 {
 					pk.notListed().Services += cut
-					d.Services = d.Services[:n]
+					d.Services = tellingFirst(d.Services, n)
 				}
 			}
 			for i := range pk.Devices {
@@ -169,6 +194,20 @@ func fit(pk *Packet, room int) ([]byte, error) {
 			pk.Findings = pk.Findings[:n]
 		}
 	}
+	names := func() { // devices can call themselves anything, in letters of four bytes too
+		pk.notListed().Texts = true
+		for i := range pk.Devices {
+			d := &pk.Devices[i]
+			d.Name, d.Hostname, d.Vendor = clip(d.Name, 30), clip(d.Hostname, 30), clip(d.Vendor, 30)
+			for i := range d.Services {
+				sv := &d.Services[i]
+				sv.Product, sv.Version, sv.TLS = clip(sv.Product, 20), clip(sv.Version, 12), clip(sv.TLS, 20)
+			}
+		}
+		for i := range pk.Findings {
+			pk.Findings[i].Title, pk.Findings[i].Detail = clip(pk.Findings[i].Title, 80), clip(pk.Findings[i].Detail, 60)
+		}
+	}
 	facts := func() {
 		for i := range pk.Connectors {
 			if pk.Connectors[i].Facts != nil {
@@ -179,7 +218,7 @@ func fit(pk *Packet, room int) ([]byte, error) {
 	}
 	return marshalInto(pk, room, []func(){
 		texts(80, 300), events(50), devices(120), findings(80), services(30), texts(40, 160), devices(80), events(25), findings(50),
-		texts(0, 120), devices(50), findings(30), services(15), events(10), devices(30), facts, findings(20), services(8), devices(15), findings(12), services(4), devices(8), findings(6),
+		texts(0, 120), devices(50), findings(30), services(15), events(10), devices(30), facts, findings(20), services(8), devices(15), findings(12), services(4), devices(8), findings(6), names, devices(5), findings(4),
 	})
 }
 
