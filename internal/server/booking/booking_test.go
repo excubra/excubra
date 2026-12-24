@@ -68,7 +68,7 @@ func TestPackages(t *testing.T) {
 
 // What a customer reads about their package follows the switches, whatever was booked.
 func TestWhetherItRuns(t *testing.T) {
-	st, ctx := open(t), context.Background()
+	st, ctx, now := open(t), context.Background(), t0
 	var all []string
 	for _, f := range Functions {
 		all = append(all, f.ID)
@@ -79,7 +79,7 @@ func TestWhetherItRuns(t *testing.T) {
 		t.Helper()
 		ten, err := st.Tenant(ctx, "ten_m")
 		must(t, err)
-		b, err := Of(ctx, st, ten)
+		b, err := Of(ctx, st, ten, now)
 		must(t, err)
 		if b == nil {
 			t.Fatal("nothing booked")
@@ -96,7 +96,7 @@ func TestWhetherItRuns(t *testing.T) {
 	}
 	ten, err := st.Tenant(ctx, "ten_m")
 	must(t, err)
-	if b, err := Of(ctx, st, ten); b != nil || err != nil {
+	if b, err := Of(ctx, st, ten, now); b != nil || err != nil {
 		t.Fatalf("without a package: %+v %v", b, err)
 	}
 	must(t, st.SetTenantPackage(ctx, "ten_m", p.ID))
@@ -116,5 +116,22 @@ func TestWhetherItRuns(t *testing.T) {
 
 	must(t, st.SetTenantAI(ctx, "ten_m", store.AIScopeLocal))
 	must(t, st.CreateConnector(ctx, store.Connector{ID: "con_a", TenantID: "ten_m", SiteID: "site_a", BoxID: "box_a", DeviceID: "dev_a", Kind: wire.ConnectorPBS, URL: "https://192.0.2.9", CreatedAt: t0}))
-	state(map[string]string{"prevention": Service, "watch": On, "devices": On, "report": On, "signals": On, "outside": On, "ai": On, "ai_live": On, "ai_house": On, "backup": On})
+	runs := map[string]string{"prevention": Service, "watch": On, "devices": On, "report": On, "signals": On, "outside": On, "ai": On, "ai_live": On, "ai_house": On}
+	state(runs) // a connector somebody set up is none that reads
+	read := func(ok bool, facts string) {
+		t.Helper()
+		must(t, st.UpdateConnectorReading(ctx, "box_a", wire.ConnectorReport{ID: "con_a", OK: ok, Facts: []byte(facts)}, now))
+	}
+	read(false, "")
+	state(runs)
+	read(true, `{"x":1}`)
+	runs["backup"] = On
+	state(runs)
+	now = now.Add(time.Hour)
+	read(false, "") // once is no reason to say it does not
+	state(runs)
+	now = now.Add(4 * 24 * time.Hour)
+	read(false, "")
+	runs["backup"] = Off
+	state(runs)
 }

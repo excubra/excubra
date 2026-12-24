@@ -8,9 +8,12 @@ abfragen und nichts auslösen ([ADR-0037](../adr/0037-customers-look-at-an-extra
 |---|---|
 | ob seine Standorte und Systeme laufen, 90 Tage zurück | Adressen, Versionen, Protokolle |
 | Ausfälle mit Beginn und Dauer | welche Schwachstellen offen sind, nur wie viele |
-| Geräte nach Art und Namen, Handys nur als Zahl | wem ein Handy gehört |
+| Geräte nach Art und Hersteller, Handys nur als Zahl | wem ein Gerät gehört |
 | Monatsberichte als PDF | Notizen der Technik, Einschätzungen der KI |
 | sein Paket und was davon läuft | andere Kunden |
+
+Einen Namen haben dort nur Geräte des Hauses (Server, Netzwerk, Drucker, Telefone) und was die Technik
+selbst benannt hat. Wie sich ein Computer selbst nennt, etwa „Annas-MacBook“, bleibt hier.
 
 Die Liste der Schwachstellen bleibt im Haus, weil sie einem Angreifer zeigt, wo er ansetzen kann. Der
 Kunde bekommt sie im Gespräch, als Präventionsliste.
@@ -55,6 +58,9 @@ portal.muster.example {
 }
 ```
 
+   Ein anderer Proxy muss die Adresse des Besuchers als letzten Eintrag in `X-Forwarded-For` schreiben,
+   sonst lässt das Portal niemanden hinein. Steht er auf einer anderen Maschine, gehört ihre Adresse in
+   `EXCUBRA_PORTAL_PROXY`.
 6. `systemctl reload caddy`. Unter `https://portal.muster.example` steht jetzt die Anmeldung.
 7. In der Konsole die Adresse eintragen, dazu Telefon und Mail für Rückfragen. Nach einer Minute steht
    dort „verbunden“.
@@ -85,6 +91,8 @@ niemand hinein.
 | Das Portal heißt anders, als die Adresse hier sagt. | `EXCUBRA_PORTAL_URL` und die Adresse in der Konsole sind verschieden |
 | Das Portal hat schon Neueres. | Die Uhren gehen mehr als zehn Minuten auseinander |
 | Portal und Server haben verschiedene Versionen von EX0. | Auf beiden dieselbe Version einspielen |
+| Das Portal nimmt die Daten von … nicht an. | `journalctl -u excubra-portal` auf dem Portal sagt, warum |
+| Das Portal antwortet zu langsam. | Server oder Leitung überlastet |
 
 Kommt zehn Minuten nichts an, steht im Portal oben der alte Stand und nichts ist mehr grün.
 
@@ -94,5 +102,7 @@ Kommt zehn Minuten nichts an, steht im Portal oben der alte Stand und nichts ist
   Programm dort einspielen und `systemctl restart excubra-portal`.
 - **Sicherung:** Es braucht keine. Geht der Server verloren: neu einrichten, in der Konsole **Neu senden**,
   alle Personen neu einladen.
+- **Neuer Name:** erst auf dem Portal `EXCUBRA_PORTAL_URL` ändern und neu starten, dann in der Konsole die
+  Adresse. Andersherum leert der Server das Portal, und alle brauchen einen neuen Link.
 - **Verdacht auf Einbruch:** In der Konsole **Portal trennen**, den Server wegwerfen. Dort lagen die
   Auszüge der Kunden, kein Zugang zu EX0.

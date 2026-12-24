@@ -104,8 +104,13 @@ func (s *Server) portalFailed(w http.ResponseWriter, r *http.Request, err error,
 }
 
 func (s *Server) portalSave(w http.ResponseWriter, r *http.Request) {
-	url, err := s.Portal.Save(r.Context(), r.PostForm.Get("url"), r.PostForm.Get("phone"), r.PostForm.Get("mail"))
+	url, left, err := s.Portal.Save(r.Context(), r.PostForm.Get("url"), r.PostForm.Get("phone"), r.PostForm.Get("mail"))
 	if s.portalFailed(w, r, err, "/settings") {
+		return
+	}
+	if left {
+		_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.portal", "portal", url+"; the portal before did not hear of it")
+		s.flash(w, r, "Gespeichert. Das alte Portal hat nicht geantwortet: Was es hat, liegt noch dort.", "/settings")
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.portal", "portal", url)

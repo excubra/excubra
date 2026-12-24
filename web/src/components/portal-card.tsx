@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
-import { AppWindow, ExternalLink, Mail, MoreHorizontal, Phone, RefreshCw, RotateCcw, Settings2, Trash2, Unplug, UserPlus, UserRound } from "lucide-react"
+import { AppWindow, ExternalLink, Mail, MoreHorizontal, Phone, RefreshCw, RotateCcw, Settings2, Trash2, TriangleAlert, Unplug, UserPlus, UserRound } from "lucide-react"
 import { toast } from "sonner"
 import { CardHead } from "@/components/card-head"
 import { Ago } from "@/components/clock"
@@ -38,6 +38,7 @@ export function PortalCard({ d, onSaved }: { d: PortalData; onSaved: () => void 
             onSubmit={async () => { const r = await post("/api/settings/portal", v); onSaved(); return r }}>
             <CopyBlock label="Schlüssel dieses Servers" value={d.key} />
             <Field id="po-url" label="Adresse des Portals" hint="Auf dem Portal steht derselbe Schlüssel in EXCUBRA_PORTAL_KEY. Nur damit nimmt es etwas an."><Input id="po-url" type="url" inputMode="url" autoComplete="off" spellCheck={false} value={v.url} onChange={(e) => setV({ ...v, url: e.target.value })} placeholder="https://portal.muster.example" className="font-mono" /></Field>
+            {d.url && v.url.trim().replace(/\/$/, "").toLowerCase() !== d.url && <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400"><TriangleAlert className="mt-0.5 size-4 shrink-0" />Das bisherige Portal wird geleert. Alle Personen brauchen einen neuen Link.</p>}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="po-phone" label="Telefon für Kunden"><Input id="po-phone" type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="+49 221 1234" /></Field>
               <Field id="po-mail" label="Mail für Kunden"><Input id="po-mail" type="email" autoComplete="off" value={v.mail} onChange={(e) => setV({ ...v, mail: e.target.value })} placeholder="hilfe@muster.example" /></Field>

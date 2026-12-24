@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -60,28 +62,33 @@ func newFixture(t *testing.T) *fixture {
 	f.s.Now = func() time.Time { return f.now }
 	f.web = httptest.NewTLSServer(f.s.Handler())
 	t.Cleanup(f.web.Close)
-	f.s.Proxied = true // so that a test can come from anywhere
+	f.s.Proxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")} // so that a test can come from anywhere
 	return f
 }
 
-// send is a message of the EX0 server; change may spoil it before it is signed.
-func (f *fixture) send(m portalwire.Message, change func(*portalwire.Message)) (int, portalwire.Reply) {
+// send is a message of the EX0 server; change may spoil its head before it is signed.
+func (f *fixture) send(m portalwire.Message, change func(*portalwire.Head)) (int, portalwire.Reply) {
 	f.t.Helper()
-	f.seq++
-	m.V, m.To, m.Seq, m.At = portalwire.Version, f.s.Host, f.seq, f.now
-	if change != nil {
-		change(&m)
-	}
 	body, err := json.Marshal(m)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return f.post(body, portalwire.Sign(f.key, body))
+	f.seq++
+	h := portalwire.Head{To: f.s.Host, Seq: f.seq, At: f.now}
+	if change != nil {
+		change(&h)
+	}
+	head, sig, err := portalwire.Seal(f.key, h, body)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.post(head, sig, body)
 }
 
-func (f *fixture) post(body []byte, signature string) (int, portalwire.Reply) {
+func (f *fixture) post(head, signature string, body []byte) (int, portalwire.Reply) {
 	f.t.Helper()
 	req, _ := http.NewRequestWithContext(f.t.Context(), http.MethodPost, f.web.URL+portalwire.Path, bytes.NewReader(body))
+	req.Header.Set(portalwire.HeadHeader, head)
 	req.Header.Set(portalwire.SignatureHeader, signature)
 	resp, err := f.web.Client().Do(req)
 	if err != nil {
@@ -325,12 +332,69 @@ func TestAnOldExtractIsNotGreen(t *testing.T) {
 	if a := kim.get("/"); !strings.Contains(a.body, "<h1>Alles läuft</h1>") || !strings.Contains(a.body, `hero ok`) {
 		t.Fatalf("fresh: %s", a.body)
 	}
+	c.Points, c.Sites = 0, append(c.Sites, portalwire.Site{ID: "sit_2", Name: "Lager", State: portalwire.SiteOK, Systems: c.Sites[0].Systems, Outages: []portalwire.Outage{{Name: "Tor", From: f.now.Add(-time.Hour), To: f.now, Open: true, Secs: 3600}}})
+	f.must(portalwire.Message{Customer: &c})
 	f.now = f.now.Add(staleAfter + time.Minute)
-	for _, path := range []string{"/", "/standort/sit_ten_a"} {
+	for path, want := range map[string]string{"/": "Nichts offen", "/standort/sit_ten_a": "Kein Ausfall in 50 Tagen", "/standort/sit_2": "zuletzt offen", "/paket": "zuletzt: aktiv"} {
 		a := kim.get(path)
-		if !strings.Contains(a.body, "10:00 Uhr") || strings.Contains(a.body, `sign ok`) || strings.Contains(a.body, `hero ok`) || strings.Contains(a.body, "Alles läuft</h1>") {
-			t.Errorf("%s, eleven minutes later: %s", path, a.body)
+		if !strings.Contains(a.body, "10:00 Uhr") || !strings.Contains(a.body, `<body class="stale">`) || !strings.Contains(a.body, want) {
+			t.Errorf("%s, eleven minutes later, does not say %q: %s", path, want, a.body)
 		}
+		for _, green := range []string{`sign ok`, `hero ok`, `badge ok`, `empty ok`, "Alles läuft</h1>", "noch immer"} {
+			if strings.Contains(a.body, green) {
+				t.Errorf("%s, eleven minutes later: %q", path, green)
+			}
+		}
+	}
+}
+
+// "Everything runs" is said only of what somebody checked and found running.
+func TestWhatIsSaid(t *testing.T) {
+	f := newFixture(t)
+	f.fill()
+	kim := f.browser("192.0.2.10")
+	kim.setUp(kimsCode)
+	hero := regexp.MustCompile(`(?s)<section class="hero (\w+)">.*?<h1>(.*?)</h1><p>(.*?)</p>`)
+	sys := func(states ...string) (out []portalwire.System) {
+		for _, st := range states {
+			out = append(out, portalwire.System{Name: st, State: st, Days: []int{-1, 0}, Seen: st != "unknown"})
+		}
+		return out
+	}
+	site := func(state string, states ...string) portalwire.Site {
+		return portalwire.Site{ID: "s" + state, Name: state, State: state, Systems: sys(states...)}
+	}
+	for name, c := range map[string]struct {
+		sites []portalwire.Site
+		want  string
+	}{
+		"all is well":           {[]portalwire.Site{site("ok", "up", "quiet", "maint")}, "ok|Alles läuft|3 Systeme im Blick."},
+		"one site to come":      {[]portalwire.Site{site("ok", "up"), site("setup")}, "ok|Alles läuft|1 System im Blick. 1 Standort wird noch eingerichtet."},
+		"never checked":         {[]portalwire.Site{site("ok", "up", "unknown")}, "calm|1 System nicht geprüft|2 Systeme im Blick."},
+		"behind something else": {[]portalwire.Site{site("ok", "suppressed", "suppressed")}, "calm|2 Systeme nicht geprüft|2 Systeme im Blick."},
+		"a word of tomorrow":    {[]portalwire.Site{site("ok", "asleep")}, "calm|1 System nicht geprüft|1 System im Blick."},
+		"nothing to watch":      {[]portalwire.Site{site("ok")}, "calm|Noch nichts überwacht|Die EX0-Box läuft, die Systeme kommen als Nächstes dazu."},
+		"all off":               {[]portalwire.Site{site("ok", "quiet")}, "calm|Aus, wie geplant|1 System im Blick."},
+		"cut off as planned":    {[]portalwire.Site{site("quiet", "suppressed"), site("ok", "up")}, "calm|1 Standort getrennt, wie geplant|Solange prüft dort niemand nach."},
+		"no line":               {[]portalwire.Site{site("silent", "up"), site("ok", "up")}, "warn|Keine Verbindung zu 1 Standort|Solange sie fehlt, prüft dort niemand nach."},
+		"an outage":             {[]portalwire.Site{site("down", "down", "up"), site("silent", "up")}, "bad|1 System ausgefallen|Wir sehen den Ausfall auch."},
+		"a site of tomorrow":    {[]portalwire.Site{site("frozen", "up")}, "calm|unbekannt|Mehr lässt sich gerade nicht sagen."},
+		"no site":               {nil, "calm|Wird eingerichtet|Sobald die erste EX0-Box läuft, steht hier mehr."},
+	} {
+		x := f.customer("ten_a", "Zentrale")
+		x.Sites = c.sites
+		f.must(portalwire.Message{Customer: &x})
+		m := hero.FindStringSubmatch(kim.get("/").body)
+		if m == nil || strings.Join(m[1:], "|") != c.want {
+			t.Errorf("%s: %q, want %q", name, m, c.want)
+		}
+	}
+	x := f.customer("ten_a", "Zentrale")
+	x.Sites = []portalwire.Site{site("setup")}
+	x.Sites[0].Devices = []portalwire.Device{{Name: "Apple", Kind: "lap", Vendor: "Apple"}, {Name: "Apple", Kind: "lap", Vendor: "Apple"}, {Name: "Dell", Kind: "lap", Vendor: "Dell"}}
+	f.must(portalwire.Message{Customer: &x})
+	if a := kim.get("/standort/ssetup"); !strings.Contains(a.body, "Noch nichts gemessen.") || strings.Contains(a.body, "empty ok") || !strings.Contains(a.body, "× 2") {
+		t.Errorf("a site nobody measured: %s", a.body)
 	}
 }
 
@@ -343,55 +407,85 @@ func TestIntake(t *testing.T) {
 	}
 	empty := portalwire.Roster{}
 	_, stranger, _ := ed25519.GenerateKey(nil)
-	raw := func(change func(*portalwire.Message)) []byte {
+	body, _ := json.Marshal(portalwire.Message{Roster: &empty})
+	seal := func(key ed25519.PrivateKey, body []byte) (head, sig string) {
 		f.seq++
-		m := portalwire.Message{V: portalwire.Version, To: f.s.Host, Seq: f.seq, At: f.now, Roster: &empty}
-		if change != nil {
-			change(&m)
+		head, sig, err := portalwire.Seal(key, portalwire.Head{To: f.s.Host, Seq: f.seq, At: f.now}, body)
+		if err != nil {
+			t.Fatal(err)
 		}
-		b, _ := json.Marshal(m)
-		return b
+		return head, sig
 	}
-	b := raw(nil)
-	for name, sig := range map[string]string{"none": "", "a stranger's": portalwire.Sign(stranger, b), "of another message": portalwire.Sign(f.key, raw(nil)), "without the context": portalwire.Text(ed25519.Sign(f.key, b))} {
-		if status, _ := f.post(b, sig); status != http.StatusForbidden {
+	head, sig := seal(f.key, body)
+	_, strange := seal(stranger, body)
+	_, another := seal(f.key, body)
+	for name, sig := range map[string]string{"none": "", "a stranger's": strange, "of another message": another, "without the context": portalwire.Text(ed25519.Sign(f.key, []byte(head)))} {
+		if status, _ := f.post(head, sig, body); status != http.StatusForbidden {
 			t.Errorf("signature %s: %d", name, status)
 		}
 	}
+	for name, other := range map[string][]byte{"another body": []byte(`{"roster":{},"x":1}`), "half of it": body[:9], "more": append(bytes.Clone(body), ' ')} {
+		if status, _ := f.post(head, sig, other); status != http.StatusBadRequest {
+			t.Errorf("%s under a good head: %d", name, status)
+		}
+	}
+	rep, whole := f.month("ten_b", "2026-11"), portalwire.Report{Customer: "ten_a", Month: "2026-11", Body: []byte(`{"tenantId":"ten_a","month":"2026-11"}`)}
+	rep.Customer = "ten_a"
 	for name, c := range map[string]struct {
-		change func(*portalwire.Message)
+		m      portalwire.Message
+		change func(*portalwire.Head)
 		want   int
 	}{
-		"another version":     {func(m *portalwire.Message) { m.V = 2 }, http.StatusUpgradeRequired},
-		"for another portal":  {func(m *portalwire.Message) { m.To = "portal.beispiel.example" }, http.StatusMisdirectedRequest},
-		"a number used up":    {func(m *portalwire.Message) { m.Seq = 1 }, http.StatusConflict},
-		"from yesterday":      {func(m *portalwire.Message) { m.At = f.now.Add(-24 * time.Hour) }, http.StatusConflict},
-		"from tomorrow":       {func(m *portalwire.Message) { m.At = f.now.Add(24 * time.Hour) }, http.StatusConflict},
-		"nothing in it":       {func(m *portalwire.Message) { m.Roster = nil }, http.StatusBadRequest},
-		"an unknown customer": {func(m *portalwire.Message) { m.Roster, m.Customer = nil, &portalwire.Customer{ID: "ten_x"} }, http.StatusBadRequest},
-		"a report of another": {func(m *portalwire.Message) {
-			rep := f.month("ten_b", "2026-11")
-			rep.Customer = "ten_a"
-			m.Roster, m.Report = nil, &rep
-		}, http.StatusBadRequest},
-		"a whole report": {func(m *portalwire.Message) {
-			m.Roster, m.Report = nil, &portalwire.Report{Customer: "ten_a", Month: "2026-11", Body: []byte(`{"tenantId":"ten_a","month":"2026-11"}`)}
-		}, http.StatusBadRequest},
+		"for another portal":  {portalwire.Message{Roster: &empty}, func(h *portalwire.Head) { h.To = "portal.beispiel.example" }, http.StatusMisdirectedRequest},
+		"a number used up":    {portalwire.Message{Roster: &empty}, func(h *portalwire.Head) { h.Seq = 1 }, http.StatusConflict},
+		"from yesterday":      {portalwire.Message{Roster: &empty}, func(h *portalwire.Head) { h.At = f.now.Add(-24 * time.Hour) }, http.StatusConflict},
+		"from tomorrow":       {portalwire.Message{Roster: &empty}, func(h *portalwire.Head) { h.At = f.now.Add(24 * time.Hour) }, http.StatusConflict},
+		"nothing in it":       {portalwire.Message{}, nil, http.StatusBadRequest},
+		"an unknown customer": {portalwire.Message{Customer: &portalwire.Customer{ID: "ten_x"}}, nil, http.StatusBadRequest},
+		"a report of another": {portalwire.Message{Report: &rep}, nil, http.StatusBadRequest},
+		"a whole report":      {portalwire.Message{Report: &whole}, nil, http.StatusBadRequest},
 	} {
-		body := raw(c.change)
-		if status, _ := f.post(body, portalwire.Sign(f.key, body)); status != c.want {
+		if status, _ := f.send(c.m, c.change); status != c.want {
 			t.Errorf("%s: %d, want %d", name, status, c.want)
 		}
+	}
+	later := portalwire.Text([]byte(`{"v":2,"to":17}`)) // what a later version may look like
+	if status, _ := f.post(later, portalwire.Sign(f.key, later), body); status != http.StatusUpgradeRequired {
+		t.Errorf("another version: %d", status)
 	}
 	if _, reply := f.send(portalwire.Message{Roster: &r}, nil); len(reply.Accounts) != 2 {
 		t.Errorf("somebody changed the roster: %+v", reply)
 	}
-	// whoever keeps trying is not read any more, the server at its own address is
-	for range triesPerAddress {
-		f.post(b, portalwire.Sign(stranger, b))
+}
+
+// never is a body that does not come.
+type never struct{ stop <-chan struct{} }
+
+func (n never) Read([]byte) (int, error) { <-n.stop; return 0, io.ErrUnexpectedEOF }
+
+// Nobody keeps the server's messages out: not with bodies that never end, not with wrong
+// signatures by the hundred, from wherever.
+func TestNobodyKeepsTheServerOut(t *testing.T) {
+	f := newFixture(t)
+	r := f.roster()
+	for range 8 {
+		go func() {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, f.web.URL+portalwire.Path, never{t.Context().Done()})
+			req.ContentLength = 1000
+			req.Header.Set(portalwire.HeadHeader, "eyJ2IjoxfQ==")
+			req.Header.Set(portalwire.SignatureHeader, strings.Repeat("A", 88))
+			if resp, err := f.web.Client().Do(req); err == nil {
+				_ = resp.Body.Close()
+			}
+		}()
 	}
-	if status, _ := f.post(b, portalwire.Sign(stranger, b)); status != http.StatusTooManyRequests {
-		t.Errorf("after %d wrong signatures: %d", triesPerAddress, status)
+	for range 5 * triesPerAddress {
+		if status, _ := f.post("eyJ2IjoxfQ==", strings.Repeat("A", 88), nil); status != http.StatusForbidden {
+			t.Fatalf("a wrong signature: %d", status)
+		}
+	}
+	if status, _ := f.send(portalwire.Message{Roster: &r}, nil); status != http.StatusOK {
+		t.Errorf("the server's own message: %d", status)
 	}
 }
 
@@ -583,6 +677,12 @@ func TestGuessing(t *testing.T) {
 	if a := kim.signIn("kim@muster.example", password, secret); a.to != "/" {
 		t.Fatalf("Kim is locked out: %d %s", a.status, a.body)
 	}
+	for i := range triesPerSite { // the many networks of one IPv6 line are one
+		f.browser(fmt.Sprintf("2001:db8:7:%x::1", i)).send("/anmelden", "mail", "x@muster.example", "password", "geraten geraten")
+	}
+	if a := f.browser("2001:db8:7:ffff::1").send("/anmelden", "mail", "x@muster.example", "password", "geraten geraten"); a.status != http.StatusTooManyRequests {
+		t.Errorf("one line after %d tries: %d", triesPerSite, a.status)
+	}
 	bot := "198.51.100.77"
 	for range triesPerAddress {
 		f.browser(bot).send("/anmelden", "mail", "x@muster.example", "password", "geraten geraten")
@@ -593,6 +693,96 @@ func TestGuessing(t *testing.T) {
 	f.now = f.now.Add(time.Hour)
 	if a := f.browser("198.51.100.200").signIn("kim@muster.example", password, secret); a.to != "/" {
 		t.Errorf("an hour later: %d", a.status)
+	}
+}
+
+// Strangers who fill every place at which passwords are checked keep out nobody who was here
+// before, and a try nobody looked at is not counted.
+func TestBusy(t *testing.T) {
+	f := newFixture(t)
+	f.fill()
+	kim := f.browser("192.0.2.10")
+	secret := kim.setUp(kimsCode)
+	kim.send("/abmelden", "csrf", found(t, csrfIn, kim.get("/konto").body))
+	f.now = f.now.Add(time.Minute)
+	for range queueLength {
+		f.s.hashing.queue <- struct{}{}
+	}
+	for range 2 * triesPerAddress {
+		if a := f.browser("192.0.2.11").send("/anmelden", "mail", "kim@muster.example", "password", password); a.status != http.StatusServiceUnavailable || !strings.Contains(a.body, msgBusy) {
+			t.Fatalf("a full house: %d", a.status)
+		}
+	}
+	if a := kim.signIn("kim@muster.example", password, secret); a.to != "/" {
+		t.Errorf("Kim waits behind strangers: %d %s", a.status, a.body)
+	}
+	for range queueLength {
+		<-f.s.hashing.queue
+	}
+	f.now = f.now.Add(time.Minute)
+	if a := f.browser("192.0.2.11").signIn("kim@muster.example", password, secret); a.to != "/" {
+		t.Errorf("after the rush: %d %s", a.status, a.body)
+	}
+}
+
+// Without word from the proxy of who asks, everybody would be one; and past it comes nobody.
+func TestTheProxy(t *testing.T) {
+	f := newFixture(t)
+	f.fill()
+	ask := func(forwarded string) (int, string) {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, f.web.URL+"/anmelden", nil)
+		if forwarded != "" {
+			req.Header.Set("X-Forwarded-For", forwarded)
+		}
+		resp, err := f.web.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	for forwarded, want := range map[string]int{"198.51.100.7": http.StatusOK, "x, 2001:db8::7": http.StatusOK, "": http.StatusInternalServerError, "198.51.100.7:4711": http.StatusInternalServerError, "198.51.100.7, unknown": http.StatusInternalServerError} {
+		if got, _ := ask(forwarded); got != want {
+			t.Errorf("X-Forwarded-For %q: %d, want %d", forwarded, got, want)
+		}
+	}
+	f.s.Proxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")}
+	if got, _ := ask("198.51.100.7"); got != http.StatusForbidden {
+		t.Errorf("past the proxy: %d", got)
+	}
+	r := f.roster()
+	if status, _ := f.send(portalwire.Message{Roster: &r}, nil); status != http.StatusOK {
+		t.Errorf("the server needs no proxy, it signs: %d", status)
+	}
+}
+
+// Reports are kept for a year, and called the same in every zone.
+func TestReportsOfAYear(t *testing.T) {
+	f := newFixture(t)
+	f.fill()
+	kim := f.browser("192.0.2.10")
+	kim.setUp(kimsCode)
+	for _, month := range []string{"2025-11", "2025-12", "2026-01"} {
+		m := f.month("ten_a", month)
+		f.must(portalwire.Message{Report: &m})
+	}
+	if err := f.s.DB.Sweep(t.Context(), f.now); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]int{"/berichte/2025-11.pdf": http.StatusNotFound, "/berichte/2025-12.pdf": http.StatusOK, "/berichte/2026-11.pdf": http.StatusOK} {
+		if a := kim.get(path); a.status != want {
+			t.Errorf("%s: %d, want %d", path, a.status, want)
+		}
+	}
+	f.s.Loc = time.UTC
+	if a := kim.get("/berichte"); !strings.Contains(a.body, "November 2026") || strings.Contains(a.body, "Oktober 2026") {
+		t.Error("November has another name further west")
+	}
+	for path, want := range map[string]string{"/konto/kennwort": "/konto", "/konto/andere-geraete": "/konto", "/einladung": "/anmelden"} {
+		if a := kim.get(path); a.to != want {
+			t.Errorf("%s loaded again: %d %q", path, a.status, a.to)
+		}
 	}
 }
 
@@ -634,6 +824,9 @@ func TestConfig(t *testing.T) {
 	}{
 		"as it should be":          {nil, true},
 		"behind a proxy here":      {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080"}, true},
+		"behind a proxy elsewhere": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "192.168.1.5:8080", "EXCUBRA_PORTAL_PROXY": "192.168.1.9, 10.0.0.0/8"}, true},
+		"behind nobody knows whom": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "192.168.1.5:8080"}, false},
+		"behind a word":            {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080", "EXCUBRA_PORTAL_PROXY": "caddy"}, false},
 		"no encryption in public":  {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "203.0.113.5:80"}, false},
 		"no encryption everywhere": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": ":80"}, false},
 		"http":                     {map[string]string{"EXCUBRA_PORTAL_URL": "http://portal.muster.example"}, false},

@@ -278,7 +278,7 @@ func (d *DB) Customer(ctx context.Context, id string) (name, body string, at tim
 
 // Reports returns the months of a customer, newest first.
 func (d *DB) Reports(ctx context.Context, customerID string) ([]portalwire.Report, error) {
-	rows, err := d.db.QueryContext(ctx, `SELECT month, body FROM reports WHERE customer_id = ? ORDER BY month DESC LIMIT 24`, customerID)
+	rows, err := d.db.QueryContext(ctx, `SELECT month, body FROM reports WHERE customer_id = ? ORDER BY month DESC LIMIT 12`, customerID)
 	if err != nil {
 		return nil, err
 	}
@@ -308,6 +308,11 @@ func none(err error) error {
 		return errNone
 	}
 	return err
+}
+
+// oldest is the first of the twelve months before this one.
+func oldest(now time.Time) string {
+	return time.Date(now.Year()-1, now.Month(), 1, 0, 0, 0, 0, time.UTC).Format("2006-01")
 }
 
 // ---- accounts -------------------------------------------------------------------------------
@@ -453,17 +458,21 @@ func (d *DB) SetPassword(ctx context.Context, a Account, counter int64, password
 	})
 }
 
-// KnownBrowser says whether somebody has signed in to this account in this browser before.
+// KnownBrowser says whether somebody has signed in to this account in this browser before,
+// or to any if accountID is empty.
 func (d *DB) KnownBrowser(ctx context.Context, hash, accountID string, now time.Time) bool {
 	var n int
-	err := d.db.QueryRowContext(ctx, `SELECT count(*) FROM browsers WHERE hash = ? AND account_id = ? AND until > ?`, hash, accountID, ts(now)).Scan(&n)
+	err := d.db.QueryRowContext(ctx, `SELECT count(*) FROM browsers WHERE hash = ?1 AND (account_id = ?2 OR ?2 = '') AND until > ?3`, hash, accountID, ts(now)).Scan(&n)
 	return err == nil && n == 1
 }
 
-// Sweep forgets sessions and browsers whose time is over.
+// Sweep forgets sessions and browsers whose time is over, and reports older than a year.
 func (d *DB) Sweep(ctx context.Context, now time.Time) error {
 	return d.tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE seen_at < ? OR created_at < ?`, ts(now.Add(-sessionIdle)), ts(now.Add(-sessionAbsolute))); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM reports WHERE month < ?`, oldest(now)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM browsers WHERE until < ?`, ts(now))

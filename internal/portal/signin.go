@@ -26,9 +26,12 @@ const (
 	formBytes       = 16 << 10
 
 	triesPerAddress = 20 // in a quarter of an hour, whatever is tried
+	triesPerSite    = 60 // the same from all of an IPv6 /48
 	triesPerAccount = 10 // in an hour, from browsers that never signed in to it; one that did has as many of its own
 	codesPerSignIn  = 5
 	hashesAtOnce    = 4 // a password costs a fifth of a second of the processor
+	queueFor        = 5 * time.Second
+	queueLength     = 12 // in front of a lane; whoever comes later is told at once
 
 	cookieSession = "ex0_portal"
 	cookieStep    = "ex0_portal_step"    // password right, code to come
@@ -153,17 +156,46 @@ func (s *Server) visitor(r *http.Request) (visitor, error) {
 
 // ---- checking -------------------------------------------------------------------------------
 
-// from is the machine a request comes from, as one key.
-func (s *Server) from(r *http.Request) string { return brake.Network(s.clientIP(r)) }
+// try counts a try by where it comes from, before anybody knows how it ends. back takes it
+// off the count again: it ended well, or nobody got to look at it.
+func (s *Server) try(r *http.Request) (back func(), ok bool) {
+	near, site, now := brake.Network(s.clientIP(r)), brake.Site(s.clientIP(r)), s.Now()
+	ok = s.tries.Take(near, now) <= triesPerAddress
+	if site != "" && s.tries.Take(site, now) > triesPerSite {
+		ok = false
+	}
+	return func() {
+		s.tries.GiveBack(near)
+		s.tries.GiveBack(site)
+	}, ok
+}
 
-// slot waits for one of the few places at which passwords are checked. Anybody can ask for
-// a check, and each keeps a processor busy.
-func (s *Server) slot(ctx context.Context) (done func(), ok bool) {
-	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+// lane is a place at which passwords are checked, a few at a time, with a short queue.
+type lane struct{ at, queue chan struct{} }
+
+func newLane(atOnce int) lane {
+	return lane{make(chan struct{}, atOnce), make(chan struct{}, queueLength)}
+}
+
+// slot waits for a place at which passwords are checked. Anybody can ask for a check, and
+// each keeps a processor busy; so whoever signed in here before has a lane of their own,
+// which nobody else can fill.
+func (s *Server) slot(r *http.Request) (done func(), ok bool) {
+	l := s.hashing
+	if b := s.kept(r, cookieBrowser); b != "" && s.DB.KnownBrowser(r.Context(), b, "", s.Now()) {
+		l = s.known
+	}
+	select {
+	case l.queue <- struct{}{}:
+		defer func() { <-l.queue }()
+	default:
+		return nil, false
+	}
+	wait, cancel := context.WithTimeout(r.Context(), queueFor)
 	defer cancel()
 	select {
-	case s.hashing <- struct{}{}:
-		return func() { <-s.hashing }, true
+	case l.at <- struct{}{}:
+		return func() { <-l.at }, true
 	case <-wait.Done():
 		return nil, false
 	}
@@ -256,13 +288,14 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		again(http.StatusBadRequest, msgFailed)
 		return
 	}
-	addr := s.from(r)
-	if s.tries.Take(addr, s.Now()) > triesPerAddress {
+	back, ok := s.try(r)
+	if !ok {
 		again(http.StatusTooManyRequests, msgTooMany)
 		return
 	}
-	done, ok := s.slot(r.Context())
+	done, ok := s.slot(r)
 	if !ok {
+		back()
 		again(http.StatusServiceUnavailable, msgBusy)
 		return
 	}
@@ -272,7 +305,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		again(http.StatusOK, msgFailed)
 		return
 	}
-	s.tries.GiveBack(addr)
+	back()
 	raw, now := id.Secret(32), s.Now()
 	s.steps.Put(hashOf(raw), step{Account: a.ID, Password: a.Password}, now, now.Add(pendingFor))
 	s.cookie(w, cookieStep, raw, pendingFor)
@@ -300,8 +333,8 @@ func (s *Server) codeSubmit(w http.ResponseWriter, r *http.Request) {
 		s.cookie(w, cookieStep, "", 0)
 		s.render(w, r, status, "anmelden", "Anmelden", nil, signInData{Step: "password", Error: msg})
 	}
-	addr := s.from(r)
-	if s.tries.Take(addr, now) > triesPerAddress {
+	back, ok := s.try(r)
+	if !ok {
 		over(http.StatusTooManyRequests, msgTooMany)
 		return
 	}
@@ -328,7 +361,7 @@ func (s *Server) codeSubmit(w http.ResponseWriter, r *http.Request) {
 		s.broken(w, r, err)
 		return
 	}
-	s.tries.GiveBack(addr)
+	back()
 	s.steps.Drop(key)
 	s.cookie(w, cookieStep, "", 0)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -375,8 +408,9 @@ func (s *Server) inviteTake(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, r, http.StatusBadRequest, setupData{Step: "gone", Error: msgInvite})
 		return
 	}
-	addr, now := s.from(r), s.Now()
-	if s.tries.Take(addr, now) > triesPerAddress {
+	now := s.Now()
+	back, ok := s.try(r)
+	if !ok {
 		s.renderSetup(w, r, http.StatusTooManyRequests, setupData{Step: "gone", Error: msgTooMany})
 		return
 	}
@@ -386,7 +420,7 @@ func (s *Server) inviteTake(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, r, http.StatusOK, setupData{Step: "gone", Error: msgInvite})
 		return
 	}
-	s.tries.GiveBack(addr)
+	back()
 	raw := id.Secret(32)
 	s.setups.Put(hashOf(raw), setup{Invite: invite, Name: a.Name, Mail: a.Mail}, now, now.Add(setupFor))
 	s.cookie(w, cookieSetup, raw, setupFor)
@@ -447,7 +481,7 @@ func (s *Server) newPassword(r *http.Request) (hash, msg string) {
 	case len([]rune(pw)) < auth.MinPasswordLen:
 		return "", "Das Kennwort ist zu kurz: Es braucht mindestens 12 Zeichen."
 	}
-	done, ok := s.slot(r.Context())
+	done, ok := s.slot(r)
 	if !ok {
 		return "", msgBusy
 	}
@@ -492,8 +526,8 @@ func (s *Server) inviteDone(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	addr := s.from(r)
-	if s.tries.Take(addr, now) > triesPerAddress {
+	back, ok := s.try(r)
+	if !ok {
 		s.renderApp(w, r, http.StatusTooManyRequests, p, msgTooMany)
 		return
 	}
@@ -503,7 +537,7 @@ func (s *Server) inviteDone(w http.ResponseWriter, r *http.Request) {
 		s.renderApp(w, r, http.StatusOK, p, msgCode)
 		return
 	}
-	s.tries.GiveBack(addr)
+	back()
 	err := s.DB.SetUp(ctx, p.Invite, p.Password, p.Secret, now)
 	s.setups.Drop(key)
 	s.cookie(w, cookieSetup, "", 0)
@@ -531,12 +565,14 @@ func (s *Server) inviteDone(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request, v visitor) {
 	again := func(msg string) { s.renderAccount(w, r, v, msg, "") }
-	if s.tries.Take(s.from(r), s.Now()) > triesPerAddress {
+	back, ok := s.try(r)
+	if !ok {
 		again(msgTooMany)
 		return
 	}
-	done, ok := s.slot(r.Context())
+	done, ok := s.slot(r)
 	if !ok {
+		back()
 		again(msgBusy)
 		return
 	}
@@ -548,6 +584,7 @@ func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request, v visito
 	}
 	hash, msg := s.newPassword(r)
 	if msg != "" {
+		back() // the old one was right, nobody guessed
 		again(msg)
 		return
 	}
@@ -562,7 +599,7 @@ func (s *Server) passwordChange(w http.ResponseWriter, r *http.Request, v visito
 	case err != nil:
 		s.broken(w, r, err)
 	default:
-		s.tries.GiveBack(s.from(r))
+		back()
 		s.Log.Info("portal: password changed", "account", a.ID, "from", s.clientIP(r))
 		s.renderAccount(w, r, v, "", "Das neue Kennwort gilt. Alle anderen Geräte sind abgemeldet.")
 	}

@@ -3,7 +3,7 @@
 <div class="head"><h1>{{.Name}}</h1><span class="sign calm">{{template "icon" "package"}}Ihr Paket</span></div>
 <ul class="functions">
 {{range .Lines}}<li class="card"><span class="badge {{.Sign.Tone}}">{{template "icon" .ID}}</span><div><strong>{{.Label}}</strong><p>{{.What}}</p>{{template "sign" .Sign}}</div></li>{{end}}
-{{range .Extras}}<li class="card"><span class="badge ok">{{template "icon" "check"}}</span><div><strong>{{.}}</strong>{{template "sign" $.Data.Included}}</div></li>{{end}}
+{{range .Extras}}<li class="card"><span class="badge {{$.Data.Included.Tone}}">{{template "icon" "check"}}</span><div><strong>{{.}}</strong>{{template "sign" $.Data.Included}}</div></li>{{end}}
 </ul>
 {{else}}
 <h1>Ihr Paket</h1>

@@ -27,7 +27,7 @@
 <div>
 {{if .Points.Shown}}<section>
 <h2>Vorsorge</h2>
-<div class="card points">{{if .Points.N}}<span class="badge calm">{{template "icon" "points"}}</span><div><strong>{{many .Points.N "Punkt offen" "Punkte offen"}}</strong><p>Wir gehen sie mit Ihnen durch.</p></div>{{else}}<span class="badge ok">{{template "icon" "check"}}</span><div><strong>Nichts offen</strong></div>{{end}}</div>
+<div class="card points">{{if .Points.N}}<span class="badge calm">{{template "icon" "points"}}</span><div><strong>{{many .Points.N "Punkt offen" "Punkte offen"}}</strong><p>Wir gehen sie mit Ihnen durch.</p></div>{{else}}<span class="badge {{if .Points.Stale}}calm{{else}}ok{{end}}">{{template "icon" "check"}}</span><div><strong>Nichts offen</strong></div>{{end}}</div>
 </section>{{end}}
 {{with .Report}}<section>
 <h2>Bericht</h2>

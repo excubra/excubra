@@ -21,39 +21,39 @@ var monthName = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
 // intake is the one way into the portal, and only the server has the key to it (ADR-0037
 // §2). Everybody else gets the same short refusal, whatever is wrong with what they sent.
 func (s *Server) intake(w http.ResponseWriter, r *http.Request) {
-	refuse := func(status int) { http.Error(w, http.StatusText(status), status) }
-	from := "in:" + s.from(r)
-	sig := r.Header.Get(portalwire.SignatureHeader)
-	if len(sig) != 88 || r.ContentLength > portalwire.MaxBody { // 64 bytes in base64; without one nothing is read
+	refuse := func(status int) {
+		w.Header().Set("Connection", "close") // else the rest of the body is waited for
+		http.Error(w, http.StatusText(status), status)
+	}
+	// A signature costs a tenth of a millisecond to check and cannot be guessed: nobody is
+	// counted here, so nobody can use up the server's tries.
+	head, ok := portalwire.Open(s.Key, r.Header.Get(portalwire.HeadHeader), r.Header.Get(portalwire.SignatureHeader))
+	if !ok {
 		refuse(http.StatusForbidden)
 		return
 	}
-	if s.tries.Take(from, s.Now()) > triesPerAddress {
-		refuse(http.StatusTooManyRequests)
-		return
-	}
-	select { // a message may weigh megabytes, and anybody can send one
-	case s.reading <- struct{}{}:
-		defer func() { <-s.reading }()
-	default:
-		refuse(http.StatusServiceUnavailable)
-		return
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, portalwire.MaxBody))
-	if err != nil || !portalwire.Verify(s.Key, body, sig) {
-		refuse(http.StatusForbidden)
-		return
-	}
-	s.tries.GiveBack(from)
 
 	// From here on it is the server that speaks. It gets to know what is wrong.
-	var head struct{ V int }
-	if err := json.Unmarshal(body, &head); err != nil {
-		refuse(http.StatusBadRequest)
+	now := s.Now()
+	switch d := now.Sub(head.At); {
+	case head.V != portalwire.Version:
+		refuse(http.StatusUpgradeRequired)
+		return
+	case head.To != s.Host:
+		s.Log.Warn("portal: a message for somebody else", "to", head.To, "here", s.Host)
+		refuse(http.StatusMisdirectedRequest)
+		return
+	case d > skew || d < -skew:
+		s.Log.Warn("portal: the clocks differ", "by", d.Round(time.Second))
+		refuse(http.StatusConflict)
+		return
+	case head.Len > portalwire.MaxBody:
+		refuse(http.StatusRequestEntityTooLarge)
 		return
 	}
-	if head.V != portalwire.Version {
-		refuse(http.StatusUpgradeRequired)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(head.Len)))
+	if err != nil || !head.Fits(body) {
+		refuse(http.StatusBadRequest)
 		return
 	}
 	var m portalwire.Message
@@ -61,18 +61,7 @@ func (s *Server) intake(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest)
 		return
 	}
-	now := s.Now()
-	if m.To != s.Host {
-		s.Log.Warn("portal: a message for somebody else", "to", m.To, "here", s.Host)
-		refuse(http.StatusMisdirectedRequest)
-		return
-	}
-	if d := now.Sub(m.At); d > skew || d < -skew {
-		s.Log.Warn("portal: the clocks differ", "by", d.Round(time.Second))
-		refuse(http.StatusConflict)
-		return
-	}
-	reply, err := s.take(r, m, now)
+	reply, err := s.take(r, head.Seq, m, now)
 	switch {
 	case errors.Is(err, errOld):
 		refuse(http.StatusConflict)
@@ -90,11 +79,11 @@ func (s *Server) intake(w http.ResponseWriter, r *http.Request) {
 
 var errBad = errors.New("portal: not a message of this version")
 
-func (s *Server) take(r *http.Request, m portalwire.Message, now time.Time) (portalwire.Reply, error) {
+func (s *Server) take(r *http.Request, seq int64, m portalwire.Message, now time.Time) (portalwire.Reply, error) {
 	ctx, none := r.Context(), portalwire.Reply{Accounts: []portalwire.Seen{}}
 	switch {
 	case m.Roster != nil:
-		if err := s.DB.SetRoster(ctx, m.Seq, *m.Roster); err != nil {
+		if err := s.DB.SetRoster(ctx, seq, *m.Roster); err != nil {
 			return none, err
 		}
 		seen, err := s.DB.Seen(ctx)
@@ -104,13 +93,13 @@ func (s *Server) take(r *http.Request, m portalwire.Message, now time.Time) (por
 		if err != nil {
 			return none, err
 		}
-		return none, s.DB.SetCustomer(ctx, m.Seq, *m.Customer, body, now)
+		return none, s.DB.SetCustomer(ctx, seq, *m.Customer, body, now)
 	case m.Report != nil:
 		var rep report.Monthly
 		if err := json.Unmarshal(m.Report.Body, &rep); err != nil || !rep.Extract || rep.TenantID != m.Report.Customer || !monthName.MatchString(m.Report.Month) || rep.Month != m.Report.Month {
 			return none, errBad
 		}
-		return none, s.DB.SetReport(ctx, m.Seq, *m.Report)
+		return none, s.DB.SetReport(ctx, seq, *m.Report)
 	}
 	return none, errBad
 }

@@ -41,6 +41,7 @@ const (
 
 const (
 	every       = time.Minute
+	roundFor    = 5 * time.Minute // a portal that takes longer for a round is one that does not work
 	freshFor    = 4 * time.Minute // after this what stands is sent again, so that the portal knows it still does
 	inviteFor   = 7 * 24 * time.Hour
 	maxAccounts = 25 // per customer
@@ -50,6 +51,9 @@ const (
 	itemNow     = "now"
 	nothing     = "nothing" // stands for a month in which nothing was measured
 )
+
+// partingFor is how long a portal has to hear that it is let go; a test has less patience.
+var partingFor = 10 * time.Second
 
 // Refused is why something cannot be done, in the words the console shows.
 type Refused string
@@ -78,9 +82,12 @@ type Service struct {
 	round  sync.Mutex       // one round at a time
 	past   map[string]ended // by customer; guarded by round
 	seq    int64            // guarded by round
+	begin  int              // which customer is first; guarded by round
 
-	mu    sync.Mutex
-	state State
+	mu     sync.Mutex
+	state  State
+	cancel context.CancelFunc // of the round on its way
+	halts  int                // how many want none to be
 }
 
 // State is how sending goes.
@@ -129,17 +136,54 @@ func (s *Service) State() State {
 	return s.state
 }
 
+// halt ends the round on its way and lets none begin until done is called: a portal that
+// answers slowly, or was broken into, does not get to say when it is let go.
+func (s *Service) halt() (done func()) {
+	s.mu.Lock()
+	s.halts++
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.mu.Unlock()
+	s.round.Lock()
+	return func() {
+		s.mu.Lock()
+		s.halts--
+		s.mu.Unlock()
+		s.round.Unlock()
+	}
+}
+
 // Round sends what changed and notes how it went.
-func (s *Service) Round(ctx context.Context) {
+func (s *Service) Round(parent context.Context) {
 	s.round.Lock()
 	defer s.round.Unlock()
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	s.mu.Lock()
+	if s.halts > 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.cancel = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.cancel = nil
+		s.mu.Unlock()
+	}()
+
 	to, err := s.URL(ctx)
 	if err == nil && to == "" {
 		s.note(State{})
 		return
 	}
 	if err == nil {
-		err = s.send(ctx, to)
+		limited, over := context.WithTimeout(ctx, roundFor)
+		if err = s.send(limited, to); err != nil && limited.Err() != nil {
+			err = errSlow
+		}
+		over()
 	}
 	if ctx.Err() != nil {
 		return
@@ -183,15 +227,24 @@ func (s *Service) send(ctx context.Context, to string) error {
 	if err := s.sendRoster(ctx, to, key, in); err != nil {
 		return err
 	}
-	// one customer whose data cannot be read must not keep the others from theirs
+	// One customer whose data cannot be read, or whom the portal does not take, must not keep
+	// the others from theirs. Where a round ended too early, the next one begins.
+	if len(in) == 0 {
+		return nil
+	}
 	var errs []error
-	for _, t := range in {
+	for i := range in {
+		t := in[(s.begin+i)%len(in)]
 		if err := s.sendCustomer(ctx, to, key, t); err != nil {
 			var gone *refusal
 			if errors.As(err, &gone) || ctx.Err() != nil {
+				s.begin = (s.begin + i) % len(in)
 				return err // the portal is the trouble, not the customer
 			}
 			s.Log.Error("portal: extract", "tenant", t.ID, "err", err)
+			if errors.Is(err, errItem) {
+				err = &refusal{"Das Portal nimmt die Daten von " + t.Name + " nicht an. Mehr steht dort im Protokoll."}
+			}
 			errs = append(errs, err)
 		}
 	}
@@ -216,6 +269,9 @@ func (s *Service) sendRoster(ctx context.Context, to string, key ed25519.Private
 		}
 	}
 	raw, err := s.post(ctx, to, key, portalwire.Message{Roster: r})
+	if errors.Is(err, errItem) {
+		return errRoster
+	}
 	if err != nil {
 		return err
 	}
@@ -362,7 +418,13 @@ type refusal struct{ why string }
 
 func (r *refusal) Error() string { return r.why }
 
-var errAnswer = &refusal{"Dort antwortet etwas anderes als das Portal."}
+var (
+	errAnswer = &refusal{"Dort antwortet etwas anderes als das Portal."}
+	errAway   = &refusal{"Das Portal antwortet nicht."}
+	errSlow   = &refusal{"Das Portal antwortet zu langsam."}
+	errRoster = &refusal{"Das Portal nimmt nichts an. Mehr steht dort im Protokoll."}
+	errItem   = errors.New("portal: this message was not taken") // the portal is there and speaks to us
+)
 
 // maxReply is what an answer may weigh: a few words per account.
 const maxReply = 1 << 20
@@ -374,7 +436,6 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 	}
 	now := s.Now()
 	s.seq = max(s.seq+1, now.UnixMicro())
-	m.V, m.To, m.Seq, m.At = portalwire.Version, u.Host, s.seq, now.UTC()
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
@@ -382,13 +443,18 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 	if len(body) > portalwire.MaxBody {
 		return nil, fmt.Errorf("portal: a message of %d bytes", len(body))
 	}
+	head, sig, err := portalwire.Seal(key, portalwire.Head{To: u.Host, Seq: s.seq, At: now.UTC()}, body)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to+portalwire.Path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "excubra")
-	req.Header.Set(portalwire.SignatureHeader, portalwire.Sign(key, body))
+	req.Header.Set(portalwire.HeadHeader, head)
+	req.Header.Set(portalwire.SignatureHeader, sig)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, &refusal{reach(err)}
@@ -409,6 +475,10 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 		return nil, &refusal{"Das Portal hat schon Neueres. Gehen die Uhren beider Server richtig?"}
 	case http.StatusUpgradeRequired:
 		return nil, &refusal{"Portal und Server haben verschiedene Versionen von EX0."}
+	case http.StatusBadRequest, http.StatusInternalServerError, http.StatusRequestEntityTooLarge:
+		return nil, errItem
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout: // its proxy is there, it is not
+		return nil, errAway
 	}
 	return nil, errAnswer
 }
@@ -422,7 +492,7 @@ func reach(err error) string {
 	case strings.Contains(err.Error(), "no such host"):
 		return "Diesen Namen gibt es nicht."
 	}
-	return "Das Portal antwortet nicht."
+	return errAway.why
 }
 
 // trouble is what the console says about an error.
@@ -494,59 +564,70 @@ func Address(raw string) (string, error) {
 }
 
 // Save stores where the portal is and whom its customers ask. Another portal knows nothing
-// yet: it gets everything.
-func (s *Service) Save(ctx context.Context, address, phone, mailTo string) (string, error) {
-	address, err := Address(address)
+// yet and gets everything; the one before is emptied, and left says that it did not hear of
+// it: what it has is still there.
+func (s *Service) Save(ctx context.Context, address, phone, mailTo string) (saved string, left bool, err error) {
+	address, err = Address(address)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if phone = observed.Text(phone, 40); strings.Trim(phone, "0123456789 +-/()") != "" {
-		return "", Refused("In die Telefonnummer gehören nur Ziffern.")
+		return "", false, Refused("In die Telefonnummer gehören nur Ziffern.")
 	}
 	if mailTo = strings.TrimSpace(mailTo); mailTo != "" {
 		if mailTo, err = MailAddress(mailTo); err != nil {
-			return "", err
+			return "", false, err
+		}
+	}
+	defer s.halt()()
+	defer s.Soon()
+	ctx = context.WithoutCancel(ctx) // begun is done, also when the browser is gone
+	for k, v := range map[string]string{settingPhone: phone, settingMail: mailTo} {
+		if err := s.Store.SetSetting(ctx, k, v); err != nil {
+			return "", false, err
 		}
 	}
 	was, err := s.URL(ctx)
-	if err != nil {
-		return "", err
+	if err != nil || was == address {
+		return address, false, err
 	}
-	if was != address {
-		if err := s.Store.ForgetPortalSent(ctx, ""); err != nil {
-			return "", err
-		}
-	}
-	for k, v := range map[string]string{settingURL: address, settingPhone: phone, settingMail: mailTo} {
-		if err := s.Store.SetSetting(ctx, k, v); err != nil {
-			return "", err
-		}
-	}
-	s.Soon()
-	return address, nil
+	told, err := s.leave(ctx, was, address)
+	return address, !told, err
 }
 
 // Disconnect empties the portal and forgets where it is. Told says whether the portal heard
 // of it; if not, what it has is still there.
 func (s *Service) Disconnect(ctx context.Context) (told bool, err error) {
-	s.round.Lock()
-	defer s.round.Unlock()
-	to, err := s.URL(ctx)
-	if err != nil || to == "" {
-		return true, err
+	defer s.halt()()
+	ctx = context.WithoutCancel(ctx)
+	was, err := s.URL(ctx)
+	if err != nil {
+		return false, err
+	}
+	return s.leave(ctx, was, "")
+}
+
+// leave goes from one portal to the next, or to none. First this side lets go, then the
+// portal hears that nobody is in it any more. No round may be on its way.
+func (s *Service) leave(ctx context.Context, was, next string) (told bool, err error) {
+	if err := s.Store.SetSetting(ctx, settingURL, next); err != nil {
+		return false, err
+	}
+	s.note(State{})
+	if err := s.Store.ForgetPortalSent(ctx, ""); err != nil || was == "" {
+		return was == "", err
 	}
 	key, err := s.key(ctx)
 	if err != nil {
 		return false, err
 	}
-	short, cancel := context.WithTimeout(ctx, 10*time.Second)
+	short, cancel := context.WithTimeout(ctx, partingFor)
 	defer cancel()
-	_, sendErr := s.post(short, to, key, portalwire.Message{Roster: &portalwire.Roster{Customers: []portalwire.Named{}, Accounts: []portalwire.Account{}}})
-	if err := s.Store.ForgetPortalSent(ctx, ""); err != nil {
-		return false, err
+	if _, err := s.post(short, was, key, portalwire.Message{Roster: &portalwire.Roster{Customers: []portalwire.Named{}, Accounts: []portalwire.Account{}}}); err != nil {
+		s.Log.Warn("portal: left without a word", "portal", was, "err", err)
+		return false, nil
 	}
-	s.note(State{})
-	return sendErr == nil, s.Store.SetSetting(ctx, settingURL, "")
+	return true, nil
 }
 
 // Again sends everything once more, to all or to one customer.
@@ -590,6 +671,9 @@ func (s *Service) Invite(ctx context.Context, tenantID, name, address, by string
 	if !t.Portal {
 		return inv, Refused("Der Kunde ist noch nicht im Portal.")
 	}
+	if err := s.connected(ctx); err != nil {
+		return inv, err
+	}
 	if name = observed.Text(name, 60); name == "" {
 		return inv, Refused("Wie heißt die Person?")
 	}
@@ -623,6 +707,9 @@ func (s *Service) InviteAgain(ctx context.Context, tenantID, accountID, by strin
 	if err != nil {
 		return inv, err
 	}
+	if err := s.connected(ctx); err != nil {
+		return inv, err
+	}
 	code, hash := auth.NewSetupCode()
 	now := s.Now()
 	if err := s.Store.InvitePortalAccount(ctx, tenantID, accountID, hash, now.Add(inviteFor), now, by); err != nil {
@@ -631,6 +718,15 @@ func (s *Service) InviteAgain(ctx context.Context, tenantID, accountID, by strin
 	a.SetupExpires, a.InvitedAt, a.State = now.Add(inviteFor), now, store.PortalInvited
 	inv.Account = a
 	return s.linked(ctx, inv, code)
+}
+
+// connected refuses where a link would lead nowhere.
+func (s *Service) connected(ctx context.Context) error {
+	to, err := s.URL(ctx)
+	if err == nil && to == "" {
+		return Refused("Zuerst das Kundenportal in den Einstellungen verbinden.")
+	}
+	return err
 }
 
 func (s *Service) linked(ctx context.Context, inv Invitation, code string) (Invitation, error) {

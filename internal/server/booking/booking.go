@@ -9,6 +9,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/observed"
@@ -183,7 +184,7 @@ func write(ctx context.Context, st *store.Store, all []Package) error {
 const (
 	On      = "on"      // it runs, at every site
 	Part    = "part"    // at some of them
-	Off     = "off"     // booked, and nobody switched it on
+	Off     = "off"     // booked, and it does not run
 	Service = "service" // people do it, there is nothing to switch
 )
 
@@ -204,7 +205,7 @@ type Booked struct {
 }
 
 // Of returns what the customer booked and how much of it runs; nil when nothing is said.
-func Of(ctx context.Context, st *store.Store, t store.Tenant) (*Booked, error) {
+func Of(ctx context.Context, st *store.Store, t store.Tenant, now time.Time) (*Booked, error) {
 	if t.Package == "" {
 		return nil, nil
 	}
@@ -216,7 +217,7 @@ func Of(ctx context.Context, st *store.Store, t store.Tenant) (*Booked, error) {
 	if i < 0 {
 		return nil, nil
 	}
-	f, err := look(ctx, st, t)
+	f, err := look(ctx, st, t, now)
 	if err != nil {
 		return nil, err
 	}
@@ -229,27 +230,64 @@ func Of(ctx context.Context, st *store.Store, t store.Tenant) (*Booked, error) {
 	return out, nil
 }
 
-// Running says which functions do something at a customer, at one site at least, whatever
-// they booked.
-func Running(ctx context.Context, st *store.Store, t store.Tenant) (map[string]bool, error) {
-	f, err := look(ctx, st, t)
+// fresh is how long ago something may have looked for its silence to mean anything. A scan
+// runs once a day, and a weekend without one is no reason to say nothing.
+const fresh = 72 * time.Hour
+
+// Looked says which of the functions that find something have looked at a customer lately,
+// at one site at least, whatever they booked. A switch that is on is no look: only where
+// one ended does "nothing found" mean nothing was there.
+func Looked(ctx context.Context, st *store.Store, t store.Tenant, now time.Time) (map[string]bool, error) {
+	f, err := look(ctx, st, t, now)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]bool{}
-	for _, fn := range Functions {
-		if s := f.status(fn); s.State == On || s.State == Part {
-			out[fn.ID] = true
+	out := map[string]bool{"firewall": f.reads[wire.ConnectorFortiGate], "servers": f.reads[wire.ConnectorProxmox], "backup": f.reads[wire.ConnectorPBS]}
+	for _, s := range f.sites {
+		if s.CanaryEnabled && s.armed {
+			out["signals"] = true
+		}
+		for _, l := range []struct {
+			fn           string
+			on, external bool
+		}{{"scan", s.ScanEnabled, false}, {"outside", s.OutsideEnabled, true}} {
+			if !l.on || out[l.fn] {
+				continue
+			}
+			at, err := st.LastScan(ctx, s.ID, l.external)
+			if err != nil {
+				return nil, err
+			}
+			out[l.fn] = now.Sub(at) < fresh
 		}
 	}
+	if f.patch {
+		ms, err := st.PatchMachines(ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		out["patches"] = slices.ContainsFunc(ms, func(m store.PatchMachine) bool { return now.Sub(m.SyncedAt) < fresh })
+	}
 	return out, nil
+}
+
+// works says whether a connector reads what it is there for. One that never did, or has not
+// for days, is one that only somebody set up.
+func works(c store.Connector, now time.Time) bool {
+	switch {
+	case c.Disabled || c.LastAt == nil || now.Sub(*c.LastAt) >= fresh:
+		return false
+	case c.LastOK != nil && *c.LastOK:
+		return true
+	}
+	return c.FactsAt != nil && c.FailingSince != nil && now.Sub(*c.FailingSince) < fresh
 }
 
 // facts is what decides whether a function runs.
 type facts struct {
 	tenant  store.Tenant
 	sites   []site
-	reads   map[string]bool // kinds of connectors that are in use
+	reads   map[string]bool // kinds of connectors that work
 	patch   bool
 	outpost bool // somebody looks from outside
 }
@@ -257,9 +295,10 @@ type facts struct {
 type site struct {
 	store.Site
 	box, watched bool
+	armed        bool // a box listens at its decoys
 }
 
-func look(ctx context.Context, st *store.Store, t store.Tenant) (facts, error) {
+func look(ctx context.Context, st *store.Store, t store.Tenant, now time.Time) (facts, error) {
 	f := facts{tenant: t, reads: map[string]bool{}}
 	sites, err := st.Sites(ctx, t.ID)
 	if err != nil {
@@ -283,6 +322,7 @@ func look(ctx context.Context, st *store.Store, t store.Tenant) (facts, error) {
 				outpost = true
 			} else {
 				v.box = true
+				v.armed = v.armed || (len(b.Canary) > 0 && now.Sub(b.LastSeen) < fresh)
 			}
 		}
 		if outpost && !v.box {
@@ -301,7 +341,7 @@ func look(ctx context.Context, st *store.Store, t store.Tenant) (facts, error) {
 		return f, err
 	}
 	for _, c := range conns {
-		if !c.Disabled {
+		if works(c, now) {
 			f.reads[c.Kind] = true
 		}
 	}

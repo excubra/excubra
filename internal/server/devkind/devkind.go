@@ -2,6 +2,7 @@
 package devkind
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/excubra/excubra/internal/server/store"
@@ -42,6 +43,13 @@ var vendorKinds = []struct{ match, kind string }{
 	{"micro-star", "lap"}, {"framework", "lap"}, {"azurewave", "lap"}, {"liteon", "lap"}, {"realtek", "lap"}, {"microsoft", "lap"}, {"wistron", "lap"}, {"compal", "lap"}, {"quanta", "lap"},
 }
 
+// handheld are names phones and tablets announce. Their maker says little: Apple also
+// builds computers, and most of them hide behind a random MAC that has none.
+var handheld = regexp.MustCompile(`iphone|ipad|ipod|android|smartphone|handy|tablet|(^|[^a-z])(galaxy|pixel|redmi|oneplus|fairphone|xperia|nokia|motorola|moto|huawei|honor|oppo|vivo|realme|nothing)([^a-z]|$)`)
+
+// infrastructure are kinds of things nobody carries home; for these the maker decides.
+var infrastructure = map[string]bool{"fw": true, "srv": true, "vm": true, "tel": true, "prn": true}
+
 // Classify picks a kind. boxNames are the site's box names/ids, lowercased.
 func Classify(vendor, hostname string, boxNames map[string]bool) string {
 	if vendor == store.SourceVendor { // an application that reports itself (ADR-0023)
@@ -51,11 +59,12 @@ func Classify(vendor, hostname string, boxNames map[string]bool) string {
 	if h != "" && boxNames[h] {
 		return "box"
 	}
-	v := strings.ToLower(vendor)
-	for _, m := range vendorKinds {
-		if strings.Contains(v, m.match) {
-			return m.kind
-		}
+	kind := vendorKind(vendor)
+	if handheld.MatchString(h) && !infrastructure[kind] {
+		return "mob"
+	}
+	if kind != "" {
+		return kind
 	}
 	switch {
 	case strings.Contains(h, "print") || strings.HasPrefix(h, "npi") || strings.HasPrefix(h, "brn"):
@@ -66,6 +75,28 @@ func Classify(vendor, hostname string, boxNames map[string]bool) string {
 		return "srv"
 	}
 	return "q"
+}
+
+func vendorKind(vendor string) string {
+	v := strings.ToLower(vendor)
+	for _, m := range vendorKinds {
+		if strings.Contains(v, m.match) {
+			return m.kind
+		}
+	}
+	return ""
+}
+
+// OfTheHouse says whether a device belongs to the place and not to a person, as far as its
+// maker and its name tell: what it calls itself is then no news about anybody.
+func OfTheHouse(kind, vendor string) bool {
+	switch kind {
+	case "fw", "rt", "srv", "vm", "prn", "app":
+		return true
+	case "tel": // by the maker; a name with "phone" in it can be anybody's
+		return vendorKind(vendor) == "tel"
+	}
+	return false
 }
 
 var vendorNames = map[string]string{"lcfc": "Lenovo", "hewlett packard enterprise": "HPE", "hp inc": "HP", "proxmox": "Proxmox VM", "avm": "AVM", "xiaomi": "Xiaomi", "innovaphone": "innovaphone", "canon": "Canon", "evolis": "Evolis", "zebra": "Zebra", "brother": "Brother", "fortinet": "Fortinet"}

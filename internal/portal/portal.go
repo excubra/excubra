@@ -15,10 +15,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -37,7 +41,7 @@ type Server struct {
 	Key     ed25519.PublicKey // of the EX0 server
 	Host    string            // host[:port] customers type
 	Secure  bool              // they come over https
-	Proxied bool              // a proxy of ours stands in front and says who is behind it
+	Proxies []netip.Prefix    // ours, that stand in front and say who is behind them; none: customers come here themselves
 	Loc     *time.Location
 	Log     *slog.Logger
 	Now     func() time.Time
@@ -46,8 +50,9 @@ type Server struct {
 	setups  brake.Waiting[setup] // on the way through an invitation
 	tries   brake.Tries          // by address
 	guessed brake.Tries          // by account, or by a browser that knows it
-	hashing chan struct{}
-	reading chan struct{}
+	hashing lane                 // where anybody's password is checked
+	known   lane                 // where it is for a browser that signed in before
+	silent  sync.Once            // the proxy does not say who asks
 }
 
 // New wires a portal for customers who reach it at address.
@@ -57,7 +62,7 @@ func New(db *DB, key ed25519.PublicKey, address string, loc *time.Location, log 
 		return nil, err
 	}
 	return &Server{DB: db, Key: key, Host: strings.ToLower(u.Host), Secure: u.Scheme == "https", Loc: loc, Log: log, Now: time.Now,
-		guessed: brake.Tries{For: time.Hour}, hashing: make(chan struct{}, hashesAtOnce), reading: make(chan struct{}, 2)}, nil
+		guessed: brake.Tries{For: time.Hour}, hashing: newLane(min(hashesAtOnce, runtime.NumCPU())), known: newLane(1)}, nil
 }
 
 // Handler is everything the portal answers to.
@@ -84,6 +89,11 @@ func (s *Server) Handler() http.Handler {
 		"POST /konto/kennwort":       s.signedIn(s.passwordChange),
 		"POST /konto/andere-geraete": s.signedIn(s.endOthers),
 		"POST /abmelden":             s.signedIn(s.signOut),
+		// where a form was answered and somebody loads the page again
+		"GET /konto/kennwort":       to("/konto"),
+		"GET /konto/andere-geraete": to("/konto"),
+		"GET /abmelden":             to("/"),
+		"GET /einladung":            to("/anmelden"),
 		"GET /": func(w http.ResponseWriter, _ *http.Request) {
 			s.message(w, http.StatusNotFound, "Diese Seite gibt es nicht", "Zur Übersicht geht es hier.")
 		},
@@ -93,11 +103,37 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	// A form that another site sends is told by its origin, where there is a session and
 	// where there is none.
-	mux.Handle("/", http.NewCrossOriginProtection().Handler(pages))
+	mux.Handle("/", s.behindProxy(http.NewCrossOriginProtection().Handler(pages)))
 	mux.HandleFunc("POST "+portalwire.Path, s.intake)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok\n")) })
 	mux.HandleFunc("GET /static/{file...}", s.asset)
 	return s.headers(mux)
+}
+
+func to(path string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, path, http.StatusSeeOther) }
+}
+
+// behindProxy lets nobody in past the proxy, and nobody of whom the proxy does not say who
+// they are: all of them would count as one, and one who guesses would lock out everybody.
+func (s *Server) behindProxy(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(s.Proxies) > 0 {
+			peer, _ := netip.ParseAddrPort(r.RemoteAddr)
+			if !slices.ContainsFunc(s.Proxies, func(p netip.Prefix) bool { return p.Contains(peer.Addr().Unmap()) }) {
+				http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				return
+			}
+			if forwarded(r) == "" {
+				s.silent.Do(func() {
+					s.Log.Error("portal: the proxy in front does not say who asks; it has to set X-Forwarded-For to the address of its client", "proxy", peer.Addr())
+				})
+				s.message(w, http.StatusInternalServerError, "Hier fehlt noch etwas", "Der Server vor dem Portal ist nicht fertig eingerichtet. Mehr steht im Protokoll.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) headers(next http.Handler) http.Handler {
@@ -133,16 +169,26 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 	http.ServeFileFS(w, r, files, name) //nolint:gosec // out of the binary, not off a disk
 }
 
-// clientIP is where a request comes from. Behind a proxy of ours it is the last address in
-// the list: the one the proxy wrote. What stands before it anybody can write.
+// forwarded is whom the proxy speaks for: the last address in the list, the one it wrote.
+// What stands before it anybody can write.
+func forwarded(r *http.Request) string {
+	vs := r.Header.Values("X-Forwarded-For")
+	if len(vs) == 0 {
+		return ""
+	}
+	last := vs[len(vs)-1]
+	last = strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
+	if _, err := netip.ParseAddr(last); err != nil {
+		return ""
+	}
+	return last
+}
+
+// clientIP is where a request comes from.
 func (s *Server) clientIP(r *http.Request) string {
-	if s.Proxied {
-		if vs := r.Header.Values("X-Forwarded-For"); len(vs) > 0 {
-			last := vs[len(vs)-1]
-			last = strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
-			if net.ParseIP(last) != nil {
-				return last
-			}
+	if len(s.Proxies) > 0 {
+		if ip := forwarded(r); ip != "" {
+			return ip
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -214,7 +260,9 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	s.Proxied = cfg.TLS == "off"
+	if s.Proxies, err = cfg.Proxies(); err != nil {
+		return err
+	}
 
 	srv := &http.Server{
 		Handler:           s.Handler(),
@@ -250,7 +298,7 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	sweep := time.NewTicker(10 * time.Minute)
 	defer sweep.Stop()
 	for {
-		if err := db.Sweep(ctx, s.Now()); err != nil && ctx.Err() == nil {
+		if err := db.Sweep(ctx, s.Now().In(loc)); err != nil && ctx.Err() == nil {
 			log.Warn("portal: sweeping", "err", err)
 		}
 		select {

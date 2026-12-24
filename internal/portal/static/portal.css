@@ -98,6 +98,9 @@ main > .aside:first-child { margin: 0 0 1rem; }
 .legend .end { margin-left: auto; }
 .legend .end::before { display: none; }
 
+/* An extract that is too old: it says what was, and nothing on it is green (ADR-0037 §7). */
+.stale .bars .ok, .stale .legend .ok::before { fill: var(--field); background: var(--field); }
+
 /* ---------- overview ---------- */
 .hero { display: flex; align-items: center; gap: 1.25rem; padding: 1.75rem; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
 .hero .badge { width: 68px; height: 68px; border-radius: 50%; font-size: 1.9rem; }
@@ -137,6 +140,7 @@ details summary::-webkit-details-marker { display: none; }
 .kinds details li { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; font-size: .9rem; }
 .kinds details li + li { border-top: 1px solid var(--line); }
 .kinds details li span { overflow-wrap: anywhere; min-width: 0; }
+.kinds details li b { font-weight: 400; }
 .functions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: .75rem; margin-top: 1.25rem; }
 .functions .card { display: flex; gap: .9rem; }
 .functions .sign { margin-top: .6rem; }

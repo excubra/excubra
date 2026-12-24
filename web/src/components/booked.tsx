@@ -47,7 +47,7 @@ export function BookedCard({ tenantId, booked, packages, admin, onSaved }: { ten
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{f.label}</span>
                 {f.state === "on" ? <Check className="size-4 shrink-0 text-primary" aria-label="läuft" />
                   : f.state === "service" ? null
-                  : <span className="shrink-0 text-xs font-medium text-amber-600 dark:text-amber-400">{f.state === "part" ? `${f.sites} von ${f.of} Standorten` : "aus"}</span>}
+                  : <span className="shrink-0 text-xs font-medium text-amber-600 dark:text-amber-400">{f.state === "part" ? `${f.sites} von ${f.of} Standorten` : "läuft nicht"}</span>}
               </li>
             ))}
             {booked.extras.map((x) => <li key={x} className="flex items-center gap-3 rounded-lg border px-3 py-2"><Sign icon={Handshake} /><span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">{x}</span></li>)}

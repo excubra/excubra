@@ -30,15 +30,15 @@ const (
 func (s *Service) Extract(ctx context.Context, t store.Tenant) (portalwire.Customer, error) {
 	now := s.Now()
 	c := portalwire.Customer{ID: t.ID, Sites: []portalwire.Site{}}
-	booked, err := booking.Of(ctx, s.Store, t)
+	booked, err := booking.Of(ctx, s.Store, t, now)
 	if err != nil {
 		return c, err
 	}
-	running, err := booking.Running(ctx, s.Store, t)
+	looked, err := booking.Looked(ctx, s.Store, t, now)
 	if err != nil {
 		return c, err
 	}
-	c.Shows, c.Package = shows(booked, running), pack(booked)
+	c.Shows, c.Package = shows(booked, looked), pack(booked)
 
 	h, err := s.history(ctx, t.ID, now)
 	if err != nil {
@@ -80,21 +80,26 @@ func (s *Service) Extract(ctx context.Context, t store.Tenant) (portalwire.Custo
 var finders = []string{"scan", "outside", "firewall", "servers", "backup", "patches"}
 
 // shows is what a customer sees: what they booked, and everything while nobody said what
-// that is. A number is shown only where something runs that could find something: "nothing
-// open" and "no signals" from nobody looking would be a lie.
-func shows(b *booking.Booked, running map[string]bool) portalwire.Shows {
+// that is. A number is shown only where something has looked: "nothing open" and "no
+// signals" from nobody looking would be a lie.
+func shows(b *booking.Booked, looked map[string]bool) portalwire.Shows {
 	has := func(id string) bool {
 		return b == nil || slices.ContainsFunc(b.Functions, func(f booking.Status) bool { return f.ID == id })
 	}
-	return portalwire.Shows{Devices: has("devices"), Reports: has("report"), Signals: has("signals") && running["signals"],
-		Points: slices.ContainsFunc(finders, func(id string) bool { return running[id] && (has(id) || has("prevention")) })}
+	return portalwire.Shows{Devices: has("devices"), Reports: has("report"), Signals: has("signals") && looked["signals"],
+		Points: slices.ContainsFunc(finders, func(id string) bool { return looked[id] && (has(id) || has("prevention")) })}
 }
 
 func pack(b *booking.Booked) *portalwire.Package {
 	if b == nil {
 		return nil
 	}
-	p := &portalwire.Package{Name: b.Name, Functions: []portalwire.Function{}, Extras: b.Extras}
+	p := &portalwire.Package{Name: plain(b.Name, "Paket"), Functions: []portalwire.Function{}}
+	for _, x := range b.Extras {
+		if x = observed.WithoutAddress(x, observed.MaxName); x != "" {
+			p.Extras = append(p.Extras, x)
+		}
+	}
 	for _, f := range b.Functions {
 		p.Functions = append(p.Functions, portalwire.Function{ID: f.ID, Label: f.Label, What: f.What, State: f.State, Sites: f.Sites, Of: f.Of})
 	}
@@ -103,7 +108,7 @@ func pack(b *booking.Booked) *portalwire.Package {
 
 // site is one location, ok unless it is only the place an outpost stands at.
 func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView, h history, withDevices bool) (portalwire.Site, bool, error) {
-	out := portalwire.Site{ID: st.ID, Name: st.Name, State: portalwire.SiteSetup, Systems: []portalwire.System{}, Outages: []portalwire.Outage{}, Silences: []portalwire.Outage{}, Devices: []portalwire.Device{}}
+	out := portalwire.Site{ID: st.ID, Name: first(observed.WithoutAddress(st.Name, observed.MaxName), "Standort ohne Namen"), State: portalwire.SiteSetup, Systems: []portalwire.System{}, Outages: []portalwire.Outage{}, Silences: []portalwire.Outage{}, Devices: []portalwire.Device{}}
 	boxes, err := s.Store.Boxes(ctx, st.ID)
 	if err != nil {
 		return out, false, err
@@ -118,18 +123,9 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 			continue
 		}
 		boxNames[strings.ToLower(b.Name)], boxNames[strings.ToLower(b.ID)] = true, true
-		if out.State == portalwire.SiteSetup {
-			out.State = portalwire.SiteOK
-		}
-		if v, known := s.Engine.BoxState(b.ID); !known || v.LastHeartbeat.IsZero() {
-			if out.State == portalwire.SiteOK {
-				out.State = portalwire.SiteSetup // it has never said a word
-			}
-		} else if v.Status == state.Silent {
-			out.State, out.Since = portalwire.SiteSilent, when(v.SilentSince)
-			if by, _ := s.Engine.BoxHeld(b.ID); by != "" {
-				out.State = portalwire.SiteQuiet
-			}
+		state, since := s.box(b)
+		if worse[state] > worse[out.State] {
+			out.State, out.Since = state, since
 		}
 	}
 	if len(boxNames) == 0 && outpost {
@@ -183,8 +179,27 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 	return out, true, nil
 }
 
+// worse orders what the boxes of a site say. Setup is last: it only counts while none has
+// ever said a word.
+var worse = map[string]int{portalwire.SiteSetup: 0, portalwire.SiteOK: 1, portalwire.SiteQuiet: 2, portalwire.SiteSilent: 3}
+
+func (s *Service) box(b store.Box) (string, *time.Time) {
+	v, known := s.Engine.BoxState(b.ID)
+	switch {
+	case !known || v.LastHeartbeat.IsZero():
+		return portalwire.SiteSetup, nil
+	case v.Status != state.Silent:
+		return portalwire.SiteOK, nil
+	}
+	if by, _ := s.Engine.BoxHeld(b.ID); by != "" {
+		return portalwire.SiteQuiet, nil
+	}
+	return portalwire.SiteSilent, when(v.SilentSince)
+}
+
 // inventory is what stands in the network. Phones and tablets belong to people and are only
-// counted.
+// counted. What a computer calls itself often names a person too: of it and of whatever
+// nobody can place, only the maker goes out, until a technician gives it a name.
 func inventory(devices []store.Device, kinds, watched map[string]string) (out []portalwire.Device, mobile int) {
 	out = []portalwire.Device{}
 	for _, d := range devices {
@@ -203,7 +218,10 @@ func inventory(devices []store.Device, kinds, watched map[string]string) (out []
 		vendor := plain(devkind.Vendor(d.Vendor), "")
 		name := watched[d.ID]
 		if name == "" {
-			name = plain(devkind.Name(d), first(vendor, "Gerät ohne Namen"))
+			name = first(vendor, "Gerät ohne Namen")
+			if devkind.OfTheHouse(kind, d.Vendor) {
+				name = plain(devkind.Name(d), name)
+			}
 		}
 		out = append(out, portalwire.Device{Name: name, Kind: kind, Vendor: vendor})
 	}
@@ -337,11 +355,11 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 			for _, o := range site.Outages {
 				spread(sh.days[o.ID], o, day)
 			}
-			sh.outages = join(sh.outages, site.Outages, yesterday)
+			sh.outages = join(sh.outages, site.Outages)
 			for i := range site.Silences {
 				site.Silences[i].Name = report.NoName
 			}
-			sh.silences = join(sh.silences, site.Silences, yesterday)
+			sh.silences = join(sh.silences, site.Silences)
 			h.sites[site.ID] = sh
 		}
 	}
@@ -389,17 +407,25 @@ func spread(days []int, o report.Outage, day func(int) time.Time) {
 }
 
 // join appends the outages of a later stretch. What was still going on where the two meet
-// is one outage and not two.
-func join(have []spell, more []report.Outage, seam time.Time) []spell {
+// is one outage and not two, also when the hours of a system cut the night out of it. What
+// the later stretch no longer knows ended before its hours began.
+func join(have []spell, more []report.Outage) []spell {
+	before := len(have)
 	for _, o := range more {
 		n := spell{portalwire.Outage{Name: plain(o.Name, "System ohne Namen"), From: o.From.UTC().Truncate(time.Second), To: o.To.UTC().Truncate(time.Second), Open: o.Open, Secs: int64(o.Duration)}, o.ID}
-		if o.From.Equal(seam) {
-			if i := slices.IndexFunc(have, func(p spell) bool { return p.Open && p.id == n.id }); i >= 0 {
+		if o.Early {
+			if i := slices.IndexFunc(have[:before], func(p spell) bool { return p.Open && p.id == n.id }); i >= 0 {
 				have[i].To, have[i].Open, have[i].Secs = n.To, n.Open, have[i].Secs+n.Secs
+				have[i].id = "" // it has its other half
 				continue
 			}
 		}
 		have = append(have, n)
+	}
+	for i := range have[:before] {
+		if have[i].id != "" {
+			have[i].Open = false
+		}
 	}
 	return have
 }

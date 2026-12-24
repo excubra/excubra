@@ -268,7 +268,7 @@ func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := tenantDetail{Tenant: t, Models: s.models(ctx), Packages: []named{}}
-	if out.Booked, err = booking.Of(ctx, s.Store, t); err != nil {
+	if out.Booked, err = booking.Of(ctx, s.Store, t, s.Now()); err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}

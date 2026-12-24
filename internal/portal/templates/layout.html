@@ -15,7 +15,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 </head>
-{{if .In}}<body>
+{{if .In}}<body{{if .Stale}} class="stale"{{end}}>
 <a class="skip" href="#inhalt">Zum Inhalt</a>
 <header class="top">
 <a class="brand" href="/" aria-label="EX0, zur Übersicht">{{template "wordmark"}}</a>

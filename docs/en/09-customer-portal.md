@@ -8,9 +8,12 @@ and make it do nothing ([ADR-0037](../adr/0037-customers-look-at-an-extract.md))
 |---|---|
 | whether their sites and systems run, 90 days back | addresses, versions, logs |
 | outages with beginning and length | which weaknesses are open, only how many |
-| devices by kind and name, phones only as a number | whose a phone is |
+| devices by kind and maker, phones only as a number | whose a device is |
 | monthly reports as PDF | technicians' notes, what the AI thinks |
 | their package and what of it runs | other customers |
+
+Only things of the house (servers, network, printers, telephones) and what a technician named have a name
+there. What a computer calls itself, "Annas-MacBook" for one, stays here.
 
 The list of weaknesses stays in the house, because it shows an attacker where to start. The customer gets it
 in a conversation, as the prevention list.
@@ -55,6 +58,8 @@ portal.muster.example {
 }
 ```
 
+   Another proxy has to write the visitor's address into `X-Forwarded-For` as the last entry, or the portal
+   lets nobody in. If it stands on another machine, its address belongs into `EXCUBRA_PORTAL_PROXY`.
 6. `systemctl reload caddy`. The sign-in page is now at `https://portal.muster.example`.
 7. Enter the address in the console, with a phone number and a mail address for questions. After a minute it
    says "verbunden".
@@ -84,6 +89,8 @@ The person chooses a password and connects an authenticator app. Nobody gets in 
 | Das Portal heißt anders, als die Adresse hier sagt. | `EXCUBRA_PORTAL_URL` and the address in the console differ |
 | Das Portal hat schon Neueres. | the clocks are more than ten minutes apart |
 | Portal und Server haben verschiedene Versionen von EX0. | put the same version on both |
+| Das Portal nimmt die Daten von … nicht an. | `journalctl -u excubra-portal` on the portal says why |
+| Das Portal antwortet zu langsam. | the server or its line is overloaded |
 
 When nothing arrives for ten minutes, the portal names the old moment first and nothing on it is green.
 
@@ -93,5 +100,7 @@ When nothing arrives for ten minutes, the portal names the old moment first and 
   program there and `systemctl restart excubra-portal`.
 - **Backup:** it needs none. If the server is lost: set it up again, **Neu senden** in the console, invite
   everybody again.
+- **Another name:** first change `EXCUBRA_PORTAL_URL` on the portal and restart it, then the address in the
+  console. The other way around the server empties the portal, and everybody needs a new link.
 - **If somebody may have broken in:** **Portal trennen** in the console and throw the server away. The
   customers' extracts were there, no way into EX0.

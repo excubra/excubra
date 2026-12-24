@@ -36,6 +36,7 @@ var templates = func() map[string]*template.Template {
 		"tel":   func(s string) template.URL { return template.URL("tel:" + strings.Map(dialled, s)) }, //nolint:gosec // digits and a plus, nothing else is left
 		"first": func(n int, v []outage) []outage { return v[:min(n, len(v))] },
 		"rest":  func(n int, v []outage) []outage { return v[min(n, len(v)):] },
+		"signs": func(s string) sign { return outageSigns[s] },
 	}
 	for _, name := range []string{"anmelden", "einladung", "uebersicht", "standort", "berichte", "paket", "konto", "meldung"} {
 		out[name] = template.Must(template.New("layout.html").Funcs(funcs).ParseFS(templateFiles, "templates/layout.html", "templates/teile.html", "templates/"+name+".html"))
@@ -189,6 +190,41 @@ func signOf(m map[string]sign, state string) sign {
 	return sign{"calm", "clock", "unbekannt"}
 }
 
+// outageSigns stand at an outage without an end: it goes on, or did when we last heard.
+var outageSigns = map[string]sign{"open": {"bad", "alert", "noch immer"}, "old": {"calm", "clock", "zuletzt offen"}}
+
+// tally is what the systems of one site or of all of them add up to.
+type tally struct{ systems, up, down, unsure int }
+
+func (t *tally) add(systems []portalwire.System) {
+	for _, sys := range systems {
+		t.systems++
+		switch sys.State {
+		case "up":
+			t.up++
+		case "down":
+			t.down++
+		case "quiet", "maint":
+		default: // suppressed, unknown, or a word this version does not know
+			t.unsure++
+		}
+	}
+}
+
+// sign is what can be said of systems nobody misses a word from. Green is only what
+// somebody checked and found running.
+func (t tally) sign() sign {
+	switch {
+	case t.systems == 0:
+		return sign{"calm", "hourglass", "Noch nichts überwacht"}
+	case t.unsure > 0:
+		return sign{"calm", "clock", many(t.unsure, "System", "Systeme") + " nicht geprüft"}
+	case t.up == 0:
+		return sign{"calm", "moon", "Aus, wie geplant"}
+	}
+	return siteSigns[portalwire.SiteOK]
+}
+
 // aged is a sign of an extract that is too old: what it said last, and nothing green about it.
 func aged(v sign, stale bool) sign {
 	if !stale {
@@ -272,16 +308,37 @@ type outage struct {
 	Name, Site string
 	When       string // 3.12., 14:05
 	Length     string
-	Open       bool
+	Open       string // "" when it is over, else its sign
 	from       time.Time
 }
 
-func (s *Server) outages(site string, os []portalwire.Outage) []outage {
+func (s *Server) outages(site string, os []portalwire.Outage, stale bool) []outage {
 	out := make([]outage, 0, len(os))
 	for _, o := range os {
-		out = append(out, outage{Name: o.Name, Site: site, When: o.From.In(s.Loc).Format("2.1., 15:04"), Length: length(o.Secs), Open: o.Open, from: o.From})
+		v := outage{Name: o.Name, Site: site, When: o.From.In(s.Loc).Format("2.1., 15:04"), Length: length(o.Secs), from: o.From}
+		if o.Open {
+			v.Open = map[bool]string{false: "open", true: "old"}[stale]
+		}
+		out = append(out, v)
 	}
 	return out
+}
+
+// outageList is a list of outages, and what to say when there is none: that is good news
+// only of days on which somebody looked.
+type outageList struct {
+	List  []outage
+	Days  int // measured
+	Stale bool
+}
+
+func measured(systems []portalwire.System) (n int) {
+	for _, m := range worst(systems) {
+		if m >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // ---- overview --------------------------------------------------------------------------------------
@@ -296,7 +353,7 @@ type overviewData struct {
 	Measured  bool
 	Points    count
 	Signals   count
-	Outages   []outage
+	Outages   outageList
 	SeveralAt bool // more than one site: an outage says where
 	Report    *reportCard
 }
@@ -305,6 +362,7 @@ type overviewData struct {
 type count struct {
 	Shown bool
 	N     int
+	Stale bool
 }
 
 type siteCard struct {
@@ -323,53 +381,62 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.broken(w, r, err)
 		return
 	}
-	d := overviewData{SeveralAt: len(x.C.Sites) > 1}
-	down, silent, setup, n, sum := 0, 0, 0, 0, 0.0
+	stale := x.stale(s.Now())
+	d := overviewData{SeveralAt: len(x.C.Sites) > 1, Outages: outageList{Stale: stale}}
+	states, all, n, sum := map[string]int{}, tally{}, 0, 0.0
 	for _, site := range x.C.Sites {
-		c := s.card(site, x.C.From, x.stale(s.Now()))
-		switch site.State {
-		case portalwire.SiteSilent:
-			silent++
-		case portalwire.SiteSetup:
-			setup++
+		c := s.card(site, x.C.From, stale)
+		states[site.State]++
+		if site.State == portalwire.SiteOK || site.State == portalwire.SiteDown {
+			all.add(site.Systems) // elsewhere the site itself is the news
 		}
 		for _, sys := range site.Systems {
-			if sys.State == "down" {
-				down++
-			}
 			if sys.Seen {
 				n++
 				sum += sys.Up
 			}
 		}
 		d.Systems += len(site.Systems)
+		d.Outages.Days = max(d.Outages.Days, measured(site.Systems))
 		d.Devices += len(site.Devices) + site.Mobile
 		d.Sites = append(d.Sites, c)
 		where := ""
 		if d.SeveralAt {
 			where = site.Name
 		}
-		d.Outages = append(d.Outages, s.outages(where, site.Outages)...)
+		d.Outages.List = append(d.Outages.List, s.outages(where, site.Outages, stale)...)
 	}
 	if n > 0 {
 		d.Up, d.Measured = sum/float64(n), true
 	}
-	slices.SortStableFunc(d.Outages, func(a, b outage) int { return b.from.Compare(a.from) })
-	d.Outages = d.Outages[:min(5, len(d.Outages))]
-	d.Points, d.Signals = count{x.C.Shows.Points, x.C.Points}, count{x.C.Shows.Signals, x.C.Signals}
+	slices.SortStableFunc(d.Outages.List, func(a, b outage) int { return b.from.Compare(a.from) })
+	d.Outages.List = d.Outages.List[:min(5, len(d.Outages.List))]
+	d.Points, d.Signals = count{x.C.Shows.Points, x.C.Points, stale}, count{x.C.Shows.Signals, x.C.Signals, stale}
+	silent, setup, quiet := states[portalwire.SiteSilent], states[portalwire.SiteSetup], states[portalwire.SiteQuiet]
+	known := states[portalwire.SiteOK] + states[portalwire.SiteDown]
 	switch {
 	case x.At.IsZero():
 		d.Sign, d.Lead = sign{"calm", "hourglass", "Gleich geht es los"}, "Die ersten Daten sind unterwegs."
-	case x.stale(s.Now()):
+	case stale:
 		d.Sign, d.Lead = sign{"calm", "clock", "Stand von " + x.asOf(s)}, "Seitdem kam nichts Neues. Was gerade ist, steht hier nicht."
-	case down > 0:
-		d.Sign, d.Lead = sign{"bad", "alert", many(down, "System ausgefallen", "Systeme ausgefallen")}, "Wir sehen den Ausfall auch."
+	case all.down > 0:
+		d.Sign, d.Lead = sign{"bad", "alert", many(all.down, "System ausgefallen", "Systeme ausgefallen")}, "Wir sehen den Ausfall auch."
 	case silent > 0:
 		d.Sign, d.Lead = sign{"warn", "unplug", "Keine Verbindung zu " + many(silent, "Standort", "Standorten")}, "Solange sie fehlt, prüft dort niemand nach."
 	case setup == len(x.C.Sites):
 		d.Sign, d.Lead = sign{"calm", "hourglass", "Wird eingerichtet"}, "Sobald die erste EX0-Box läuft, steht hier mehr."
+	case quiet > 0:
+		d.Sign, d.Lead = sign{"calm", "moon", many(quiet, "Standort", "Standorte") + " getrennt, wie geplant"}, "Solange prüft dort niemand nach."
+	case known+setup < len(x.C.Sites): // a word this version does not know
+		d.Sign, d.Lead = signOf(siteSigns, ""), "Mehr lässt sich gerade nicht sagen."
 	default:
-		d.Sign, d.Lead = sign{"ok", "check", "Alles läuft"}, many(d.Systems, "System", "Systeme")+" im Blick."
+		d.Sign, d.Lead = all.sign(), many(all.systems, "System", "Systeme")+" im Blick."
+		if all.systems == 0 {
+			d.Lead = "Die EX0-Box läuft, die Systeme kommen als Nächstes dazu."
+		}
+		if setup > 0 {
+			d.Lead += " " + many(setup, "Standort wird", "Standorte werden") + " noch eingerichtet."
+		}
 	}
 	if x.C.Shows.Reports {
 		rs, err := s.reportCards(r, v, 1)
@@ -386,22 +453,22 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 
 func (s *Server) card(site portalwire.Site, from string, stale bool) siteCard {
 	c := siteCard{ID: site.ID, Name: site.Name, Sign: signOf(siteSigns, site.State), Systems: len(site.Systems), Bars: s.bars(from, worst(site.Systems))}
-	n, sum, down := 0, 0.0, 0
+	n, sum, all := 0, 0.0, tally{}
+	all.add(site.Systems)
 	for _, sys := range site.Systems {
 		if sys.Seen {
 			n++
 			sum += sys.Up
-		}
-		if sys.State == "down" {
-			down++
 		}
 	}
 	if n > 0 {
 		c.Up, c.Measured = sum/float64(n), true
 	}
 	switch {
-	case down > 0 && site.State == portalwire.SiteDown:
-		c.Sign.Text = many(down, "Ausfall", "Ausfälle")
+	case site.State == portalwire.SiteOK:
+		c.Sign = all.sign()
+	case all.down > 0 && site.State == portalwire.SiteDown:
+		c.Sign.Text = many(all.down, "Ausfall", "Ausfälle")
 	case site.State == portalwire.SiteSilent && site.Since != nil:
 		c.Detail = "seit " + s.moment(*site.Since)
 	}
@@ -414,8 +481,8 @@ func (s *Server) card(site portalwire.Site, from string, stale bool) siteCard {
 type siteData struct {
 	siteCard
 	List     []system
-	Outages  []outage
-	Silences []outage
+	Outages  outageList
+	Silences outageList
 	Shows    portalwire.Shows
 	Kinds    []kindGroup
 	Mobile   int
@@ -431,7 +498,14 @@ type system struct {
 
 type kindGroup struct {
 	Kind    string
-	Devices []portalwire.Device
+	N       int
+	Devices []device
+}
+
+// device is one, or several nobody can tell apart: of a computer only its maker is known here.
+type device struct {
+	portalwire.Device
+	N int
 }
 
 func (s *Server) site(w http.ResponseWriter, r *http.Request, v visitor) {
@@ -447,9 +521,12 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request, v visitor) {
 		return
 	}
 	site := x.C.Sites[i]
-	d := siteData{siteCard: s.card(site, x.C.From, x.stale(s.Now())), Shows: x.C.Shows, Outages: s.outages("", site.Outages), Silences: s.outages("", site.Silences), Mobile: site.Mobile, Devices: len(site.Devices) + site.Mobile}
+	stale := x.stale(s.Now())
+	d := siteData{siteCard: s.card(site, x.C.From, stale), Shows: x.C.Shows, Mobile: site.Mobile, Devices: len(site.Devices) + site.Mobile}
+	d.Outages = outageList{s.outages("", site.Outages, stale), measured(site.Systems), stale}
+	d.Silences = outageList{s.outages("", site.Silences, stale), measured(site.Systems), stale}
 	for _, sys := range site.Systems {
-		row := system{System: sys, Sign: aged(signOf(stateSigns, sys.State), x.stale(s.Now())), Bars: s.bars(x.C.From, sys.Days)}
+		row := system{System: sys, Sign: aged(signOf(stateSigns, sys.State), stale), Bars: s.bars(x.C.From, sys.Days)}
 		if sys.Since != nil {
 			row.Since = "seit " + s.moment(*sys.Since)
 		}
@@ -460,7 +537,12 @@ func (s *Server) site(w http.ResponseWriter, r *http.Request, v visitor) {
 			d.Kinds = append(d.Kinds, kindGroup{Kind: dev.Kind})
 		}
 		g := &d.Kinds[len(d.Kinds)-1]
-		g.Devices = append(g.Devices, dev)
+		g.N++
+		if n := len(g.Devices); n > 0 && g.Devices[n-1].Device == dev {
+			g.Devices[n-1].N++
+			continue
+		}
+		g.Devices = append(g.Devices, device{dev, 1})
 	}
 	s.render(w, r, http.StatusOK, "standort", site.Name, &v, d)
 }
@@ -517,7 +599,7 @@ func (s *Server) reports(w http.ResponseWriter, r *http.Request, v visitor) {
 	}
 	var cards []reportCard
 	if err == nil {
-		cards, err = s.reportCards(r, v, 24)
+		cards, err = s.reportCards(r, v, 12)
 	}
 	if err != nil {
 		s.broken(w, r, err)
@@ -563,10 +645,13 @@ type bookedData struct {
 	Name   string // "" when nobody said what is booked
 	Lines  []bookedLine
 	Extras []string
+	Stale  bool
 }
 
 // Included is the sign of what people do and EX0 does not.
-func (bookedData) Included() sign { return sign{"ok", "check", "inklusive"} }
+func (d bookedData) Included() sign {
+	return sign{map[bool]string{false: "ok", true: "calm"}[d.Stale], "check", "inklusive"}
+}
 
 type bookedLine struct {
 	portalwire.Function
@@ -579,14 +664,14 @@ func (s *Server) booked(w http.ResponseWriter, r *http.Request, v visitor) {
 		s.broken(w, r, err)
 		return
 	}
-	var d bookedData
+	d := bookedData{Stale: x.stale(s.Now())}
 	if p := x.C.Package; p != nil {
 		d.Name, d.Extras = p.Name, p.Extras
 		for _, f := range p.Functions {
 			l := bookedLine{Function: f}
 			switch f.State {
 			case "on":
-				l.Sign = sign{"ok", "check", "aktiv"}
+				l.Sign = aged(sign{"ok", "check", "aktiv"}, d.Stale)
 			case "service":
 				l.Sign = d.Included()
 			case "part":

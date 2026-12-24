@@ -3,6 +3,7 @@ package portal
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/excubra/excubra/internal/portalwire"
 	"github.com/excubra/excubra/internal/server/booking"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/report"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
@@ -59,10 +61,21 @@ type door struct {
 	mu     sync.Mutex
 	key    string
 	host   string
+	seq    int64
 	got    []portalwire.Message
 	bodies []string
 	reply  portalwire.Reply
 	status int
+	refuse string // the customer it does not take
+}
+
+// newDoor opens a portal for this server and says where it is.
+func (w *world) newDoor() (*door, string) {
+	d := &door{key: w.key}
+	srv := httptest.NewServer(d)
+	w.t.Cleanup(srv.Close)
+	d.host = strings.TrimPrefix(srv.URL, "http://")
+	return d, srv.URL
 }
 
 func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +83,8 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer d.mu.Unlock()
 	body, _ := io.ReadAll(r.Body)
 	pub, err := portalwire.PublicKey(d.key)
-	if err != nil || r.URL.Path != portalwire.Path || !portalwire.Verify(pub, body, r.Header.Get(portalwire.SignatureHeader)) {
+	head, ok := portalwire.Open(pub, r.Header.Get(portalwire.HeadHeader), r.Header.Get(portalwire.SignatureHeader))
+	if err != nil || r.URL.Path != portalwire.Path || !ok || !head.Fits(body) || head.V != portalwire.Version {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
@@ -79,11 +93,11 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var m portalwire.Message
-	if json.Unmarshal(body, &m) != nil || m.To != d.host || (len(d.got) > 0 && m.Seq <= d.got[len(d.got)-1].Seq) {
+	if json.Unmarshal(body, &m) != nil || head.To != d.host || head.Seq <= d.seq || (m.Customer != nil && m.Customer.ID == d.refuse) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	d.got, d.bodies = append(d.got, m), append(d.bodies, string(body))
+	d.seq, d.got, d.bodies = head.Seq, append(d.got, m), append(d.bodies, string(body))
 	_ = json.NewEncoder(w).Encode(d.reply)
 }
 
@@ -105,6 +119,7 @@ type world struct {
 	eng *engine
 	svc *Service
 	d   *door
+	key string
 	now time.Time
 	loc *time.Location
 }
@@ -126,7 +141,7 @@ func newWorld(t *testing.T) *world {
 	st, err := store.Open(t.TempDir())
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	w := &world{t: t, st: st, loc: loc, d: &door{}}
+	w := &world{t: t, st: st, loc: loc}
 	w.now = w.at("2026-12-03 09:00")
 	t0 := w.at("2026-10-05 08:00")
 	for _, c := range []struct{ id, name string }{{"ten_m", "Muster GmbH"}, {"ten_x", "Beispiel AG"}} {
@@ -187,14 +202,27 @@ func newWorld(t *testing.T) *world {
 	w.svc = New(st, w.eng, loc, nil)
 	w.svc.Now = func() time.Time { return w.now }
 	w.svc.Points = func(context.Context, string) (int, error) { return 3, nil }
-	srvr := httptest.NewServer(w.d)
-	t.Cleanup(srvr.Close)
-	w.d.host = strings.TrimPrefix(srvr.URL, "http://")
-	w.d.key, err = w.svc.PublicKey(ctx)
+	w.key, err = w.svc.PublicKey(ctx)
 	must(t, err)
-	_, err = w.svc.Save(ctx, srvr.URL, "+49 221 1234", "hilfe@muster.example")
+	d, at := w.newDoor()
+	w.d = d
+	_, _, err = w.svc.Save(ctx, at, "+49 221 1234", "hilfe@muster.example")
 	must(t, err)
 	return w
+}
+
+// looked switches the scan on and lets a round of it end a while ago.
+func (w *world) looked(ago time.Duration) {
+	w.t.Helper()
+	must(w.t, w.st.SetSiteScan(context.Background(), "site_m", true))
+	at := w.now.Add(-ago)
+	must(w.t, w.st.SetScanRound(context.Background(), store.ScanRound{ID: "rnd_1", BoxID: "box_m", SiteID: "site_m", StartedAt: at.Add(-time.Minute), FinishedAt: &at, Hosts: 3}))
+}
+
+// armed is a box that listens at its decoys.
+func (w *world) armed() {
+	w.t.Helper()
+	must(w.t, w.st.UpdateBoxHeartbeat(context.Background(), "box_m", wire.Heartbeat{Box: wire.BoxInfo{Canary: []int{23}}}, w.now))
 }
 
 func (w *world) round() (ms []portalwire.Message, all string) {
@@ -215,7 +243,8 @@ func TestWhatLeavesTheServer(t *testing.T) {
 	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
 	_, err := w.svc.Invite(ctx, "ten_m", "Kim Muster", "Kim@Muster.example", "test")
 	must(t, err)
-	must(t, w.st.SetSiteScan(ctx, "site_m", true))
+	w.looked(time.Hour)
+	w.armed()
 	ms, all := w.round()
 	for _, never := range []string{"192.0.2.", "198.51.100.", "02:00:00", "SMB", "Port 445", "Koeder", "pc-17", "Handy", "Kim-", "geheim", "Beispiel", "ten_x", "box_", "box-", "hst_", "dev_", "fnd_", "srv-daten.local"} {
 		if strings.Contains(all, never) {
@@ -287,7 +316,6 @@ func TestWhatLeavesTheServer(t *testing.T) {
 	}
 }
 
-// Sent is what changed, and now and then what did not, so that the portal knows it still holds.
 // "Nothing open" and "no signals" are not said where nobody looks.
 func TestNoNumberWithoutALook(t *testing.T) {
 	w, ctx := newWorld(t), context.Background()
@@ -298,10 +326,19 @@ func TestNoNumberWithoutALook(t *testing.T) {
 		must(t, err)
 		return c
 	}
-	if c := extract(); c.Shows.Points || c.Points != 0 || !c.Shows.Signals {
-		t.Errorf("no scan, decoys on: %+v, %d points", c.Shows, c.Points)
+	if c := extract(); c.Shows.Points || c.Points != 0 || c.Shows.Signals {
+		t.Errorf("nobody looked: %+v, %d points", c.Shows, c.Points)
 	}
+	w.armed()
 	must(t, w.st.SetSiteScan(ctx, "site_m", true))
+	if c := extract(); c.Shows.Points || !c.Shows.Signals {
+		t.Errorf("decoys, and a scan that is on and did not run: %+v", c.Shows)
+	}
+	w.looked(4 * 24 * time.Hour)
+	if c := extract(); c.Shows.Points {
+		t.Errorf("a scan that has not run for days: %+v", c.Shows)
+	}
+	w.looked(20 * time.Hour)
 	must(t, w.st.SetSiteCanary(ctx, "site_m", false))
 	if c := extract(); !c.Shows.Points || c.Points != 3 || c.Shows.Signals || c.Signals != 0 {
 		t.Errorf("a scan, no decoys: %+v, %d points, %d signals", c.Shows, c.Points, c.Signals)
@@ -314,6 +351,7 @@ func TestNoNumberWithoutALook(t *testing.T) {
 	}
 }
 
+// Sent is what changed, and now and then what did not, so that the portal knows it still holds.
 func TestOnlyWhatChanged(t *testing.T) {
 	w, ctx := newWorld(t), context.Background()
 	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
@@ -469,7 +507,7 @@ func TestTrouble(t *testing.T) {
 	for _, c := range []struct {
 		status int
 		want   string
-	}{{http.StatusForbidden, "Schlüssel"}, {http.StatusConflict, "Uhren"}, {http.StatusMisdirectedRequest, "heißt anders"}, {http.StatusUpgradeRequired, "Versionen"}, {http.StatusFound, "etwas anderes"}, {http.StatusInternalServerError, "etwas anderes"}} {
+	}{{http.StatusForbidden, "Schlüssel"}, {http.StatusConflict, "Uhren"}, {http.StatusMisdirectedRequest, "heißt anders"}, {http.StatusUpgradeRequired, "Versionen"}, {http.StatusFound, "etwas anderes"}, {http.StatusBadGateway, "antwortet nicht"}, {http.StatusInternalServerError, "nimmt nichts an"}} {
 		w.d.status = c.status
 		w.svc.Round(ctx)
 		if s := w.svc.State(); !strings.Contains(s.Error, c.want) || s.ErrorAt.IsZero() {
@@ -499,11 +537,11 @@ func TestSettings(t *testing.T) {
 		}
 	}
 	for _, c := range [][3]string{{"https://p.example", "ruf an", ""}, {"https://p.example", "", "Kim <kim@muster.example>"}} {
-		if _, err := w.svc.Save(ctx, c[0], c[1], c[2]); err == nil {
+		if _, _, err := w.svc.Save(ctx, c[0], c[1], c[2]); err == nil {
 			t.Errorf("stored %q", c)
 		}
 	}
-	if raw, _ := w.st.Setting(ctx, settingKey); raw == "" || strings.Contains(w.d.key, raw) || !store.SecretSetting(settingKey) {
+	if raw, _ := w.st.Setting(ctx, settingKey); raw == "" || strings.Contains(w.key, raw) || !store.SecretSetting(settingKey) {
 		t.Error("the key is not kept as a secret")
 	}
 	if _, err := w.svc.Invite(ctx, "ten_m", "Kim", "kim@muster.example", "test"); err == nil {
@@ -517,4 +555,217 @@ func TestSettings(t *testing.T) {
 	if _, err := w.svc.Invite(ctx, "ten_x", "Kim", " KIM@muster.example", "test"); err == nil {
 		t.Error("one address, two customers")
 	}
+}
+
+// A name can say whose something is or where it stands. Both stay here.
+func TestNames(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
+	for i, d := range []struct{ vendor, host string }{
+		{"Brother Industries, LTD.", "BRN0200000001AA.local"}, {"Snom Technology GmbH", "SEP0200000002BB"}, {"Supermicro", "0200.0000.0003"}, {"Supermicro", "host-192_0_2_77"},
+		{"", "iPhone-von-Anna.local"}, {"Apple, Inc.", "Annas-iPhone.local"}, {"Apple, Inc.", "iPad-von-Max"}, {"", "Galaxy-S24-von-Lena"}, {"", "Pixel-8-von-Tim"}, {"Apple, Inc.", "Annas-MacBook-Pro"}, {"", "Annas-Telephone"}, {"", "laptop-anna"},
+	} {
+		_, _, _, err := w.st.UpsertSighting(ctx, "ten_m", "site_m", wire.Sighting{IP: fmt.Sprintf("192.0.2.%d", 101+i), MAC: fmt.Sprintf("02:00:00:00:01:%02x", i), Vendor: d.vendor, Hostname: d.host, LastSeen: w.now}, w.now)
+		must(t, err)
+	}
+	must(t, w.st.CreateSite(ctx, store.Site{ID: "site_l", TenantID: "ten_m", Name: "Lager 192.0.2.0/24, FW 203.0.113.7", CreatedAt: w.at("2026-10-05 08:00")}))
+	ms, all := w.round()
+	for _, never := range []string{"0200", "192.0.2", "192_0", "203.0", "Anna", "anna", "Max", "Lena", "Tim"} {
+		if strings.Contains(all, never) {
+			t.Errorf("%q leaves the server", never)
+		}
+	}
+	for _, m := range ms {
+		if m.Customer == nil {
+			continue
+		}
+		if l := m.Customer.Sites[0]; l.Name != "Lager, FW" {
+			t.Errorf("site %q", l.Name)
+		}
+		var names []string
+		for _, d := range m.Customer.Sites[1].Devices {
+			names = append(names, d.Kind+" "+d.Name)
+		}
+		slices.Sort(names)
+		if m.Customer.Sites[1].Mobile != 6 || !slices.Equal(names, []string{"lap Apple", "prn BRN", "prn Brother", "q Gerät ohne Namen", "srv Datenserver", "srv NAS", "srv Supermicro", "srv host", "tel Gerät ohne Namen", "tel SEP"}) {
+			t.Errorf("%d phones, %q", m.Customer.Sites[1].Mobile, names)
+		}
+	}
+}
+
+// Several boxes at a site: one that says nothing yet hides neither the others nor an outage,
+// and one that may be silent does not cover for one that may not.
+func TestTwoBoxes(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.st.CreateBox(ctx, store.Box{ID: "box_z", SiteID: "site_m", Name: "z", HWID: "z", CertSerial: "z", CertNotAfter: w.now.Add(9000 * time.Hour), EnrolledAt: w.now}))
+	runs, silent := state.Box{LastHeartbeat: w.now}, state.Box{LastHeartbeat: w.now.Add(-time.Hour), Status: state.Silent, SilentSince: w.now.Add(-time.Hour)}
+	for name, c := range map[string]struct {
+		m, z state.Box
+		down bool
+		want string
+	}{
+		"the second never spoke":        {runs, state.Box{}, false, portalwire.SiteOK},
+		"and a system is out":           {runs, state.Box{}, true, portalwire.SiteDown},
+		"none ever spoke":               {state.Box{}, state.Box{}, false, portalwire.SiteSetup},
+		"one is silent":                 {silent, runs, false, portalwire.SiteSilent},
+		"one is silent, one never was":  {silent, state.Box{}, false, portalwire.SiteSilent},
+		"the other way around, silence": {runs, silent, false, portalwire.SiteSilent},
+	} {
+		w.eng.boxes, w.eng.down = map[string]state.Box{"box_m": c.m, "box_z": c.z}, map[string]time.Time{}
+		if c.down {
+			w.eng.down["hst_srv"] = w.now.Add(-time.Hour)
+		}
+		tn, err := w.st.Tenant(ctx, "ten_m")
+		must(t, err)
+		x, err := w.svc.Extract(ctx, tn)
+		must(t, err)
+		if x.Sites[0].State != c.want {
+			t.Errorf("%s: %s, want %s", name, x.Sites[0].State, c.want)
+		}
+	}
+}
+
+// A system with hours that was out over a night: one outage, and over when it is over.
+func TestAnOutageOverTheNight(t *testing.T) {
+	for name, c := range map[string]struct {
+		back, since string
+		lasted      time.Duration
+		want        string
+	}{
+		"back in its hours":      {"2026-12-02 09:02", "2026-12-02 09:00", 18 * time.Hour, "1.12. 15:00 - 2.12. 09:00 false 18000"},
+		"back before they began": {"2026-12-02 05:02", "2026-12-02 05:00", 14 * time.Hour, "1.12. 15:00 - 1.12. 18:00 false 10800"},
+	} {
+		w, ctx := newWorld(t), context.Background()
+		wk, err := hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "07:00", To: "18:00"}}.Clean()
+		must(t, err)
+		must(t, w.st.SetHostHours(ctx, "hst_srv", wk))
+		for i, e := range []event.Event{event.New(event.HostDown, w.at("2026-12-01 15:03")), event.New(event.HostUp, w.at(c.back))} {
+			since := w.at(map[int]string{0: "2026-12-01 15:00", 1: c.since}[i])
+			e.ID, e.TenantID, e.SiteID, e.HostID, e.BoxID, e.Since = fmt.Sprintf("evt_n%d", i), "ten_m", "site_m", "hst_srv", "box_m", &since
+			if i == 1 {
+				e.Details = map[string]any{"down_for_s": int64(c.lasted / time.Second)}
+			}
+			must(t, w.st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+		}
+		tn, err := w.st.Tenant(ctx, "ten_m")
+		must(t, err)
+		x, err := w.svc.Extract(ctx, tn)
+		must(t, err)
+		var got []string
+		for _, o := range x.Sites[0].Outages {
+			if o.Name == "Datenserver" && o.From.After(w.at("2026-12-01 00:00")) {
+				got = append(got, fmt.Sprintf("%s - %s %v %d", o.From.In(w.loc).Format("2.1. 15:04"), o.To.In(w.loc).Format("2.1. 15:04"), o.Open, o.Secs))
+			}
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// tarpit takes everything and never answers.
+func tarpit(asked func()) http.HandlerFunc {
+	return func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // only then the server notices that nobody waits any more
+		asked()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(20 * time.Second):
+		}
+	}
+}
+
+// Another address: the portal before is emptied, and the new one gets everything, also when a
+// round was on its way.
+func TestAnotherPortal(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
+	w.round()
+	next, at := w.newDoor()
+	if _, left, err := w.svc.Save(ctx, at, "", ""); left || err != nil {
+		t.Fatalf("saved: %v %v", left, err)
+	}
+	if last := w.d.got[len(w.d.got)-1]; last.Roster == nil || len(last.Roster.Customers) != 0 || len(last.Roster.Accounts) != 0 {
+		t.Errorf("the last word to the old portal: %+v", last)
+	}
+	w.d = next
+	if ms, _ := w.round(); len(ms) != 4 {
+		t.Errorf("the new portal got %d messages, want roster, customer and two months", len(ms))
+	}
+
+	// in the middle of a round
+	third, thirdAt := w.newDoor()
+	saved := make(chan error, 1)
+	var once sync.Once
+	slow := httptest.NewServer(tarpit(func() {
+		once.Do(func() {
+			go func() {
+				_, left, err := w.svc.Save(ctx, thirdAt, "", "")
+				if err == nil && !left {
+					err = errors.New("a portal that says nothing heard it")
+				}
+				saved <- err
+			}()
+		})
+	}))
+	defer slow.Close()
+	must(t, w.st.SetSetting(ctx, settingURL, slow.URL))
+	partingFor = 200 * time.Millisecond
+	defer func() { partingFor = 10 * time.Second }()
+	began := time.Now()
+	w.svc.Round(ctx)
+	must(t, <-saved)
+	if d := time.Since(began); d > 5*time.Second {
+		t.Errorf("a slow portal decided how long it takes: %s", d)
+	}
+	w.d = third
+	if ms, _ := w.round(); len(ms) != 4 {
+		t.Errorf("after a round that was cut off: %d messages", len(ms))
+	}
+}
+
+// A portal somebody broke into does not decide whether it is let go.
+func TestLettingGo(t *testing.T) {
+	w := newWorld(t)
+	must(t, w.svc.SetCustomer(context.Background(), "ten_m", true))
+	inside := make(chan struct{}, 10)
+	slow := httptest.NewServer(tarpit(func() { inside <- struct{}{} }))
+	defer slow.Close()
+	must(t, w.st.SetSetting(context.Background(), settingURL, slow.URL))
+	partingFor = 200 * time.Millisecond
+	defer func() { partingFor = 10 * time.Second }()
+	over := make(chan struct{})
+	go func() { w.svc.Round(context.Background()); close(over) }()
+	<-inside
+	gone, cancel := context.WithCancel(context.Background())
+	cancel() // the browser of the admin is closed already
+	told, err := w.svc.Disconnect(gone)
+	if told || err != nil {
+		t.Errorf("told %v, %v", told, err)
+	}
+	if to, _ := w.svc.URL(context.Background()); to != "" {
+		t.Errorf("still connected to %s", to)
+	}
+	<-over
+	if _, err := w.svc.Invite(context.Background(), "ten_m", "Kim", "kim@muster.example", "test"); err == nil {
+		t.Error("a link that leads nowhere")
+	}
+}
+
+// What the portal does not take of one customer keeps nobody else from theirs.
+func TestOneCustomerIsRefused(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
+	must(t, w.svc.SetCustomer(ctx, "ten_x", true))
+	w.d.refuse = "ten_x"
+	w.svc.Round(ctx)
+	ms, _ := w.d.take()
+	if !slices.ContainsFunc(ms, func(m portalwire.Message) bool { return m.Customer != nil && m.Customer.ID == "ten_m" }) {
+		t.Error("the other customer got nothing")
+	}
+	if s := w.svc.State(); s.Error != "Das Portal nimmt die Daten von Beispiel AG nicht an. Mehr steht dort im Protokoll." {
+		t.Errorf("the console says %q", s.Error)
+	}
+	w.d.refuse = ""
+	w.round()
 }

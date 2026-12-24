@@ -1,7 +1,8 @@
-{{define "outages"}}{{if .}}<ul class="list tight">
-{{range first 5 .}}{{template "outage" .}}{{end}}
+{{define "outages"}}{{if .List}}<ul class="list tight">
+{{range first 5 .List}}{{template "outage" .}}{{end}}
 </ul>
-{{with rest 5 .}}<details class="more"><summary>{{many (len .) "weiterer" "weitere"}}</summary><ul class="list tight">{{range .}}{{template "outage" .}}{{end}}</ul></details>{{end}}
-{{else}}<p class="empty ok">{{template "icon" "check"}}Keine in den letzten 90 Tagen.</p>{{end}}{{end}}
-{{define "outage"}}<li><div class="row"><span class="name"><strong>{{.Name}}</strong>{{with .Site}}<span class="soft">{{.}}</span>{{end}}</span>{{if .Open}}<span class="sign bad">{{template "icon" "alert"}}noch immer</span>{{else}}<span class="num">{{.Length}}</span>{{end}}</div><div class="small">{{.When}} Uhr</div></li>{{end}}
+{{with rest 5 .List}}<details class="more"><summary>{{many (len .) "weiterer" "weitere"}}</summary><ul class="list tight">{{range .}}{{template "outage" .}}{{end}}</ul></details>{{end}}
+{{else if .Days}}<p class="empty{{if not .Stale}} ok{{end}}">{{template "icon" "check"}}Kein Ausfall in {{many .Days "Tag" "Tagen"}}.</p>
+{{else}}<p class="empty">{{template "icon" "hourglass"}}Noch nichts gemessen.</p>{{end}}{{end}}
+{{define "outage"}}<li><div class="row"><span class="name"><strong>{{.Name}}</strong>{{with .Site}}<span class="soft">{{.}}</span>{{end}}</span>{{if .Open}}{{template "sign" (signs .Open)}}{{else}}<span class="num">{{.Length}}</span>{{end}}</div><div class="small">{{.When}} Uhr</div></li>{{end}}
 {{define "report"}}<div class="card report"><span class="badge calm">{{template "icon" "report"}}</span><div><strong>{{.Name}}</strong>{{if .Measured}}<p>{{pct .Up}} erreichbar</p>{{end}}<p>{{if .Outages}}{{many .Outages "Ausfall" "Ausfälle"}}, {{.Down}}{{else}}Kein Ausfall{{end}}</p></div><a class="btn" href="/berichte/{{.Month}}.pdf" aria-label="Bericht {{.Name}} als PDF laden">{{template "icon" "down"}}PDF</a></div>{{end}}

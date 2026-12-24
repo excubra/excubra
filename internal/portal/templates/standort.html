@@ -17,15 +17,15 @@
 <h2>Ausfälle</h2>
 {{template "outages" .Outages}}
 </section>
-{{if .Silences}}<section>
+{{if .Silences.List}}<section>
 <h2>Verbindung zu EX0 unterbrochen</h2>
 {{template "outages" .Silences}}
 </section>{{end}}
 {{if .Devices}}<section>
 <h2>Geräte <small>{{.Devices}}</small></h2>
 <div class="kinds">
-{{range .Kinds}}<details class="card"><summary><span class="name">{{template "icon" .Kind}}<strong>{{kind .Kind}}</strong></span><span class="soft">{{len .Devices}}{{template "chev"}}</span></summary>
-<ul>{{range .Devices}}<li><span>{{.Name}}</span>{{if and .Vendor (ne .Vendor .Name)}}<span class="soft">{{.Vendor}}</span>{{end}}</li>{{end}}</ul></details>{{end}}
+{{range .Kinds}}<details class="card"><summary><span class="name">{{template "icon" .Kind}}<strong>{{kind .Kind}}</strong></span><span class="soft">{{.N}}{{template "chev"}}</span></summary>
+<ul>{{range .Devices}}<li><span>{{.Name}}{{if gt .N 1}} <b class="soft">× {{.N}}</b>{{end}}</span>{{if and .Vendor (ne .Vendor .Name)}}<span class="soft">{{.Vendor}}</span>{{end}}</li>{{end}}</ul></details>{{end}}
 {{if .Mobile}}<div class="card flat"><span class="name">{{template "icon" "mob"}}<strong>Handys und Tablets</strong></span><span class="soft">{{.Mobile}}</span></div>{{end}}
 </div>
 </section>{{end}}

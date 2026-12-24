@@ -81,6 +81,7 @@ type Outage struct {
 	To       time.Time `json:"to"`
 	Open     bool      `json:"open"` // still going on at the end of the report
 	Duration Duration  `json:"duration"`
+	Early    bool      `json:"-"` // it had begun before the report did
 }
 
 // Security is what the live detection, the scan and the connectors found.
@@ -428,7 +429,7 @@ func outages(evs []event.Event, down, up event.Type, key func(event.Event) strin
 				start = from
 			}
 			if end.After(start) {
-				out[k] = append(out[k], Outage{From: start, To: end})
+				out[k] = append(out[k], Outage{From: start, To: end, Early: !start.After(from)})
 			}
 		}
 	}
@@ -437,7 +438,7 @@ func outages(evs []event.Event, down, up event.Type, key func(event.Event) strin
 			start = from
 		}
 		if to.After(start) {
-			out[k] = append(out[k], Outage{From: start, To: to, Open: true})
+			out[k] = append(out[k], Outage{From: start, To: to, Open: true, Early: !start.After(from)})
 		}
 	}
 	return out
@@ -465,12 +466,12 @@ func through(evs, later []event.Event, down, up event.Type, key func(event.Event
 		}
 		seen[k] = true
 		if began := e.Began(); e.Type == up && !began.IsZero() && began.Before(from) {
-			out[k] = Outage{From: from, To: to, Open: true}
+			out[k] = Outage{From: from, To: to, Open: true, Early: true}
 		}
 	}
 	for k, s := range since {
 		if !seen[k] && s.Before(from) {
-			out[k] = Outage{From: from, To: to, Open: true}
+			out[k] = Outage{From: from, To: to, Open: true, Early: true}
 		}
 	}
 	return out

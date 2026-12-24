@@ -8,6 +8,7 @@ package portalwire
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -20,17 +21,26 @@ const Version = 1
 // Where and how a message travels.
 const (
 	Path            = "/in"
+	HeadHeader      = "X-Ex0-Head"
 	SignatureHeader = "X-Ex0-Signature"
 	MaxBody         = 4 << 20
+	maxHead         = 1 << 10
 	context         = "ex0-portal-v1\n" // so that a signature made for this is good for nothing else
 )
 
-// Message carries one of its three parts.
+// Head travels in a header of the request, signed. It says enough about the body that the
+// portal reads not a byte of one the server did not send.
+type Head struct {
+	V   int       `json:"v"`
+	To  string    `json:"to"`  // host[:port] of the portal it is meant for
+	Seq int64     `json:"seq"` // grows with every message; the portal takes none twice
+	At  time.Time `json:"at"`
+	Len int       `json:"len"`
+	Sum []byte    `json:"sum"` // SHA-256 of the body
+}
+
+// Message is the body: one of its three parts.
 type Message struct {
-	V        int       `json:"v"`
-	To       string    `json:"to"`  // host[:port] of the portal it is meant for
-	Seq      int64     `json:"seq"` // grows with every message; the portal takes none twice
-	At       time.Time `json:"at"`
 	Roster   *Roster   `json:"roster,omitempty"`
 	Customer *Customer `json:"customer,omitempty"`
 	Report   *Report   `json:"report,omitempty"`
@@ -172,15 +182,52 @@ type Seen struct {
 // ErrKey is a key that is none.
 var ErrKey = errors.New("portalwire: not an Ed25519 key in base64")
 
-// Sign is the value of SignatureHeader for a body.
-func Sign(key ed25519.PrivateKey, body []byte) string {
-	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, append([]byte(context), body...)))
+// Seal makes both headers for a body; the head it takes says where to, which number and when.
+func Seal(key ed25519.PrivateKey, h Head, body []byte) (head, signature string, err error) {
+	sum := sha256.Sum256(body)
+	h.V, h.Len, h.Sum = Version, len(body), sum[:]
+	raw, err := json.Marshal(h)
+	if err != nil {
+		return "", "", err
+	}
+	head = Text(raw)
+	return head, Sign(key, head), nil
 }
 
-// Verify says whether the holder of the key signed the body.
-func Verify(key ed25519.PublicKey, body []byte, signature string) bool {
+// Sign is the value of SignatureHeader for a head.
+func Sign(key ed25519.PrivateKey, head string) string {
+	return Text(ed25519.Sign(key, []byte(context+head)))
+}
+
+// Open reads a head, if the holder of the key signed it. Of a version this program does not
+// speak, only the version means something.
+func Open(key ed25519.PublicKey, head, signature string) (Head, bool) {
+	var h Head
+	if head == "" || len(head) > maxHead || len(signature) != base64.StdEncoding.EncodedLen(ed25519.SignatureSize) || len(key) != ed25519.PublicKeySize {
+		return h, false
+	}
 	sig, err := base64.StdEncoding.DecodeString(signature)
-	return err == nil && len(sig) == ed25519.SignatureSize && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, append([]byte(context), body...), sig)
+	if err != nil || !ed25519.Verify(key, []byte(context+head), sig) {
+		return h, false
+	}
+	raw, err := base64.StdEncoding.DecodeString(head)
+	if err != nil {
+		return h, false
+	}
+	var v struct{ V int }
+	if json.Unmarshal(raw, &v) != nil {
+		return h, false
+	}
+	if v.V != Version {
+		return Head{V: v.V}, true
+	}
+	return h, json.Unmarshal(raw, &h) == nil
+}
+
+// Fits says whether the body is the one the head speaks of.
+func (h Head) Fits(body []byte) bool {
+	sum := sha256.Sum256(body)
+	return len(body) == h.Len && string(sum[:]) == string(h.Sum)
 }
 
 // PublicKey reads the key as the console shows it.

@@ -25,6 +25,7 @@ type Config struct {
 	Key           string // the server's public key, as the console shows it
 	Listen        string
 	TLS           string // files | off
+	Proxy         string // with TLS off: who stands in front, addresses or networks with commas; "" = this machine
 	Cert          string
 	CertKey       string
 	DataDir       string
@@ -45,6 +46,7 @@ func LoadConfig(path string, getenv func(string) string) (Config, error) {
 		Key:           get("EXCUBRA_PORTAL_KEY", ""),
 		Listen:        get("EXCUBRA_PORTAL_LISTEN", ":443"),
 		TLS:           get("EXCUBRA_PORTAL_TLS", "files"),
+		Proxy:         get("EXCUBRA_PORTAL_PROXY", ""),
 		Cert:          get("EXCUBRA_PORTAL_CERT", ""),
 		CertKey:       get("EXCUBRA_PORTAL_CERT_KEY", ""),
 		DataDir:       get("EXCUBRA_DATA_DIR", "/var/lib/excubra-portal"),
@@ -84,6 +86,11 @@ func (c Config) Validate() error {
 	case "off":
 		if a, aerr := netip.ParseAddr(host); err == nil && (aerr != nil || !ownnet.Is(a)) {
 			errs = append(errs, fmt.Errorf("EXCUBRA_PORTAL_TLS=off: %q must be an address of this machine or of an own network, with a proxy in front that does the encryption", c.Listen))
+		} else if err == nil && !a.IsLoopback() && c.Proxy == "" {
+			errs = append(errs, fmt.Errorf("EXCUBRA_PORTAL_PROXY is required: %q can be reached by others, and only the proxy may come in", c.Listen))
+		}
+		if _, err := c.Proxies(); err != nil {
+			errs = append(errs, err)
 		}
 	default:
 		errs = append(errs, fmt.Errorf("EXCUBRA_PORTAL_TLS %q must be files or off", c.TLS))
@@ -106,6 +113,30 @@ func (c Config) Validate() error {
 
 // PublicKey is the server's.
 func (c Config) PublicKey() (ed25519.PublicKey, error) { return portalwire.PublicKey(c.Key) }
+
+// Proxies are who may say on whose behalf they come. None without TLS=off: there customers
+// come by themselves.
+func (c Config) Proxies() ([]netip.Prefix, error) {
+	if c.TLS != "off" {
+		return nil, nil
+	}
+	if c.Proxy == "" {
+		return []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("::1/128")}, nil
+	}
+	var out []netip.Prefix
+	for v := range strings.SplitSeq(c.Proxy, ",") {
+		v = strings.TrimSpace(v)
+		p, err := netip.ParsePrefix(v)
+		if a, aerr := netip.ParseAddr(v); aerr == nil {
+			p, err = a.Prefix(a.BitLen())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("EXCUBRA_PORTAL_PROXY: %q is no address and no network", v)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
 
 func loopback(host string) bool {
 	a, err := netip.ParseAddr(host)

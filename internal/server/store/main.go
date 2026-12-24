@@ -2136,6 +2136,17 @@ func (s *Store) LastFullRound(ctx context.Context, siteID string) (ScanRound, er
 	return r, wrap("last full round", err)
 }
 
+// LastScan is when the newest round over a site ended that says something, from inside or
+// from outside; zero if there was none.
+func (s *Store) LastScan(ctx context.Context, siteID string, external bool) (time.Time, error) {
+	var at sql.NullString
+	err := s.main.QueryRowContext(ctx, `SELECT max(finished_at) FROM scan_rounds WHERE site_id = ? AND external = ? AND blanket = 0`, siteID, boolInt(external)).Scan(&at)
+	if t := parseTSP(at); err == nil && t != nil {
+		return *t, nil
+	}
+	return time.Time{}, wrap("last scan", err)
+}
+
 // ScanRounds lists a site's rounds, newest first.
 func (s *Store) ScanRounds(ctx context.Context, siteID string, limit int) ([]ScanRound, error) {
 	if limit <= 0 {

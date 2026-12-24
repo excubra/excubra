@@ -20,21 +20,27 @@ long, what do I have, what did I book.
 
 2. **The server pushes, the portal never asks.** Once a minute the server sends what
    changed to `POST /in` of the portal; ingest stays the server's only public endpoint
-   (ADR-0002). Each message is signed with an Ed25519 key only the server has, names the
-   portal it is meant for and carries a number that only grows, so nobody but the server can
-   fill a portal and an old message brings nobody back. The answer says which accounts have
+   (ADR-0002). In a header each message says which portal it is meant for, a number that
+   only grows, and length and hash of its body, signed with an Ed25519 key only the server
+   has. So nobody but the server can fill a portal, an old message brings nobody back, and
+   the portal reads not a byte of a stranger's: nothing anybody sends keeps the server's
+   messages out. The answer says which accounts have
    been set up and when they were last used, and is read as text of a stranger: known
    accounts, known words, a time. Nothing in it makes the server do or send anything.
 
 3. **What is in the extract** is decided in one place, `internal/server/portal`:
    - the customer's name, the package they booked and which of its functions run;
    - per site: whether it runs, watched systems with their state and the last 90 days, by
-     day; outages with begin and end; the devices by name, kind and maker. Phones and
-     tablets belong to people: the page says how many there are, not whose;
+     day; outages with begin and end; the devices by kind and maker, with a name where a
+     technician gave one or where the thing belongs to the house (firewall, network, server,
+     printer, telephone). What a computer calls itself often names a person: it stays here.
+     Phones and tablets are only counted;
    - the monthly reports of the last twelve months;
-   - of findings and attack signals **only the number**.
+   - of findings and attack signals **only the number**, and only where something has
+     looked in the last three days: a switch that is on is no look, and "nothing open"
+     from nobody looking would be a lie.
 
-   What never is: an address, a MAC, a version, the title or the text of a finding, the
+   What never is: an address or a MAC, also not inside a name somebody typed; a version, the title or the text of a finding, the
    device it is about, a log line, a note of a technician, an assessment of the AI, how
    remote access is set up, anything of another customer. A list of open weaknesses is a
    plan for whoever steals it, and the portal is the one part of EX0 that stands in the
@@ -42,7 +48,9 @@ long, what do I have, what did I book.
 
 4. **Nobody is in the portal by themselves.** The switch is per customer and off; so is the
    portal as a whole until an address is entered. Switched off, the next message removes the
-   customer, their accounts and their data from the portal.
+   customer, their accounts and their data from the portal. With another address the portal
+   before is emptied first. Letting go of a portal waits for nothing it does: the server
+   ends the message on its way, forgets the address, and then tells it.
 
 5. **Accounts.** An admin invites a person by name and mail address; the server keeps the
    hash of a code that counts for seven days, and the portal gets the hash. The link is shown
@@ -54,12 +62,17 @@ long, what do I have, what did I book.
 
 6. **Guessing.** The portal stands in the open, so a lock that anybody can trigger would lock
    customers out. Tries are counted by address, and by account for browsers that have never
-   signed in to it; a browser that has carries a mark and is counted by itself. Every refusal
-   reads the same and takes the same time.
+   signed in to it; a browser that has carries a mark, is counted by itself and has its own
+   place in the queue for the expensive check, so that a crowd of strangers keeps out
+   nobody who was here before. An IPv6 /48 counts as one line, too. Every refusal reads the
+   same and takes the same time. Behind a proxy the portal lets nobody in of whom the proxy
+   does not say who asks.
 
 7. **It says how old it is.** Each page names the moment of the last extract. When it is
    older than ten minutes the page says so first, and nothing on it is green: a portal that
-   shows yesterday's "everything runs" is worse than none.
+   shows yesterday's "everything runs" is worse than none. Also in a fresh one green means
+   that somebody checked and found it running; a system nobody checked, a site cut off as
+   planned or one without systems says just that.
 
 8. **A package is a name and a list of functions** the operator puts together in the
    settings, from a fixed list of what EX0 does. The console shows at the customer which

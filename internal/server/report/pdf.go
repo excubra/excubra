@@ -16,7 +16,7 @@ func (r Monthly) Public() Monthly {
 	r.Sites = append([]Site{}, r.Sites...)
 	for i := range r.Sites {
 		s := &r.Sites[i]
-		s.Boxes = nil
+		s.Boxes, s.Name = nil, first(observed.WithoutAddress(s.Name, observed.MaxName), "Standort ohne Namen")
 		s.Hosts = append([]Host{}, s.Hosts...)
 		for j := range s.Hosts {
 			s.Hosts[j].ID, s.Hosts[j].Address, s.Hosts[j].Name = "", "", publicName(s.Hosts[j].Name)
@@ -56,7 +56,11 @@ func (s Security) alertTotal() int {
 
 // MonthName is "November 2026".
 func (r Monthly) MonthName() string {
-	return months[r.From.Month()-1] + " " + strconv.Itoa(r.From.Year())
+	from := r.From
+	if m, err := time.Parse("2006-01", r.Month); err == nil {
+		from = m // the same month in every zone
+	}
+	return months[from.Month()-1] + " " + strconv.Itoa(from.Year())
 }
 
 // Total is the availability of everything measured in the month, in percent.

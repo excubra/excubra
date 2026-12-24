@@ -60,7 +60,7 @@ func TestServerAndPortalTogether(t *testing.T) {
 	ok(t, err)
 	door = p.Handler()
 
-	_, err = svc.Save(ctx, web.URL, "+49 221 1234", "hilfe@muster.example")
+	_, _, err = svc.Save(ctx, web.URL, "+49 221 1234", "hilfe@muster.example")
 	ok(t, err)
 	ok(t, svc.SetCustomer(ctx, "ten_m", true))
 	inv, err := svc.Invite(ctx, "ten_m", "Kim Muster", "kim@muster.example", "test")

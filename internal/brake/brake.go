@@ -85,6 +85,21 @@ func Network(addr string) string {
 	return ip.String()
 }
 
+// Site is what one line of a house or a rented server gets with IPv6, a /48, out of which
+// somebody takes thousands of the networks above; "" for IPv4, where an address is one.
+func Site(addr string) string {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return ""
+	}
+	if ip = ip.Unmap().WithZone(""); ip.Is6() {
+		if p, err := ip.Prefix(48); err == nil {
+			return p.String()
+		}
+	}
+	return ""
+}
+
 // Turns lets one check of an account run at a time: five failures are five also when
 // they come at once. It goes by the login as typed, so that an account nobody has keeps
 // its callers waiting just like a real one.
