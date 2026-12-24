@@ -1282,10 +1282,11 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 		kind, _ := m["kind"].(string)
 		node, _ := m["node"].(string)
 		name, _ := m["name"].(string)
-		if id <= 0 || (kind != "qemu" && kind != "lxc") {
+		status, _ := m["status"].(string)
+		if id <= 0 || (kind != "qemu" && kind != "lxc" && kind != "vmware") {
 			continue
 		}
-		g := guest{id: int(id), g: store.DeviceGuest{Ref: fmt.Sprintf("%s/%d@%s", kind, int(id), observed.Label(node, observed.MaxLabel)), Name: observed.Label(name, observed.MaxLabel)}}
+		g := guest{id: int(id), g: store.DeviceGuest{Ref: fmt.Sprintf("%s/%d@%s", kind, int(id), observed.Label(node, observed.MaxLabel)), Name: observed.Label(name, observed.MaxLabel), Off: status == "stopped"}}
 		macs, _ := m["mac"].([]any)
 		for _, v := range macs {
 			if mac, _ := v.(string); len(mac) == 17 {
@@ -1305,9 +1306,26 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 	return out
 }
 
+// hostOf is the name of the machine a hypervisor's connector talks to: the node of a
+// Proxmox VE that answers, or a single ESXi host. A vCenter is neither.
+func hostOf(facts map[string]any) store.DeviceGuest {
+	name, _ := facts["node"].(string)
+	kind := "node/"
+	if name == "" {
+		name, _ = facts["host"].(string)
+		kind = "esxi/"
+	}
+	if name = observed.Label(name, observed.MaxLabel); name == "" {
+		return store.DeviceGuest{}
+	}
+	return store.DeviceGuest{Ref: kind + name, Name: name}
+}
+
 // connectorProduct names the software whose release a connector of a kind
 // reports as "version": it is judged for end of life and known vulnerabilities
-// like a version the scan found (ADR-0018), on the connector's device.
+// like a version the scan found (ADR-0018), on the connector's device. VMware is not in
+// here: the NVD writes an ESXi as "8.0, update_3b", a host says "8.0.3" and a build
+// number, and there is no safe way from one to the other (ADR-0041 §7).
 var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
 
 // connectorVersion is the software a connector's device runs, or nil if its last
@@ -1387,13 +1405,9 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 		in.Hypervisors = Hypervisors(others, now)
 	}
 	found := rules.Evaluate(in)
-	if c.Kind == wire.ConnectorProxmox {
+	if _, read := facts["guests"].([]any); read && (c.Kind == wire.ConnectorProxmox || c.Kind == wire.ConnectorVMware) {
 		// guests name the devices the box has seen; they never make one (ADR-0027 §6)
-		var host store.DeviceGuest
-		if node, _ := facts["node"].(string); node != "" {
-			host = store.DeviceGuest{Ref: "node/" + observed.Label(node, observed.MaxLabel), Name: observed.Label(node, observed.MaxLabel)}
-		}
-		if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, guestsOf(facts), c.DeviceID, host); err != nil {
+		if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, guestsOf(facts), c.DeviceID, hostOf(facts)); err != nil {
 			e.Log.Error("device guests", "connector", c.ID, "err", err)
 		}
 	}

@@ -709,6 +709,33 @@ func TestDeviceGuests(t *testing.T) {
 		t.Fatalf("the renamed VM: %+v", d)
 	}
 
+	// its replica waits on another hypervisor with the same address: only when it runs, it is the device
+	replica := func(off bool) string {
+		t.Helper()
+		_, err := s.SetDeviceGuests(ctx, "con_esx", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "vmware/7@esx2", Name: "dc01_replica", Off: off}}, "", DeviceGuest{})
+		must(t, err)
+		d, _ := s.Device(ctx, vm.ID)
+		return d.GuestName
+	}
+	if got := replica(true); got != "dc01-neu" {
+		t.Fatalf("a machine that is off took the name of the one that runs: %s", got)
+	}
+	if got := replica(false); got != "dc01_replica" {
+		t.Fatalf("after the failover: %s", got)
+	}
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, "", DeviceGuest{})
+	must(t, err)
+	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01_replica" {
+		t.Fatalf("and now the first one is off: %+v", d)
+	}
+	_, err = s.SetDeviceGuests(ctx, "con_esx", "site_a", nil, "", DeviceGuest{})
+	must(t, err)
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, "", DeviceGuest{})
+	must(t, err)
+	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01-neu" {
+		t.Fatalf("a machine that is off is still named where nobody else does: %+v", d)
+	}
+
 	// the connector goes, and what it said goes with it
 	must(t, s.DeleteConnector(ctx, "con_pve"))
 	if d, _ := s.Device(ctx, vm.ID); d.GuestConnector != "" || d.GuestName != "" {
