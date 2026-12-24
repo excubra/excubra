@@ -215,7 +215,7 @@ func (s *Service) houseBackend(ctx context.Context) (backend, error) {
 		return backend{}, ErrCloudModel
 	}
 	answer := min(maxTokens, h.Context/3)
-	return backend{Provider: houseProvider{Provider: s.NewHouse(h, key), s: s, gen: gen, answer: answer}, house: true, gen: gen,
+	return backend{Provider: houseProvider{Provider: s.NewHouse(h, key), s: s, gen: gen, size: h.Context, answer: answer}, house: true, gen: gen,
 		room: (h.Context-answer)*bytesPerToken - len(livePrompt)}, nil // the longer of the two instructions
 }
 
@@ -230,11 +230,13 @@ type houseProvider struct {
 	Provider
 	s      *Service
 	gen    int // of the settings it was built from
-	answer int
+	size   int // tokens a request gets, question and answer together
+	answer int // of them for the answer at least
 }
 
 func (p houseProvider) Complete(ctx context.Context, req Request) (Response, error) {
-	req.MaxTokens = min(req.MaxTokens, p.answer)
+	// a short question leaves more room to think: the answer to a full one took 8,000 tokens
+	req.MaxTokens = min(req.MaxTokens, max(p.answer, p.size-(len(req.System)+len(req.User))/bytesPerToken))
 	started := p.s.Now()
 	res, err := p.Provider.Complete(ctx, req)
 	switch {
