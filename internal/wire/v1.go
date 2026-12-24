@@ -555,7 +555,7 @@ type ConnectorConfig struct {
 	ID             string `json:"id"`
 	DeviceID       string `json:"device_id"`
 	Kind           string `json:"kind"`
-	URL            string `json:"url"` // scheme and host, no path: https://192.168.1.1
+	URL            string `json:"url"` // scheme and host, no path: https://192.168.1.1, or snmp://192.168.1.30:161 for SNMP
 	Sealed         string `json:"sealed"`
 	IntervalS      int    `json:"interval_s"`
 	TLSFingerprint string `json:"tls_fingerprint,omitempty"` // sha256 of the device certificate to pin; empty = accept and report
@@ -568,10 +568,11 @@ const (
 	ConnectorStarface  = "starface"
 	ConnectorProxmox   = "proxmox" // Proxmox VE, one connector per cluster (ADR-0027)
 	ConnectorPBS       = "pbs"     // Proxmox Backup Server (ADR-0034)
+	ConnectorSNMP      = "snmp"    // whatever speaks SNMP: NAS, UPS, printer, switch (ADR-0039)
 )
 
 // ConnectorKinds lists the kinds in display order.
-var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface, ConnectorProxmox, ConnectorPBS}
+var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface, ConnectorProxmox, ConnectorPBS, ConnectorSNMP}
 
 // ValidConnectorKind reports whether k is one of the closed list.
 func ValidConnectorKind(k string) bool {

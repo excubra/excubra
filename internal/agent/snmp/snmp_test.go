@@ -209,8 +209,8 @@ func TestRefusedLogins(t *testing.T) {
 		want   error
 	}{
 		"user":         {func(c *Config, _ *snmptest.Agent) { c.User = "wer" }, errUnknownUser},
-		"password":     {func(c *Config, _ *snmptest.Agent) { c.AuthPassword = "falsch-falsch" }, errWrongDigest},
-		"other method": {func(c *Config, a *snmptest.Agent) { a.SHA1 = true }, errWrongDigest},
+		"password":     {func(c *Config, _ *snmptest.Agent) { c.AuthPassword = "falsch-falsch" }, ErrDigest},
+		"other method": {func(c *Config, a *snmptest.Agent) { a.SHA1 = true }, ErrDigest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := snmptest.New(t, objects(1))

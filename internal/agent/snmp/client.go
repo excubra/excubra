@@ -37,10 +37,13 @@ var (
 	// a wrong community either.
 	ErrSilent = errors.New("no answer over SNMP")
 
+	// ErrDigest: the password for the signature is wrong, or the device signs with the
+	// other method. ErrKey is the same for the encryption; many devices say nothing then.
+	ErrDigest = fmt.Errorf("%w: wrong authentication password, or a method other than SHA-256 and SHA-1", ErrLogin)
+	ErrKey    = fmt.Errorf("%w: wrong privacy password, or a method other than AES-128", ErrLogin)
+
 	errUnknownUser = fmt.Errorf("%w: it does not know this user", ErrLogin)
-	errWrongDigest = fmt.Errorf("%w: wrong authentication password, or a method other than SHA-256 and SHA-1", ErrLogin)
-	errNoPrivacy   = fmt.Errorf("%w: the user is set up without encryption", ErrLogin)
-	errWrongKey    = fmt.Errorf("%w: wrong privacy password, or a method other than AES-128", ErrLogin)
+	errNoPrivacy   = fmt.Errorf("%w: the user is set up without encryption (authPriv)", ErrLogin)
 	errView        = fmt.Errorf("%w: this login may not see it", ErrLogin)
 	errClock       = errors.New("the device does not accept the time it named itself")
 )
@@ -224,11 +227,11 @@ func (c *Client) report(p pdu, sec securityParams) (pdu, error) {
 	case slices.Equal(what, statNoUser):
 		return pdu{}, refusal{errUnknownUser}
 	case slices.Equal(what, statWrongDigest):
-		return pdu{}, refusal{errWrongDigest}
+		return pdu{}, refusal{ErrDigest}
 	case slices.Equal(what, statNoLevel):
 		return pdu{}, refusal{errNoPrivacy}
 	case slices.Equal(what, statNoDecrypt):
-		return pdu{}, refusal{errWrongKey}
+		return pdu{}, refusal{ErrKey}
 	case slices.Equal(what, statNoEngine):
 		return pdu{}, refusal{errors.New("the device changed its engine ID while it was asked")}
 	}

@@ -60,6 +60,9 @@ func Unread(in Input, f Finding) bool {
 	if strings.HasPrefix(f.Rule, "pbs.") {
 		return pbsUnread(in, f, missing)
 	}
+	if strings.HasPrefix(f.Rule, "snmp.") {
+		return snmpUnread(in, f, missing)
+	}
 	return false
 }
 

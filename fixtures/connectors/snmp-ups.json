@@ -1,0 +1,37 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "description": "APC Web/SNMP Management Card",
+    "kind": "ups",
+    "model": "Smart-UPS 1500",
+    "name": "usv-muster",
+    "object_id": "1.3.6.1.4.1.8072.3.2.10",
+    "ports": [
+      {
+        "mbit": 100,
+        "name": "veb",
+        "up": true
+      }
+    ],
+    "ports_total": 1,
+    "ports_up": 1,
+    "security": "v3",
+    "started": "2026-10-02T09:00:00Z",
+    "ups": {
+      "battery": "ok",
+      "charge_pct": 100,
+      "load_pct": 41,
+      "minutes_left": 34,
+      "replace": true,
+      "source": "mains",
+      "temp_c": 27
+    },
+    "vendor": "APC",
+    "version": "UPS 09.8 (ID18)"
+  },
+  "metrics": {
+    "temp_max_c": 27,
+    "ups_charge_pct": 100,
+    "ups_load_pct": 41
+  }
+}

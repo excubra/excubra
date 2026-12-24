@@ -66,7 +66,7 @@ const LicenceWarnDays = 30
 // Evaluate runs every rule for the kind and returns the findings, sorted.
 func Evaluate(in Input) []Finding {
 	var out []Finding
-	if !in.Pinned {
+	if !in.Pinned && in.Kind != "snmp" { // SNMP has no certificate (ADR-0039)
 		out = append(out, Finding{Rule: "connector.unpinned", Severity: Low, Title: "Zertifikat des Geräts nicht festgenagelt",
 			Detail: "Ein getauschtes Gerät oder ein Angreifer dazwischen fiele nicht auf. Im Tab „Konnektor“ das Zertifikat festnageln."})
 	}
@@ -78,6 +78,8 @@ func Evaluate(in Input) []Finding {
 		out = append(out, proxmox(in)...)
 	case "pbs":
 		out = append(out, pbs(in)...)
+	case "snmp":
+		out = append(out, snmp(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {
