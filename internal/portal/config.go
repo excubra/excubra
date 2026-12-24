@@ -83,6 +83,9 @@ func (c Config) Validate() error {
 		if c.Cert == "" || c.CertKey == "" {
 			errs = append(errs, errors.New("EXCUBRA_PORTAL_TLS=files needs EXCUBRA_PORTAL_CERT and EXCUBRA_PORTAL_CERT_KEY"))
 		}
+		if c.Proxy != "" { // else everybody behind it would count as one
+			errs = append(errs, errors.New("EXCUBRA_PORTAL_PROXY goes with EXCUBRA_PORTAL_TLS=off: a proxy in front does the encryption"))
+		}
 	case "off":
 		if a, aerr := netip.ParseAddr(host); err == nil && (aerr != nil || !ownnet.Is(a)) {
 			errs = append(errs, fmt.Errorf("EXCUBRA_PORTAL_TLS=off: %q must be an address of this machine or of an own network, with a proxy in front that does the encryption", c.Listen))
@@ -127,10 +130,10 @@ func (c Config) Proxies() ([]netip.Prefix, error) {
 	for v := range strings.SplitSeq(c.Proxy, ",") {
 		v = strings.TrimSpace(v)
 		p, err := netip.ParsePrefix(v)
-		if a, aerr := netip.ParseAddr(v); aerr == nil {
-			p, err = a.Prefix(a.BitLen())
+		if a, aerr := netip.ParseAddr(v); aerr == nil && a.Zone() == "" {
+			p, err = a.Unmap().Prefix(a.Unmap().BitLen())
 		}
-		if err != nil {
+		if err != nil || p.Addr().Is4In6() { // a network written that way would fit nobody
 			return nil, fmt.Errorf("EXCUBRA_PORTAL_PROXY: %q is no address and no network", v)
 		}
 		out = append(out, p)

@@ -19,7 +19,7 @@ func built(t *testing.T) Monthly {
 
 func TestTheReportAsAFile(t *testing.T) {
 	r := built(t)
-	for name, rep := range map[string]Monthly{"full": r, "extract": r.Public()} {
+	for name, rep := range map[string]Monthly{"full": r, "extract": r.Public(true, true)} {
 		file, err := rep.PDF("Muster IT")
 		must(t, err)
 		if !strings.HasPrefix(string(file), "%PDF-") {
@@ -37,7 +37,7 @@ func TestTheExtractNamesNoWeakness(t *testing.T) {
 	r := built(t)
 	before, err := json.Marshal(r)
 	must(t, err)
-	raw, err := json.Marshal(r.Public())
+	raw, err := json.Marshal(r.Public(true, true))
 	must(t, err)
 	out := string(raw)
 	if len(r.Security.Alerts) == 0 || len(r.Security.Open) == 0 {
@@ -58,11 +58,11 @@ func TestTheExtractNamesNoWeakness(t *testing.T) {
 			t.Errorf("the extract holds %q", s)
 		}
 	}
-	p := r.Public()
+	p := r.Public(true, true)
 	if p.Security.AlertTotal != len(r.Security.Alerts) || p.Security.OpenTotal != len(r.Security.Open) {
 		t.Errorf("counts: %+v", p.Security)
 	}
-	if again := p.Public(); again.Security.OpenTotal != p.Security.OpenTotal || again.Security.AlertTotal != p.Security.AlertTotal {
+	if again := p.Public(true, true); again.Security.OpenTotal != p.Security.OpenTotal || again.Security.AlertTotal != p.Security.AlertTotal {
 		t.Error("cutting it down twice loses the counts")
 	}
 	after, err := json.Marshal(r)

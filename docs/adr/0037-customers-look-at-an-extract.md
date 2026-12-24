@@ -24,25 +24,28 @@ long, what do I have, what did I book.
    only grows, and length and hash of its body, signed with an Ed25519 key only the server
    has. So nobody but the server can fill a portal, an old message brings nobody back, and
    the portal reads not a byte of a stranger's: nothing anybody sends keeps the server's
-   messages out. The answer says which accounts have
-   been set up and when they were last used, and is read as text of a stranger: known
-   accounts, known words, a time. Nothing in it makes the server do or send anything.
+   messages out. The answer says which accounts have been set up and when they were last
+   used, and is read as text of a stranger: known accounts, known words, a time. Nothing in
+   it makes the server do or send anything.
 
 3. **What is in the extract** is decided in one place, `internal/server/portal`:
    - the customer's name, the package they booked and which of its functions run;
    - per site: whether it runs, watched systems with their state and the last 90 days, by
      day; outages with begin and end; the devices by kind and maker, with a name where a
-     technician gave one or where the thing belongs to the house (firewall, network, server,
-     printer, telephone). What a computer calls itself often names a person: it stays here.
-     Phones and tablets are only counted;
+     person typed one, where the hypervisor has one, or where the maker builds only things
+     that belong to a place (firewalls, switches, servers, printers). What a computer or a
+     telephone calls itself often names a person: it stays here, also when the thing is
+     watched, since watching takes that name over. Phones and tablets are only counted;
    - the monthly reports of the last twelve months;
    - of findings and attack signals **only the number**, and only where something has
      looked in the last three days: a switch that is on is no look, and "nothing open"
-     from nobody looking would be a lie.
+     from nobody looking would be a lie. A monthly report cannot know whether anybody
+     looked back then, so it counts what was found and says nothing where nothing was.
 
-   What never is: an address or a MAC, also not inside a name somebody typed; a version, the title or the text of a finding, the
-   device it is about, a log line, a note of a technician, an assessment of the AI, how
-   remote access is set up, anything of another customer. A list of open weaknesses is a
+   What never is: an address or a MAC, also not inside a name somebody typed; a version,
+   the title or the text of a finding, the device it is about, a log line, a note of a
+   technician, an assessment of the AI, how remote access is set up, anything of another
+   customer. A list of open weaknesses is a
    plan for whoever steals it, and the portal is the one part of EX0 that stands in the
    open. The customer gets it on paper, in a conversation (ADR-0028 §5).
 
@@ -63,8 +66,9 @@ long, what do I have, what did I book.
 6. **Guessing.** The portal stands in the open, so a lock that anybody can trigger would lock
    customers out. Tries are counted by address, and by account for browsers that have never
    signed in to it; a browser that has carries a mark, is counted by itself and has its own
-   place in the queue for the expensive check, so that a crowd of strangers keeps out
-   nobody who was here before. An IPv6 /48 counts as one line, too. Every refusal reads the
+   place in the queue for the expensive check, so that nobody who was here before is kept
+   out by a crowd of strangers or by the next room. A right password counts as a try until
+   the code was right too: it costs as much. An IPv6 /48 counts as one line. Every refusal reads the
    same and takes the same time. Behind a proxy the portal lets nobody in of whom the proxy
    does not say who asks.
 
@@ -72,7 +76,8 @@ long, what do I have, what did I book.
    older than ten minutes the page says so first, and nothing on it is green: a portal that
    shows yesterday's "everything runs" is worse than none. Also in a fresh one green means
    that somebody checked and found it running; a system nobody checked, a site cut off as
-   planned or one without systems says just that.
+   planned, one without systems or one whose box is gone says just that. How long something
+   was reachable counts only days on which it was measured, and only its hours.
 
 8. **A package is a name and a list of functions** the operator puts together in the
    settings, from a fixed list of what EX0 does. The console shows at the customer which

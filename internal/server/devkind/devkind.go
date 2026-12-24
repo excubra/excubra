@@ -3,6 +3,7 @@ package devkind
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/excubra/excubra/internal/server/store"
@@ -47,6 +48,9 @@ var vendorKinds = []struct{ match, kind string }{
 // builds computers, and most of them hide behind a random MAC that has none.
 var handheld = regexp.MustCompile(`iphone|ipad|ipod|android|smartphone|handy|tablet|(^|[^a-z])(galaxy|pixel|redmi|oneplus|fairphone|xperia|nokia|motorola|moto|huawei|honor|oppo|vivo|realme|nothing)([^a-z]|$)`)
 
+// serverly are names servers have; "nas" alone also stands in Annas and Jonas.
+var serverly = regexp.MustCompile(`srv|server|(^|[^a-z])(nas|dc)([^a-z]|$)`)
+
 // infrastructure are kinds of things nobody carries home; for these the maker decides.
 var infrastructure = map[string]bool{"fw": true, "srv": true, "vm": true, "tel": true, "prn": true}
 
@@ -71,7 +75,7 @@ func Classify(vendor, hostname string, boxNames map[string]bool) string {
 		return "prn"
 	case strings.Contains(h, "phone") || strings.Contains(h, "ip2") || strings.Contains(h, "sip"):
 		return "tel"
-	case strings.Contains(h, "srv") || strings.Contains(h, "server") || strings.Contains(h, "-dc") || strings.Contains(h, "nas"):
+	case serverly.MatchString(h):
 		return "srv"
 	}
 	return "q"
@@ -87,16 +91,49 @@ func vendorKind(vendor string) string {
 	return ""
 }
 
-// OfTheHouse says whether a device belongs to the place and not to a person, as far as its
-// maker and its name tell: what it calls itself is then no news about anybody.
-func OfTheHouse(kind, vendor string) bool {
-	switch kind {
-	case "fw", "rt", "srv", "vm", "prn", "app":
-		return true
-	case "tel": // by the maker; a name with "phone" in it can be anybody's
-		return vendorKind(vendor) == "tel"
+// house are makers who build only things that belong to a place and not to a person. Not
+// among them is whoever also sells computers, phones, or a Wi-Fi stick for one: Fujitsu, AVM,
+// TP-Link, Gigaset.
+var house = map[string]bool{"fortinet": true, "sophos": true, "watchguard": true, "palo alto": true, "sonicwall": true, "securepoint": true,
+	"ubiquiti": true, "mikrotik": true, "lancom": true, "draytek": true, "aruba": true, "cisco": true, "juniper": true,
+	"hewlett packard enterprise": true, "supermicro": true, "synology": true, "qnap": true, "thomas-krenn": true,
+	"brother": true, "canon": true, "epson": true, "kyocera": true, "zebra": true, "evolis": true, "lexmark": true, "ricoh": true, "konica": true, "xerox": true, "oki ": true, "toshiba tec": true, "utax": true}
+
+// Outside is what a device may be called where others read along, before a person names it
+// (ADR-0037 §3), "" for nothing: what its hypervisor calls it, and what it calls itself if it
+// is a thing of the house. A name a computer or a telephone gives itself often is somebody's.
+func Outside(dev store.Device) string {
+	if dev.GuestName != "" {
+		return dev.GuestName
 	}
-	return false
+	if dev.Vendor == store.SourceVendor { // an application named by whoever set it up
+		return dev.Hostname
+	}
+	v := strings.ToLower(dev.Vendor)
+	for _, m := range vendorKinds { // the first that fits, as for the kind
+		if strings.Contains(v, m.match) {
+			if house[m.match] {
+				return Clean(dev.Hostname)
+			}
+			break
+		}
+	}
+	return ""
+}
+
+// HostOutside is the same for something that is watched: the name a person gave it, and
+// otherwise what the device may be called, or its maker. A name from before names were
+// marked as typed counts as given, if the device does not call itself so and is none that
+// people carry around.
+func HostOutside(h store.Host, dev store.Device) string {
+	if h.NameTyped || h.DeviceID == "" {
+		return h.Name
+	}
+	own := slices.ContainsFunc([]string{dev.Hostname, dev.GuestName, Name(dev)}, func(v string) bool { return strings.EqualFold(Clean(h.Name), Clean(v)) })
+	if kind := Classify(dev.Vendor, dev.Hostname, nil); !own && kind != "lap" && kind != "mob" && kind != "q" {
+		return h.Name
+	}
+	return first(Outside(dev), Vendor(dev.Vendor))
 }
 
 var vendorNames = map[string]string{"lcfc": "Lenovo", "hewlett packard enterprise": "HPE", "hp inc": "HP", "proxmox": "Proxmox VM", "avm": "AVM", "xiaomi": "Xiaomi", "innovaphone": "innovaphone", "canon": "Canon", "evolis": "Evolis", "zebra": "Zebra", "brother": "Brother", "fortinet": "Fortinet"}

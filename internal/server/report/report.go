@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/event"
+	"github.com/excubra/excubra/internal/server/devkind"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 )
@@ -71,6 +72,7 @@ type Host struct {
 	Measured bool     `json:"measured"` // a box checked it at least once in this time
 	Uptime   float64  `json:"uptime"`   // percent of the watched time, 0 when not measured
 	SinceDay string   `json:"sinceDay,omitempty"`
+	Outside  string   `json:"-"` // what it may be called where others read along, "" for nothing
 }
 
 // Outage is a stretch in which a host was down or a box silent.
@@ -82,6 +84,8 @@ type Outage struct {
 	Open     bool      `json:"open"` // still going on at the end of the report
 	Duration Duration  `json:"duration"`
 	Early    bool      `json:"-"` // it had begun before the report did
+	Began    time.Time `json:"-"` // when, if anybody knows
+	Outside  string    `json:"-"` // as Host.Outside
 }
 
 // Security is what the live detection, the scan and the connectors found.
@@ -252,7 +256,13 @@ func Range(ctx context.Context, st *store.Store, tenantID string, from, to time.
 		if len(h.Hours) > 0 {
 			watched = h.Hours.Within(start, to, loc)
 		}
-		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Address: h.Address, Hours: h.Hours.Text(), Watched: D(watched), Measured: measured[h.ID]}
+		dev := store.Device{}
+		if h.DeviceID != "" && !h.NameTyped {
+			if dev, err = st.Device(ctx, h.DeviceID); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return r, err
+			}
+		}
+		line := Host{ID: h.ID, Name: first(h.Name, h.Address), Outside: devkind.HostOutside(h, dev), Address: h.Address, Hours: h.Hours.Text(), Watched: D(watched), Measured: measured[h.ID]}
 		if start.After(from) {
 			line.SinceDay = start.In(loc).Format("02.01.")
 		}
@@ -270,7 +280,7 @@ func Range(ctx context.Context, st *store.Store, tenantID string, from, to time.
 			if o.From, o.To, counted, ok = h.Hours.Clip(o.From, o.To, loc); !ok {
 				continue
 			}
-			o.ID, o.Name, o.Duration = h.ID, line.Name, D(counted)
+			o.ID, o.Name, o.Outside, o.Duration = h.ID, line.Name, line.Outside, D(counted)
 			o.From, o.To = o.From.In(loc), o.To.In(loc)
 			down += counted
 			line.Outages++
@@ -397,6 +407,13 @@ func overAll(ctx context.Context, st *store.Store, tenantID string, evs []event.
 func outages(evs []event.Event, down, up event.Type, key func(event.Event) string, from, to time.Time) map[string][]Outage {
 	out := map[string][]Outage{}
 	open := map[string]time.Time{}
+	piece := func(start, end time.Time, open bool) Outage {
+		o := Outage{From: start, To: end, Open: open, Early: !start.After(from), Began: start}
+		if o.Early {
+			o.From = from
+		}
+		return o
+	}
 	for _, e := range evs {
 		k := key(e)
 		if k == "" {
@@ -416,29 +433,22 @@ func outages(evs []event.Event, down, up event.Type, key func(event.Event) strin
 			delete(open, k)
 			if !ok {
 				// the outage began before the month: up says how long it lasted
-				start = from
-				if s := e.Began(); !s.IsZero() && s.After(from) {
-					start = s
+				if start = e.Began(); start.IsZero() {
+					start = from
 				}
 			}
 			end := e.OccurredAt
 			if up == event.HostUp && e.Since != nil {
 				end = *e.Since // the host was back when the run of successes began
 			}
-			if start.Before(from) {
-				start = from
-			}
-			if end.After(start) {
-				out[k] = append(out[k], Outage{From: start, To: end, Early: !start.After(from)})
+			if o := piece(start, end, false); end.After(o.From) {
+				out[k] = append(out[k], o)
 			}
 		}
 	}
 	for k, start := range open {
-		if start.Before(from) {
-			start = from
-		}
-		if to.After(start) {
-			out[k] = append(out[k], Outage{From: start, To: to, Open: true, Early: !start.After(from)})
+		if o := piece(start, to, true); to.After(o.From) {
+			out[k] = append(out[k], o)
 		}
 	}
 	return out
@@ -466,12 +476,12 @@ func through(evs, later []event.Event, down, up event.Type, key func(event.Event
 		}
 		seen[k] = true
 		if began := e.Began(); e.Type == up && !began.IsZero() && began.Before(from) {
-			out[k] = Outage{From: from, To: to, Open: true, Early: true}
+			out[k] = Outage{From: from, To: to, Open: true, Early: true, Began: began}
 		}
 	}
 	for k, s := range since {
 		if !seen[k] && s.Before(from) {
-			out[k] = Outage{From: from, To: to, Open: true, Early: true}
+			out[k] = Outage{From: from, To: to, Open: true, Early: true, Began: s}
 		}
 	}
 	return out

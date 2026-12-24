@@ -228,7 +228,8 @@ func (s *Service) send(ctx context.Context, to string) error {
 		return err
 	}
 	// One customer whose data cannot be read, or whom the portal does not take, must not keep
-	// the others from theirs. Where a round ended too early, the next one begins.
+	// the others from theirs. Where a round ended too early, the next begins one further: it
+	// may have been this customer it ended at.
 	if len(in) == 0 {
 		return nil
 	}
@@ -238,7 +239,7 @@ func (s *Service) send(ctx context.Context, to string) error {
 		if err := s.sendCustomer(ctx, to, key, t); err != nil {
 			var gone *refusal
 			if errors.As(err, &gone) || ctx.Err() != nil {
-				s.begin = (s.begin + i) % len(in)
+				s.begin = (s.begin + i + 1) % len(in)
 				return err // the portal is the trouble, not the customer
 			}
 			s.Log.Error("portal: extract", "tenant", t.ID, "err", err)
@@ -350,7 +351,7 @@ func (s *Service) sendCustomer(ctx context.Context, to string, key ed25519.Priva
 			}
 			continue
 		}
-		body, err := json.Marshal(r.Public())
+		body, err := json.Marshal(r.Public(c.Shows.Points, c.Shows.Signals))
 		if err != nil {
 			return err
 		}
@@ -443,7 +444,7 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 	if len(body) > portalwire.MaxBody {
 		return nil, fmt.Errorf("portal: a message of %d bytes", len(body))
 	}
-	head, sig, err := portalwire.Seal(key, portalwire.Head{To: u.Host, Seq: s.seq, At: now.UTC()}, body)
+	head, sig, err := portalwire.Seal(key, portalwire.Head{To: portalwire.Host(u), Seq: s.seq, At: now.UTC()}, body)
 	if err != nil {
 		return nil, err
 	}
@@ -560,7 +561,7 @@ func Address(raw string) (string, error) {
 	if ownnet.Allowed(u) != nil {
 		return "", Refused("Ohne Verschlüsselung geht es nur zu einer Adresse im eigenen Netz.")
 	}
-	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+	return u.Scheme + "://" + portalwire.Host(u), nil
 }
 
 // Save stores where the portal is and whom its customers ask. Another portal knows nothing

@@ -12,8 +12,9 @@ and make it do nothing ([ADR-0037](../adr/0037-customers-look-at-an-extract.md))
 | monthly reports as PDF | technicians' notes, what the AI thinks |
 | their package and what of it runs | other customers |
 
-Only things of the house (servers, network, printers, telephones) and what a technician named have a name
-there. What a computer calls itself, "Annas-MacBook" for one, stays here.
+Firewalls, network, servers and printers have a name there, and everything a technician named. What a
+computer or a telephone calls itself, "Annas-MacBook" for one, stays here, also when it is watched. If a
+system is only called "Dell" or "System ohne Namen" in the portal: type a name in the console and save.
 
 The list of weaknesses stays in the house, because it shows an attacker where to start. The customer gets it
 in a conversation, as the prevention list.

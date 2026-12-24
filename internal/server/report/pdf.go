@@ -2,6 +2,7 @@ package report
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
@@ -9,9 +10,9 @@ import (
 )
 
 // Public is the report as the customer's portal gets it (ADR-0037): what ran and what did
-// not, and of what security found only the number. Addresses, versions and the names we
-// have for things among ourselves stay here.
-func (r Monthly) Public() Monthly {
+// not, and of what security found only the number, if they see it. Addresses, versions and
+// the names things give themselves stay here.
+func (r Monthly) Public(points, signals bool) Monthly {
 	r.Extract = true
 	r.Sites = append([]Site{}, r.Sites...)
 	for i := range r.Sites {
@@ -19,19 +20,25 @@ func (r Monthly) Public() Monthly {
 		s.Boxes, s.Name = nil, first(observed.WithoutAddress(s.Name, observed.MaxName), "Standort ohne Namen")
 		s.Hosts = append([]Host{}, s.Hosts...)
 		for j := range s.Hosts {
-			s.Hosts[j].ID, s.Hosts[j].Address, s.Hosts[j].Name = "", "", publicName(s.Hosts[j].Name)
+			s.Hosts[j].ID, s.Hosts[j].Address, s.Hosts[j].Name = "", "", publicName(s.Hosts[j].Outside)
 		}
 		s.Outages = append([]Outage{}, s.Outages...)
 		for j := range s.Outages {
-			s.Outages[j].ID, s.Outages[j].Name = "", publicName(s.Outages[j].Name)
+			s.Outages[j].ID, s.Outages[j].Name = "", publicName(s.Outages[j].Outside)
 		}
 		s.Silences = append([]Outage{}, s.Silences...)
 		for j := range s.Silences {
 			s.Silences[j].ID, s.Silences[j].Name = "", NoName
 		}
 	}
-	sec := Security{Opened: r.Security.Opened, Resolved: r.Security.Resolved, OpenTotal: r.Security.openTotal(), AlertTotal: r.Security.alertTotal()}
-	r.Security = sec
+	was := r.Security
+	r.Security = Security{}
+	if points {
+		r.Security.Opened, r.Security.Resolved, r.Security.OpenTotal = was.Opened, was.Resolved, was.openTotal()
+	}
+	if signals {
+		r.Security.AlertTotal = was.alertTotal()
+	}
 	return r
 }
 
@@ -108,12 +115,15 @@ func (r Monthly) PDF(by string) ([]byte, error) {
 		down += s.DownTotal
 	}
 	all, measured := r.Total()
-	w.Numbers([]paper.Number{
+	ns := []paper.Number{
 		{Label: "Erreichbar", Value: pct(all, measured), Note: "alle Systeme zusammen"},
 		{Label: "Ausfälle", Value: strconv.Itoa(outs), Note: "im Monat"},
 		{Label: "Ausfallzeit", Value: dur(down), Note: "zusammengezählt"},
-		{Label: "Angriffssignale", Value: strconv.Itoa(r.Security.alertTotal()), Note: "gemeldet"},
-	})
+	}
+	if n := r.Security.alertTotal(); n > 0 || !r.Extract {
+		ns = append(ns, paper.Number{Label: "Angriffssignale", Value: strconv.Itoa(n), Note: "gemeldet"})
+	}
+	w.Numbers(ns)
 	if r.Partial {
 		w.Y += 8
 		w.Text(paper.MarginX, paper.Lines("Der Monat läuft noch, Stand "+r.To.In(loc).Format("02.01.2006, 15:04")+".", 9.5, false, paper.InkSoft, tableWidth, 13))
@@ -123,7 +133,11 @@ func (r Monthly) PDF(by string) ([]byte, error) {
 		names[s.ID] = first(s.Name, s.ID)
 		s.print(w, names[s.ID], loc)
 	}
-	r.Security.print(w, names, r.Extract)
+	if r.Extract {
+		r.Security.printTotals(w)
+	} else {
+		r.Security.print(w, names)
+	}
 	w.Need(50)
 	w.Y += 24
 	note := "Erreichbar ist der Anteil der überwachten Zeit, in der ein System geantwortet hat. Geplante Wartungen zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag."
@@ -226,19 +240,36 @@ func opened(n int) string {
 	return strconv.Itoa(n) + " neue Befunde"
 }
 
-func (s Security) print(w *paper.Paper, site map[string]string, public bool) {
-	heading(w, "Sicherheit", 14, 28, 60)
-	say := func(text string) {
-		w.Text(paper.MarginX, paper.Lines(text, 9.5, false, paper.InkSoft, tableWidth, 14))
+func say(w *paper.Paper, text string) {
+	w.Text(paper.MarginX, paper.Lines(text, 9.5, false, paper.InkSoft, tableWidth, 14))
+}
+
+func (s Security) findings() string {
+	return opened(s.Opened) + ", " + strconv.Itoa(s.Resolved) + " behoben, " + strconv.Itoa(s.openTotal()) + " offen" + openSplit(s.OpenCount) + "."
+}
+
+// printTotals says what was found, in numbers. Where nothing was, it says nothing: a report
+// does not know whether anybody looked back then, and "no signals" would claim it.
+func (s Security) printTotals(w *paper.Paper) {
+	var said []string
+	if n := s.alertTotal(); n > 0 {
+		said = append(said, count(n, "Angriffssignal", "Angriffssignale")+" in diesem Monat.")
 	}
-	alerts, open := s.alertTotal(), s.openTotal()
-	say(count(alerts, "Angriffssignal", "Angriffssignale") + " in diesem Monat. " + opened(s.Opened) + ", " + strconv.Itoa(s.Resolved) + " behoben, " + strconv.Itoa(open) + " offen" + openSplit(s.OpenCount) + ".")
-	if public {
-		if alerts+open > 0 {
-			say("Die Einzelheiten besprechen wir mit Ihnen persönlich. Sie stehen aus gutem Grund nicht hier.")
-		}
+	if s.Opened+s.Resolved+s.openTotal() > 0 {
+		said = append(said, s.findings())
+	}
+	if len(said) == 0 {
 		return
 	}
+	heading(w, "Sicherheit", 14, 28, 60)
+	say(w, strings.Join(said, " "))
+	say(w, "Die Einzelheiten besprechen wir mit Ihnen persönlich. Sie stehen aus gutem Grund nicht hier.")
+}
+
+func (s Security) print(w *paper.Paper, site map[string]string) {
+	heading(w, "Sicherheit", 14, 28, 60)
+	alerts, open := s.alertTotal(), s.openTotal()
+	say(w, count(alerts, "Angriffssignal", "Angriffssignale")+" in diesem Monat gemeldet. "+s.findings())
 	if alerts > 0 {
 		heading(w, "Angriffssignale", 10.5, 14, 60)
 		w.Y += 3

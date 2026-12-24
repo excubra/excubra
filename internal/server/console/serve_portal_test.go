@@ -134,7 +134,7 @@ func seedSites(t *testing.T, f *fixture, tenant, name, pkg string, now time.Time
 		}
 		for i, sys := range systems {
 			id := fmt.Sprintf("host_%s_%d", slug, i)
-			must(t, f.eng.CreateHost(ctx, store.Host{ID: id, TenantID: tenant, SiteID: site, BoxID: box.ID, DeviceID: see(i+1, sys.vendor, ""), Name: sys.name, Address: fmt.Sprintf("192.0.2.%d", n*60+i+1), Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: start}, "test"))
+			must(t, f.eng.CreateHost(ctx, store.Host{ID: id, TenantID: tenant, SiteID: site, BoxID: box.ID, DeviceID: see(i+1, sys.vendor, ""), Name: sys.name, NameTyped: true, Address: fmt.Sprintf("192.0.2.%d", n*60+i+1), Checks: []wire.CheckConfig{{Type: "icmp"}}, CreatedAt: start}, "test"))
 			for d := start; d.Before(now); d = d.AddDate(0, 0, 1) {
 				must(t, f.st.AddRollup(ctx, tenant, id, d, wire.CheckICMP, true, nil))
 			}

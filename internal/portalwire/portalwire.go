@@ -12,6 +12,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -116,6 +118,7 @@ const (
 	SiteSilent = "silent" // EX0 cannot see the site
 	SiteQuiet  = "quiet"  // it cannot, and that is fine right now
 	SiteSetup  = "setup"  // there is no box yet
+	SiteOff    = "off"    // there was one, and nobody watches any more
 )
 
 // Site is one location.
@@ -149,6 +152,7 @@ type Outage struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
 	Open bool      `json:"open"`
+	Lost bool      `json:"lost,omitempty"` // of open: nobody can tell right now whether it goes on
 	Secs int64     `json:"secs"`
 }
 
@@ -228,6 +232,16 @@ func Open(key ed25519.PublicKey, head, signature string) (Head, bool) {
 func (h Head) Fits(body []byte) bool {
 	sum := sha256.Sum256(body)
 	return len(body) == h.Len && string(sum[:]) == string(h.Sum)
+}
+
+// Host is what a portal is called in a head: the host of its address, with the port only
+// where it is not the usual one.
+func Host(u *url.URL) string {
+	host := strings.ToLower(u.Host)
+	if p := u.Port(); (u.Scheme == "https" && p == "443") || (u.Scheme == "http" && p == "80") {
+		return strings.TrimSuffix(host, ":"+p)
+	}
+	return host
 }
 
 // PublicKey reads the key as the console shows it.

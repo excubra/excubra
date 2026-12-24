@@ -180,6 +180,7 @@ var (
 	siteSigns = map[string]sign{
 		portalwire.SiteOK: {"ok", "check", "Alles läuft"}, portalwire.SiteDown: {"bad", "alert", "Ausfall"}, portalwire.SiteSilent: {"warn", "unplug", "Keine Verbindung"},
 		portalwire.SiteQuiet: {"calm", "moon", "Getrennt, wie geplant"}, portalwire.SiteSetup: {"calm", "hourglass", "Wird eingerichtet"},
+		portalwire.SiteOff: {"calm", "unplug", "Nicht überwacht"},
 	}
 )
 
@@ -317,7 +318,7 @@ func (s *Server) outages(site string, os []portalwire.Outage, stale bool) []outa
 	for _, o := range os {
 		v := outage{Name: o.Name, Site: site, When: o.From.In(s.Loc).Format("2.1., 15:04"), Length: length(o.Secs), from: o.From}
 		if o.Open {
-			v.Open = map[bool]string{false: "open", true: "old"}[stale]
+			v.Open = map[bool]string{false: "open", true: "old"}[stale || o.Lost]
 		}
 		out = append(out, v)
 	}
@@ -412,7 +413,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 	slices.SortStableFunc(d.Outages.List, func(a, b outage) int { return b.from.Compare(a.from) })
 	d.Outages.List = d.Outages.List[:min(5, len(d.Outages.List))]
 	d.Points, d.Signals = count{x.C.Shows.Points, x.C.Points, stale}, count{x.C.Shows.Signals, x.C.Signals, stale}
-	silent, setup, quiet := states[portalwire.SiteSilent], states[portalwire.SiteSetup], states[portalwire.SiteQuiet]
+	silent, setup, quiet, off := states[portalwire.SiteSilent], states[portalwire.SiteSetup], states[portalwire.SiteQuiet], states[portalwire.SiteOff]
 	known := states[portalwire.SiteOK] + states[portalwire.SiteDown]
 	switch {
 	case x.At.IsZero():
@@ -425,9 +426,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 		d.Sign, d.Lead = sign{"warn", "unplug", "Keine Verbindung zu " + many(silent, "Standort", "Standorten")}, "Solange sie fehlt, prüft dort niemand nach."
 	case setup == len(x.C.Sites):
 		d.Sign, d.Lead = sign{"calm", "hourglass", "Wird eingerichtet"}, "Sobald die erste EX0-Box läuft, steht hier mehr."
+	case off > 0 && off+setup == len(x.C.Sites):
+		d.Sign, d.Lead = signOf(siteSigns, portalwire.SiteOff), "Hier läuft gerade keine EX0-Box."
 	case quiet > 0:
 		d.Sign, d.Lead = sign{"calm", "moon", many(quiet, "Standort", "Standorte") + " getrennt, wie geplant"}, "Solange prüft dort niemand nach."
-	case known+setup < len(x.C.Sites): // a word this version does not know
+	case known+setup+off < len(x.C.Sites): // a word this version does not know
 		d.Sign, d.Lead = signOf(siteSigns, ""), "Mehr lässt sich gerade nicht sagen."
 	default:
 		d.Sign, d.Lead = all.sign(), many(all.systems, "System", "Systeme")+" im Blick."
@@ -436,6 +439,9 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 		}
 		if setup > 0 {
 			d.Lead += " " + many(setup, "Standort wird", "Standorte werden") + " noch eingerichtet."
+		}
+		if off > 0 {
+			d.Lead += " " + many(off, "Standort ist", "Standorte sind") + " nicht überwacht."
 		}
 	}
 	if x.C.Shows.Reports {

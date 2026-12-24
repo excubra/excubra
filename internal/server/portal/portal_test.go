@@ -39,6 +39,7 @@ type engine struct {
 	down  map[string]time.Time // hosts
 	boxes map[string]state.Box
 	held  string
+	off   string // the host that is outside its hours
 }
 
 func (e *engine) HostViews(ctx context.Context, tenantID string) ([]core.HostView, error) {
@@ -48,6 +49,12 @@ func (e *engine) HostViews(ctx context.Context, tenantID string) ([]core.HostVie
 		v := core.HostView{Host: h, State: state.Host{Observed: state.Up}}
 		if t, ok := e.down[h.ID]; ok {
 			v.State = state.Host{Observed: state.Down, DownSince: t}
+		}
+		if b := e.boxes[h.BoxID]; b.Status == state.Silent || b.LastHeartbeat.IsZero() {
+			v.Suppressed = "box_silent"
+		}
+		if h.ID == e.off {
+			v.State.Observed, v.Suppressed = state.Down, state.ByQuiet
 		}
 		out = append(out, v)
 	}
@@ -587,7 +594,7 @@ func TestNames(t *testing.T) {
 			names = append(names, d.Kind+" "+d.Name)
 		}
 		slices.Sort(names)
-		if m.Customer.Sites[1].Mobile != 6 || !slices.Equal(names, []string{"lap Apple", "prn BRN", "prn Brother", "q Gerät ohne Namen", "srv Datenserver", "srv NAS", "srv Supermicro", "srv host", "tel Gerät ohne Namen", "tel SEP"}) {
+		if m.Customer.Sites[1].Mobile != 6 || !slices.Equal(names, []string{"lap Apple", "prn BRN", "prn Brother", "q Gerät ohne Namen", "srv Datenserver", "srv NAS", "srv Supermicro", "srv host", "tel Gerät ohne Namen", "tel Snom"}) {
 			t.Errorf("%d phones, %q", m.Customer.Sites[1].Mobile, names)
 		}
 	}
@@ -610,15 +617,13 @@ func TestTwoBoxes(t *testing.T) {
 		"one is silent":                 {silent, runs, false, portalwire.SiteSilent},
 		"one is silent, one never was":  {silent, state.Box{}, false, portalwire.SiteSilent},
 		"the other way around, silence": {runs, silent, false, portalwire.SiteSilent},
+		"one is silent, the other sees": {runs, silent, true, portalwire.SiteDown},
 	} {
 		w.eng.boxes, w.eng.down = map[string]state.Box{"box_m": c.m, "box_z": c.z}, map[string]time.Time{}
 		if c.down {
 			w.eng.down["hst_srv"] = w.now.Add(-time.Hour)
 		}
-		tn, err := w.st.Tenant(ctx, "ten_m")
-		must(t, err)
-		x, err := w.svc.Extract(ctx, tn)
-		must(t, err)
+		x := w.extract()
 		if x.Sites[0].State != c.want {
 			t.Errorf("%s: %s, want %s", name, x.Sites[0].State, c.want)
 		}
@@ -659,6 +664,184 @@ func TestAnOutageOverTheNight(t *testing.T) {
 		}
 		if len(got) != 1 || got[0] != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func (w *world) extract() portalwire.Customer {
+	w.t.Helper()
+	tn, err := w.st.Tenant(context.Background(), "ten_m")
+	must(w.t, err)
+	c, err := w.svc.Extract(context.Background(), tn)
+	must(w.t, err)
+	return c
+}
+
+// happened is a transition of the server, or of another host.
+func (w *world) happened(host string, tp event.Type, occurred, since string) {
+	w.t.Helper()
+	at, from := w.at(occurred), w.at(since)
+	e := event.New(tp, at)
+	e.ID, e.TenantID, e.SiteID, e.HostID, e.BoxID, e.Since = "evt_"+host+string(tp)+occurred, "ten_m", "site_m", host, "box_m", &from
+	must(w.t, w.st.InsertEvent(context.Background(), e, []byte("{}"), nil, at))
+}
+
+func (w *world) officeHours() {
+	w.t.Helper()
+	wk, err := hours.Week{{Days: []int{1, 2, 3, 4, 5}, From: "07:00", To: "18:00"}}.Clean()
+	must(w.t, err)
+	must(w.t, w.st.SetHostHours(context.Background(), "hst_srv", wk))
+}
+
+// told is what a customer reads of the newest outage of the server.
+func (w *world) told(c portalwire.Customer) string {
+	os := c.Sites[0].Outages
+	o := os[slices.IndexFunc(os, func(o portalwire.Outage) bool { return o.Name == "Datenserver" })]
+	return fmt.Sprintf("%s %s - %s open %v lost %v, %d min", o.Name, o.From.In(w.loc).Format("2.1. 15:04"), o.To.In(w.loc).Format("2.1. 15:04"), o.Open, o.Lost, o.Secs/60)
+}
+
+// A computer somebody watches with one click has the name it gave itself, and that stays
+// here: in the list, in the outages and in the report.
+func TestAWatchedComputer(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
+	d, _, _, err := w.st.UpsertSighting(ctx, "ten_m", "site_m", wire.Sighting{IP: "192.0.2.150", MAC: "02:00:00:00:02:01", Vendor: "Dell Inc.", Hostname: "Kims-Laptop", LastSeen: w.now}, w.now)
+	must(t, err)
+	must(t, w.st.CreateHost(ctx, store.Host{ID: "hst_kim", TenantID: "ten_m", SiteID: "site_m", BoxID: "box_m", DeviceID: d.ID, Name: "Kims-Laptop", Address: "192.0.2.150", CreatedAt: w.at("2026-10-05 08:00")}))
+	must(t, w.st.AddRollup(ctx, "ten_m", "hst_kim", w.at("2026-11-12 10:00"), wire.CheckICMP, true, nil))
+	w.happened("hst_kim", event.HostDown, "2026-11-12 11:00", "2026-11-12 11:00")
+	w.happened("hst_kim", event.HostUp, "2026-11-12 12:00", "2026-11-12 12:00")
+	if _, all := w.round(); strings.Contains(all, "Kims") || strings.Count(all, `"Dell"`) < 4 {
+		t.Errorf("a name nobody typed: %s", all)
+	}
+	h, err := w.st.Host(ctx, "hst_kim")
+	must(t, err)
+	h.Name, h.NameTyped = "Empfang", true
+	must(t, w.st.UpdateHost(ctx, h))
+	must(t, w.svc.Again(ctx))
+	if _, all := w.round(); strings.Count(all, `"Empfang"`) < 4 {
+		t.Errorf("a name somebody typed: %s", all)
+	}
+}
+
+// Off over a weekend nobody works on: no minute of it is an outage.
+func TestTheDaysOfASystemWithHours(t *testing.T) {
+	w := newWorld(t)
+	w.officeHours()
+	w.happened("hst_srv", event.HostDown, "2026-11-20 16:03", "2026-11-20 16:00")
+	w.happened("hst_srv", event.HostUp, "2026-11-23 09:02", "2026-11-23 09:00")
+	c := w.extract()
+	first, err := time.Parse(time.DateOnly, c.From)
+	must(t, err)
+	var got []string
+	for _, s := range c.Sites[0].Systems {
+		for i, m := range s.Days {
+			if d := first.AddDate(0, 0, i).Format("2.1."); s.Name == "Datenserver" && m > 0 {
+				got = append(got, fmt.Sprintf("%s %d", d, m))
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"10.11. 60", "20.11. 120", "23.11. 120"}) {
+		t.Errorf("minutes by day: %q", got)
+	}
+}
+
+// It went down before it was meant to be off, and is off as planned by now; and one whose
+// box fell silent: nobody can say whether it still is down.
+func TestAnOutageNobodySeesTheEndOf(t *testing.T) {
+	w := newWorld(t)
+	w.officeHours()
+	w.happened("hst_srv", event.HostDown, "2026-12-03 17:03", "2026-12-03 17:00")
+	w.now, w.eng.off = w.at("2026-12-03 20:00"), "hst_srv"
+	w.eng.boxes["box_m"] = state.Box{LastHeartbeat: w.now}
+	if got := w.told(w.extract()); got != "Datenserver 3.12. 17:00 - 3.12. 18:00 open false lost false, 60 min" {
+		t.Errorf("after hours: %s", got)
+	}
+	w.now, w.eng.off, w.eng.down["hst_srv"] = w.at("2026-12-03 17:30"), "", w.at("2026-12-03 17:00")
+	w.eng.boxes["box_m"] = state.Box{LastHeartbeat: w.at("2026-12-03 17:10"), Status: state.Silent, SilentSince: w.at("2026-12-03 17:10")}
+	if got := w.told(w.extract()); got != "Datenserver 3.12. 17:00 - 3.12. 17:30 open true lost true, 30 min" {
+		t.Errorf("behind a silent box: %s", got)
+	}
+}
+
+// A maintenance held the word back: since when it is down stays the same from day to day.
+func TestAnOutageHeardOfLater(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	down := w.at("2026-12-01 08:00")
+	w.happened("hst_srv", event.HostDown, "2026-12-03 08:50", "2026-12-01 08:00")
+	w.eng.down["hst_srv"] = down
+	must(t, w.st.SaveHostState(ctx, state.Host{ID: "hst_srv", Observed: state.Down, Reported: state.Down, Since: down, DownSince: down}, w.now))
+	for i, at := range []string{"2026-12-03 09:00", "2026-12-04 09:00", "2026-12-05 09:00"} {
+		w.now = w.at(at)
+		w.eng.boxes["box_m"] = state.Box{LastHeartbeat: w.now}
+		must(t, w.st.AddRollup(ctx, "ten_m", "hst_srv", w.now.Add(-time.Hour), wire.CheckICMP, false, nil))
+		c := w.extract()
+		if got, want := w.told(c), fmt.Sprintf("Datenserver 1.12. 08:00 - %s open true lost false, %d min", w.now.Format("2.1. 15:04"), (49+24*i)*60); got != want {
+			t.Errorf("%s: %s, want %s", at, got, want)
+		}
+		if days := c.Sites[0].Systems[0].Days; days[historyDays-3-i] != 16*60 {
+			t.Errorf("%s: the first day has %d minutes", at, days[historyDays-3-i])
+		}
+	}
+}
+
+// Measured on one day and down for half of it is not 99 percent.
+func TestOnlyMeasuredDaysCount(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.st.CreateHost(ctx, store.Host{ID: "hst_new", TenantID: "ten_m", SiteID: "site_m", BoxID: "box_m", Name: "Selten", Address: "192.0.2.21", CreatedAt: w.at("2026-10-05 08:00")}))
+	must(t, w.st.AddRollup(ctx, "ten_m", "hst_new", w.at("2026-11-15 13:00"), wire.CheckICMP, true, nil))
+	w.happened("hst_new", event.HostDown, "2026-11-15 00:03", "2026-11-15 00:00")
+	w.happened("hst_new", event.HostUp, "2026-11-15 12:02", "2026-11-15 12:00")
+	for _, s := range w.extract().Sites[0].Systems {
+		if s.Name == "Selten" && (s.Up < 49.9 || s.Up > 50.1) {
+			t.Errorf("up %.2f %%", s.Up)
+		}
+	}
+}
+
+// The only box is gone: that is not the same as one to come.
+func TestNobodyWatchesAnyMore(t *testing.T) {
+	w := newWorld(t)
+	must(t, w.st.RevokeBox(context.Background(), "box_m", w.now))
+	delete(w.eng.boxes, "box_m")
+	if got := w.extract().Sites[0].State; got != portalwire.SiteOff {
+		t.Errorf("site %s", got)
+	}
+}
+
+// Nobody who looks today knows whether somebody looked in November: the report counts what
+// was found, for whoever booked it, and claims nothing else.
+func TestWhatAReportSaysOfSecurity(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
+	november := func() (out report.Monthly) {
+		t.Helper()
+		must(t, w.svc.Again(ctx))
+		ms, _ := w.round()
+		for _, m := range ms {
+			if m.Report != nil && m.Report.Month == "2026-11" {
+				must(t, json.Unmarshal(m.Report.Body, &out))
+				return out
+			}
+		}
+		t.Fatal("no report")
+		return out
+	}
+	if s := november().Security; s.AlertTotal != 0 || s.OpenTotal != 0 {
+		t.Errorf("nobody looks: %+v", s)
+	}
+	w.looked(time.Hour)
+	w.armed()
+	if s := november().Security; s.AlertTotal != 1 || s.OpenTotal != 1 {
+		t.Errorf("somebody does: %+v", s)
+	}
+}
+
+// The usual port is the same portal with it and without.
+func TestTheUsualPort(t *testing.T) {
+	for in, want := range map[string]string{"https://Portal.muster.example:443/": "https://portal.muster.example", "https://portal.muster.example:8443": "https://portal.muster.example:8443", "http://192.168.1.5:80": "http://192.168.1.5", "https://[2001:db8::5]:443": "https://[2001:db8::5]"} {
+		if got, err := Address(in); err != nil || got != want {
+			t.Errorf("%s: %q %v", in, got, err)
 		}
 	}
 }
@@ -768,4 +951,27 @@ func TestOneCustomerIsRefused(t *testing.T) {
 	}
 	w.d.refuse = ""
 	w.round()
+
+	// and one at whom the way ends: the next round begins behind them
+	got := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		var m portalwire.Message
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		if m.Customer != nil {
+			if got[m.Customer.ID]++; m.Customer.ID == "ten_x" {
+				rw.WriteHeader(http.StatusBadGateway)
+				return
+			}
+		}
+		_, _ = rw.Write([]byte(`{"accounts":[]}`))
+	}))
+	defer srv.Close()
+	must(t, w.st.SetSetting(ctx, settingURL, srv.URL))
+	must(t, w.svc.Again(ctx))
+	for range 4 {
+		w.svc.Round(ctx)
+	}
+	if got["ten_m"] == 0 {
+		t.Errorf("one customer ends every round: %v", got)
+	}
 }

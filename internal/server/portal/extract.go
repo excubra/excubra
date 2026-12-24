@@ -14,6 +14,7 @@ import (
 	"github.com/excubra/excubra/internal/server/booking"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/devkind"
+	"github.com/excubra/excubra/internal/server/hours"
 	"github.com/excubra/excubra/internal/server/report"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
@@ -113,10 +114,11 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 	if err != nil {
 		return out, false, err
 	}
-	boxNames, outpost := map[string]bool{}, false
+	boxNames, outpost, gone := map[string]bool{}, false, false
 	for _, b := range boxes {
 		switch {
 		case b.RevokedAt != nil:
+			gone = gone || b.Role != store.RoleOutpost
 			continue
 		case b.Role == store.RoleOutpost:
 			outpost = true
@@ -128,38 +130,42 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 			out.State, out.Since = state, since
 		}
 	}
-	if len(boxNames) == 0 && outpost {
-		return out, false, nil
+	if len(boxNames) == 0 {
+		if outpost {
+			return out, false, nil
+		}
+		if gone {
+			out.State = portalwire.SiteOff
+		}
 	}
 
 	devices, err := s.Store.Devices(ctx, st.TenantID, st.ID, time.Time{})
 	if err != nil {
 		return out, false, err
 	}
-	kinds, watched := map[string]string{}, map[string]string{}
+	kinds, watched, byID := map[string]string{}, map[string]string{}, map[string]store.Device{}
 	for _, d := range devices {
-		kinds[d.ID] = devkind.Classify(d.Vendor, d.Hostname, boxNames)
+		kinds[d.ID], byID[d.ID] = devkind.Classify(d.Vendor, d.Hostname, boxNames), d
 	}
-	past := h.sites[st.ID]
+	past, class := h.sites[st.ID], map[string]string{}
 	for _, v := range views {
 		if v.SiteID != st.ID {
 			continue
 		}
-		sys := portalwire.System{Name: plain(v.Name, "System ohne Namen"), Kind: first(kinds[v.DeviceID], "q"), State: v.Class(), Hours: v.Hours.Text(), Days: past.days[v.ID]}
+		name := plain(devkind.HostOutside(v.Host, byID[v.DeviceID]), "")
+		sys := portalwire.System{Name: first(name, noSystem), Kind: first(kinds[v.DeviceID], "q"), State: v.Class(), Hours: v.Hours.Text(), Days: past.days[v.ID]}
 		if sys.Days == nil {
 			sys.Days = never()
 		}
 		if up, ok := past.up[v.ID]; ok {
 			sys.Up, sys.Seen = up, true
 		}
-		if sys.State == "down" {
+		if class[v.ID] = sys.State; sys.State == "down" { // seen by a box that speaks, whatever another one does
 			sys.Since = when(v.State.DownSince)
-			if out.State == portalwire.SiteOK {
-				out.State = portalwire.SiteDown
-			}
+			out.State, out.Since = portalwire.SiteDown, nil
 		}
 		if v.DeviceID != "" {
-			watched[v.DeviceID] = sys.Name
+			watched[v.DeviceID] = name
 		}
 		out.Systems = append(out.Systems, sys)
 	}
@@ -172,6 +178,17 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 		}
 		return cmp.Or(cmp.Compare(down(a), down(b)), strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
+	for i := range past.outages {
+		// What is off as planned by now is no outage any more, and of what nobody can check
+		// nobody knows whether it still is one.
+		o := &past.outages[i]
+		switch class[o.id] {
+		case "quiet", "maint":
+			o.Open = false
+		case "suppressed", "unknown":
+			o.Lost = o.Open
+		}
+	}
 	out.Outages, out.Silences = newest(past.outages), newest(past.silences)
 	if withDevices {
 		out.Devices, out.Mobile = inventory(devices, kinds, watched)
@@ -198,8 +215,8 @@ func (s *Service) box(b store.Box) (string, *time.Time) {
 }
 
 // inventory is what stands in the network. Phones and tablets belong to people and are only
-// counted. What a computer calls itself often names a person too: of it and of whatever
-// nobody can place, only the maker goes out, until a technician gives it a name.
+// counted. What a computer calls itself often names a person too: of it, of a telephone and
+// of whatever nobody can place, only the maker goes out, until a technician gives it a name.
 func inventory(devices []store.Device, kinds, watched map[string]string) (out []portalwire.Device, mobile int) {
 	out = []portalwire.Device{}
 	for _, d := range devices {
@@ -216,20 +233,16 @@ func inventory(devices []store.Device, kinds, watched map[string]string) (out []
 			continue
 		}
 		vendor := plain(devkind.Vendor(d.Vendor), "")
-		name := watched[d.ID]
-		if name == "" {
-			name = first(vendor, "Gerät ohne Namen")
-			if devkind.OfTheHouse(kind, d.Vendor) {
-				name = plain(devkind.Name(d), name)
-			}
-		}
-		out = append(out, portalwire.Device{Name: name, Kind: kind, Vendor: vendor})
+		out = append(out, portalwire.Device{Name: first(watched[d.ID], plain(devkind.Outside(d), ""), vendor, "Gerät ohne Namen"), Kind: kind, Vendor: vendor})
 	}
 	slices.SortStableFunc(out, func(a, b portalwire.Device) int {
 		return cmp.Or(cmp.Compare(devkind.Index(a.Kind), devkind.Index(b.Kind)), strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
 	return out[:min(len(out), maxDevices)], mobile
 }
+
+// noSystem is what something watched is called while nobody gave it a name that may leave.
+const noSystem = "System ohne Namen"
 
 // plain is a name as it may leave the house, or what to say in its place.
 func plain(name, instead string) string {
@@ -296,6 +309,14 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 	y, m, d := now.In(s.Loc).Date()
 	day := func(n int) time.Time { return time.Date(y, m, d+n, 0, 0, 0, 0, s.Loc) } // days are not 24 hours long
 	from, yesterday := day(1-historyDays), day(-1)
+	hosts, err := s.Store.Hosts(ctx, tenantID, "")
+	if err != nil {
+		return history{}, err
+	}
+	byID := map[string]store.Host{}
+	for _, h := range hosts {
+		byID[h.ID] = h
+	}
 
 	old, ok := s.past[tenantID]
 	if !ok || !old.until.Equal(yesterday) {
@@ -326,8 +347,8 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 	}
 
 	h := history{first: from, sites: map[string]siteHistory{}}
-	watched, down := map[string]time.Duration{}, map[string]time.Duration{}
-	for _, r := range []report.Monthly{old.report, recent} {
+	down := map[string][]time.Duration{}
+	for part, r := range []report.Monthly{old.report, recent} {
 		for _, a := range r.Security.Alerts {
 			if a.At.After(now.AddDate(0, 0, -signalDays)) {
 				h.signals++
@@ -339,10 +360,6 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 				sh = siteHistory{days: map[string][]int{}, up: map[string]float64{}}
 			}
 			for _, host := range site.Hosts {
-				if host.Measured {
-					watched[host.ID] += host.Watched.Std()
-					down[host.ID] += host.Down.Std()
-				}
 				if sh.days[host.ID] == nil {
 					sh.days[host.ID] = never()
 					for i, on := range measured[host.ID] {
@@ -352,21 +369,46 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 					}
 				}
 			}
+			if part == 1 {
+				for i := range site.Outages {
+					s.whole(&site.Outages[i], sh.outages, byID[site.Outages[i].ID].Hours, from)
+				}
+				for i := range site.Silences {
+					s.whole(&site.Silences[i], sh.silences, nil, from)
+				}
+			}
 			for _, o := range site.Outages {
-				spread(sh.days[o.ID], o, day)
+				if down[o.ID] == nil {
+					down[o.ID] = make([]time.Duration, historyDays)
+				}
+				s.spread(sh.days[o.ID], down[o.ID], o, byID[o.ID].Hours, day)
 			}
 			sh.outages = join(sh.outages, site.Outages)
 			for i := range site.Silences {
-				site.Silences[i].Name = report.NoName
+				site.Silences[i].Outside = report.NoName
 			}
 			sh.silences = join(sh.silences, site.Silences)
 			h.sites[site.ID] = sh
 		}
 	}
 	for _, sh := range h.sites {
-		for id := range sh.days {
-			if watched[id] > 0 {
-				sh.up[id] = report.Uptime(watched[id], down[id])
+		for id, days := range sh.days {
+			// only days on which something was measured count, for as long as the system was there
+			var watched, out time.Duration
+			for i, m := range days {
+				first, last := latest(day(1-historyDays+i), byID[id].CreatedAt), earliest(day(2-historyDays+i), now)
+				if m < 0 || !first.Before(last) {
+					continue
+				}
+				if _, _, d, ok := byID[id].Hours.Clip(first, last, s.Loc); ok {
+					watched += d
+				}
+				if down[id] != nil {
+					out += down[id][i]
+				}
+			}
+			if watched > 0 {
+				sh.up[id] = report.Uptime(watched, out)
 			}
 		}
 	}
@@ -390,18 +432,42 @@ func (s *Service) measured(ctx context.Context, tenantID string, into map[string
 	return nil
 }
 
-// spread adds an outage to the days it lasted, in minutes begun.
-func spread(days []int, o report.Outage, day func(int) time.Time) {
+func latest(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// whole gives an outage back its beginning, if that lies before the stretch it was read in
+// and the stretch before knows nothing of it: a maintenance held the word back, say.
+func (s *Service) whole(o *report.Outage, before []spell, wk hours.Week, first time.Time) {
+	if !o.Early || o.Began.IsZero() || !o.Began.Before(o.From) || slices.ContainsFunc(before, func(p spell) bool { return p.Open && p.id == o.ID }) {
+		return
+	}
+	if from, _, d, ok := wk.Clip(latest(o.Began, first), o.To, s.Loc); ok {
+		o.From, o.Duration, o.Early = from, report.D(d), false
+	}
+}
+
+// spread adds an outage to the days it lasted, in minutes begun; what lies outside the
+// hours of the system is no part of it.
+func (s *Service) spread(days []int, down []time.Duration, o report.Outage, wk hours.Week, day func(int) time.Time) {
 	for i := range days {
-		from, to := day(1-historyDays+i), day(2-historyDays+i)
-		if o.From.After(from) {
-			from = o.From
+		from, to := latest(day(1-historyDays+i), o.From), earliest(day(2-historyDays+i), o.To)
+		if !from.Before(to) {
+			continue
 		}
-		if o.To.Before(to) {
-			to = o.To
-		}
-		if d := to.Sub(from); d > 0 {
+		if _, _, d, ok := wk.Clip(from, to, s.Loc); ok && d > 0 {
 			days[i] = max(days[i], 0) + int((d+time.Minute-1)/time.Minute)
+			down[i] += d
 		}
 	}
 }
@@ -412,7 +478,7 @@ func spread(days []int, o report.Outage, day func(int) time.Time) {
 func join(have []spell, more []report.Outage) []spell {
 	before := len(have)
 	for _, o := range more {
-		n := spell{portalwire.Outage{Name: plain(o.Name, "System ohne Namen"), From: o.From.UTC().Truncate(time.Second), To: o.To.UTC().Truncate(time.Second), Open: o.Open, Secs: int64(o.Duration)}, o.ID}
+		n := spell{portalwire.Outage{Name: plain(o.Outside, noSystem), From: o.From.UTC().Truncate(time.Second), To: o.To.UTC().Truncate(time.Second), Open: o.Open, Secs: int64(o.Duration)}, o.ID}
 		if o.Early {
 			if i := slices.IndexFunc(have[:before], func(p spell) bool { return p.Open && p.id == n.id }); i >= 0 {
 				have[i].To, have[i].Open, have[i].Secs = n.To, n.Open, have[i].Secs+n.Secs

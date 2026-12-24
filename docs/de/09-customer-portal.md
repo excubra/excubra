@@ -12,8 +12,10 @@ abfragen und nichts auslösen ([ADR-0037](../adr/0037-customers-look-at-an-extra
 | Monatsberichte als PDF | Notizen der Technik, Einschätzungen der KI |
 | sein Paket und was davon läuft | andere Kunden |
 
-Einen Namen haben dort nur Geräte des Hauses (Server, Netzwerk, Drucker, Telefone) und was die Technik
-selbst benannt hat. Wie sich ein Computer selbst nennt, etwa „Annas-MacBook“, bleibt hier.
+Einen Namen haben dort Firewalls, Netzwerk, Server und Drucker und alles, was die Technik selbst benannt
+hat. Wie sich ein Computer oder ein Telefon selbst nennt, etwa „Annas-MacBook“, bleibt hier, auch wenn er
+überwacht wird. Heißt ein System im Portal nur „Dell“ oder „System ohne Namen“: in der Konsole einen Namen
+eintragen und speichern.
 
 Die Liste der Schwachstellen bleibt im Haus, weil sie einem Angreifer zeigt, wo er ansetzen kann. Der
 Kunde bekommt sie im Gespräch, als Präventionsliste.

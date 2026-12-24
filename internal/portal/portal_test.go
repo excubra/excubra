@@ -378,6 +378,8 @@ func TestWhatIsSaid(t *testing.T) {
 		"cut off as planned":    {[]portalwire.Site{site("quiet", "suppressed"), site("ok", "up")}, "calm|1 Standort getrennt, wie geplant|Solange prüft dort niemand nach."},
 		"no line":               {[]portalwire.Site{site("silent", "up"), site("ok", "up")}, "warn|Keine Verbindung zu 1 Standort|Solange sie fehlt, prüft dort niemand nach."},
 		"an outage":             {[]portalwire.Site{site("down", "down", "up"), site("silent", "up")}, "bad|1 System ausgefallen|Wir sehen den Ausfall auch."},
+		"nobody watches":        {[]portalwire.Site{site("off", "suppressed")}, "calm|Nicht überwacht|Hier läuft gerade keine EX0-Box."},
+		"nobody watches one":    {[]portalwire.Site{site("off", "suppressed"), site("ok", "up")}, "ok|Alles läuft|1 System im Blick. 1 Standort ist nicht überwacht."},
 		"a site of tomorrow":    {[]portalwire.Site{site("frozen", "up")}, "calm|unbekannt|Mehr lässt sich gerade nicht sagen."},
 		"no site":               {nil, "calm|Wird eingerichtet|Sobald die erste EX0-Box läuft, steht hier mehr."},
 	} {
@@ -725,6 +727,34 @@ func TestBusy(t *testing.T) {
 	}
 }
 
+// A right password alone counts as a try until the code was right too: each costs a hash.
+// And whoever was here before has tries of their own, whatever happens in the next room.
+func TestTriesNextDoor(t *testing.T) {
+	f := newFixture(t)
+	f.fill()
+	kim, sasha := f.browser("192.0.2.10"), f.browser("192.0.2.10")
+	secret := kim.setUp(kimsCode)
+	sasha.setUp(sashas)
+	f.now = f.now.Add(time.Minute)
+	for name, b := range map[string]*browser{"without a mark": f.browser("192.0.2.10"), "with one": sasha} {
+		for i := range triesPerAddress + 1 {
+			a := b.send("/anmelden", "mail", "sasha@beispiel.example", "password", password)
+			if want := map[bool]int{true: http.StatusSeeOther, false: http.StatusTooManyRequests}[i < triesPerAddress]; a.status != want {
+				t.Fatalf("%s, right password %d without a code: %d, want %d", name, i+1, a.status, want)
+			}
+		}
+	}
+	if a := kim.signIn("kim@muster.example", password, secret); a.to != "/" {
+		t.Errorf("Kim, in the same office: %d %s", a.status, a.body)
+	}
+	for range 2 * triesPerAddress { // who gets it right is not counted
+		f.now = f.now.Add(30 * time.Second)
+		if a := kim.signIn("kim@muster.example", password, secret); a.to != "/" {
+			t.Fatalf("again: %d %s", a.status, a.body)
+		}
+	}
+}
+
 // Without word from the proxy of who asks, everybody would be one; and past it comes nobody.
 func TestTheProxy(t *testing.T) {
 	f := newFixture(t)
@@ -826,6 +856,9 @@ func TestConfig(t *testing.T) {
 		"behind a proxy here":      {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080"}, true},
 		"behind a proxy elsewhere": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "192.168.1.5:8080", "EXCUBRA_PORTAL_PROXY": "192.168.1.9, 10.0.0.0/8"}, true},
 		"behind nobody knows whom": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "192.168.1.5:8080"}, false},
+		"behind a proxy, mapped":   {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080", "EXCUBRA_PORTAL_PROXY": "::ffff:192.168.1.9"}, true},
+		"behind a zone":            {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080", "EXCUBRA_PORTAL_PROXY": "fe80::1%eth0"}, false},
+		"a proxy for nothing":      {map[string]string{"EXCUBRA_PORTAL_PROXY": "192.168.1.9"}, false},
 		"behind a word":            {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "127.0.0.1:8080", "EXCUBRA_PORTAL_PROXY": "caddy"}, false},
 		"no encryption in public":  {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": "203.0.113.5:80"}, false},
 		"no encryption everywhere": {map[string]string{"EXCUBRA_PORTAL_TLS": "off", "EXCUBRA_PORTAL_LISTEN": ":80"}, false},

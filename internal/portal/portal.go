@@ -61,7 +61,7 @@ func New(db *DB, key ed25519.PublicKey, address string, loc *time.Location, log 
 	if err != nil {
 		return nil, err
 	}
-	return &Server{DB: db, Key: key, Host: strings.ToLower(u.Host), Secure: u.Scheme == "https", Loc: loc, Log: log, Now: time.Now,
+	return &Server{DB: db, Key: key, Host: portalwire.Host(u), Secure: u.Scheme == "https", Loc: loc, Log: log, Now: time.Now,
 		guessed: brake.Tries{For: time.Hour}, hashing: newLane(min(hashesAtOnce, runtime.NumCPU())), known: newLane(1)}, nil
 }
 

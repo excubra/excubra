@@ -53,6 +53,7 @@ type step struct {
 	Account  string
 	Password string // the hash it was checked against; a new password ends the sign-in
 	Wrong    int
+	Back     func() // takes the try with the password off the count
 }
 
 // setup is an invitation on its way. Nothing is stored until the first code was right.
@@ -156,10 +157,24 @@ func (s *Server) visitor(r *http.Request) (visitor, error) {
 
 // ---- checking -------------------------------------------------------------------------------
 
-// try counts a try by where it comes from, before anybody knows how it ends. back takes it
-// off the count again: it ended well, or nobody got to look at it.
+// mark is what a browser carries in which somebody signed in here before, "" if it has none.
+func (s *Server) mark(r *http.Request) string {
+	if b := s.kept(r, cookieBrowser); b != "" && s.DB.KnownBrowser(r.Context(), b, "", s.Now()) {
+		return b
+	}
+	return ""
+}
+
+// try counts a try by where it comes from, before anybody knows how it ends. One of a
+// browser that was here before counts for that browser alone, so that nobody next to it
+// uses up its tries. back takes it off the count again: it ended well, or nobody got to
+// look at it.
 func (s *Server) try(r *http.Request) (back func(), ok bool) {
-	near, site, now := brake.Network(s.clientIP(r)), brake.Site(s.clientIP(r)), s.Now()
+	now := s.Now()
+	if b := s.mark(r); b != "" {
+		return func() { s.tries.GiveBack(b) }, s.tries.Take(b, now) <= triesPerAddress
+	}
+	near, site := brake.Network(s.clientIP(r)), brake.Site(s.clientIP(r))
 	ok = s.tries.Take(near, now) <= triesPerAddress
 	if site != "" && s.tries.Take(site, now) > triesPerSite {
 		ok = false
@@ -182,7 +197,7 @@ func newLane(atOnce int) lane {
 // which nobody else can fill.
 func (s *Server) slot(r *http.Request) (done func(), ok bool) {
 	l := s.hashing
-	if b := s.kept(r, cookieBrowser); b != "" && s.DB.KnownBrowser(r.Context(), b, "", s.Now()) {
+	if s.mark(r) != "" {
 		l = s.known
 	}
 	select {
@@ -305,9 +320,10 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		again(http.StatusOK, msgFailed)
 		return
 	}
-	back()
+	// The try stays counted until the code was right too: a right password alone, again and
+	// again, keeps the processor just as busy.
 	raw, now := id.Secret(32), s.Now()
-	s.steps.Put(hashOf(raw), step{Account: a.ID, Password: a.Password}, now, now.Add(pendingFor))
+	s.steps.Put(hashOf(raw), step{Account: a.ID, Password: a.Password, Back: back}, now, now.Add(pendingFor))
 	s.cookie(w, cookieStep, raw, pendingFor)
 	http.Redirect(w, r, "/anmelden/code", http.StatusSeeOther)
 }
@@ -362,6 +378,7 @@ func (s *Server) codeSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back()
+	p.Back()
 	s.steps.Drop(key)
 	s.cookie(w, cookieStep, "", 0)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
