@@ -52,3 +52,33 @@ func TestInTheClearOnlyAtHome(t *testing.T) {
 		t.Fatalf("to the internet: %v", err)
 	}
 }
+
+// What must not leave the house does not, encrypted or not, by number or by name, and not
+// by the proxy the machine is set to use.
+func TestOnlyAtHome(t *testing.T) {
+	proxied := false
+	proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxied = true }))
+	defer proxy.Close()
+	t.Setenv("HTTPS_PROXY", proxy.URL)
+	t.Setenv("HTTP_PROXY", proxy.URL)
+	c := &http.Client{Transport: Only(), Timeout: 5 * time.Second}
+	here := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer here.Close()
+	resp, err := c.Get(here.URL)
+	if err != nil {
+		t.Fatalf("to a server of our own: %v", err)
+	}
+	_ = resp.Body.Close()
+	for _, u := range []string{"http://198.51.100.7/v1", "https://198.51.100.7/v1", "https://[2001:db8::1]/v1", "https://[::ffff:198.51.100.7]/v1", "http://169.254.169.254/v1"} {
+		resp, err := c.Get(u)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		if !errors.Is(err, ErrOutside) {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	if proxied {
+		t.Fatal("a proxy was asked")
+	}
+}

@@ -7,7 +7,12 @@ package ai
 //
 //	EX0_EVAL_KEY=… go test -tags aieval ./internal/server/ai -run Eval -v -timeout 30m
 //
-// EX0_EVAL_MODEL takes another model, EX0_EVAL_RUNS repeats every case. Without a key it
+// EX0_EVAL_MODEL takes another model, EX0_EVAL_RUNS repeats every case. A model in the house
+// (ADR-0036) is tried the way it is asked in earnest, one case after the other:
+//
+//	EX0_EVAL_URL=http://127.0.0.1:11434 EX0_EVAL_MODEL=… go test -tags aieval ./internal/server/ai -run Eval -v -timeout 3h
+//
+// with EX0_EVAL_CONTEXT and EX0_EVAL_EFFORT as in the settings. Without key and address it
 // works through a folder: EX0_EVAL_DIR=… writes what would be sent (01.json, and the
 // instructions as prompt.txt), somebody lets a model answer (01.answer.json), and the
 // next run reads the answers. The numbers give nothing away about what is expected.
@@ -325,11 +330,15 @@ func (p folderProvider) Complete(_ context.Context, req Request) (Response, erro
 func TestEvalLiveVerdicts(t *testing.T) {
 	model := firstNonEmpty(os.Getenv("EX0_EVAL_MODEL"), DefaultLiveModel)
 	runs, _ := strconv.Atoi(os.Getenv("EX0_EVAL_RUNS"))
-	key, dir := os.Getenv("EX0_EVAL_KEY"), os.Getenv("EX0_EVAL_DIR")
-	if key == "" && dir == "" {
-		t.Skip("set EX0_EVAL_KEY or EX0_EVAL_DIR")
+	key, dir, house := os.Getenv("EX0_EVAL_KEY"), os.Getenv("EX0_EVAL_DIR"), os.Getenv("EX0_EVAL_URL")
+	if key == "" && dir == "" && house == "" {
+		t.Skip("set EX0_EVAL_KEY, EX0_EVAL_URL or EX0_EVAL_DIR")
 	}
+	size, _ := strconv.Atoi(firstNonEmpty(os.Getenv("EX0_EVAL_CONTEXT"), strconv.Itoa(DefaultHouseContext)))
 	slots := make(chan struct{}, 6)
+	if house != "" {
+		slots = make(chan struct{}, houseParallel)
+	}
 	for i, cs := range evalCases {
 		for run := range max(runs, 1) {
 			t.Run(fmt.Sprintf("%s/%d", cs.name, run+1), func(t *testing.T) {
@@ -338,6 +347,13 @@ func TestEvalLiveVerdicts(t *testing.T) {
 				var p Provider = folderProvider{dir: dir, nr: fmt.Sprintf("%02d", i+1)}
 				if key != "" {
 					p = &Anthropic{URL: DefaultAnthropicURL, Key: key, Mdl: model, Fallback: true}
+				}
+				room := 0
+				if house != "" {
+					must(t, c.s.SaveHouse(t.Context(), HouseSettings{URL: house, Model: model, Context: size, Effort: os.Getenv("EX0_EVAL_EFFORT")}, ""))
+					b, err := c.s.houseBackend(t.Context())
+					must(t, err)
+					p, room = b, b.room
 				}
 				c.office()
 				cs.do(c)
@@ -351,7 +367,11 @@ func TestEvalLiveVerdicts(t *testing.T) {
 				must(t, err)
 				pk, refs := c.s.livePacket(t.Context(), site, fs)
 				user, _ := json.MarshalIndent(pk, "", " ")
-				res, err := p.Complete(t.Context(), Request{System: livePrompt, User: string(user), MaxTokens: maxTokens})
+				if room > 0 {
+					user, err = fitLive(&pk, room)
+					must(t, err)
+				}
+				res, err := p.Complete(t.Context(), Request{System: livePrompt, User: string(user), MaxTokens: maxTokens, Schema: verdictSchema})
 				if errors.Is(err, errNotAnswered) {
 					t.Skip(err)
 				}
@@ -363,7 +383,7 @@ func TestEvalLiveVerdicts(t *testing.T) {
 					t.Fatalf("%v: %s", err, res.Text)
 				}
 				said, _ := json.MarshalIndent(v, "", " ")
-				t.Logf("%s in %s (%d out)\n%s", v.Verdict, time.Since(real).Round(time.Second), res.OutputTokens, said)
+				t.Logf("%s in %s (%d bytes, %d tokens in, %d out)\n%s", v.Verdict, time.Since(real).Round(time.Second), len(livePrompt)+len(user), res.InputTokens, res.OutputTokens, said)
 				if !slices.Contains(cs.want, v.Verdict) {
 					t.Errorf("said %q, want %v", v.Verdict, cs.want)
 				}

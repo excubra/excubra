@@ -478,38 +478,42 @@ func TestAIOffMeansNoAnswer(t *testing.T) {
 		t.Fatal("refused means not created")
 	}
 
-	// the overview names the silent customer and nothing else about it
-	raw, err := r.s.call(ctx, "ex0_overview", nil)
-	must(t, err)
-	if !strings.Contains(raw, "Stille GmbH") || !strings.Contains(raw, "site_halle") || strings.Contains(raw, "box_still") || strings.Contains(raw, "192.168.30") {
-		t.Fatalf("overview about a tenant with AI off: name and sites, no box, no network: %s", raw)
-	}
-	// every tool about the tenant or its site is refused, set-up included
-	for name, args := range map[string]map[string]any{
-		"ex0_site":             {"site_id": "site_halle"},
-		"ex0_devices":          {"site_id": "site_halle"},
-		"ex0_findings":         {"site_id": "site_halle"},
-		"ex0_events":           {"tenant_id": "ten_still"},
-		"ex0_briefs":           {"site_id": "site_halle"},
-		"ex0_create_site":      {"tenant_id": "ten_still", "slug": "lager", "name": "Lager"},
-		"ex0_new_box":          {"site_id": "site_halle"},
-		"ex0_rollout_status":   {"site_id": "site_halle"},
-		"ex0_site_lan":         {"site_id": "site_halle"},
-		"ex0_customer_vpn":     {"site_id": "site_halle", "management_url": "https://still.vpn.example.test", "setup_key": "0123456789abcdef0123"},
-		"ex0_watch_suggestion": {"site_id": "site_halle"},
-		"ex0_watch":            {"site_id": "site_halle", "suggested": true},
-		"ex0_site_scan":        {"site_id": "site_halle", "on": true, "consent": "Herr Still am 09.11.2026 per Mail"},
-	} {
-		r.fails(name, args, "KI-Auswertung ist aus")
-	}
-	if sites, _ := r.st.Sites(ctx, "ten_still"); len(sites) != 1 {
-		t.Fatalf("refused means nothing was made: %+v", sites)
-	}
-	// over all sites, the silent customer's findings stay out
-	all, err := r.s.call(ctx, "ex0_findings", map[string]any{})
-	must(t, err)
-	if strings.Contains(all, "ten_still") {
-		t.Fatalf("findings over all sites must not carry the silent tenant: %s", all)
+	// off, and read by the model in the house only (ADR-0036): to a session that is the same no
+	for scope, says := range map[string]string{store.AIScopeOff: "KI-Auswertung ist aus", store.AIScopeLocal: "KI-Auswertung nur lokal"} {
+		must(t, r.st.SetTenantAI(ctx, "ten_still", scope))
+		// the overview names the silent customer and nothing else about it
+		raw, err := r.s.call(ctx, "ex0_overview", nil)
+		must(t, err)
+		if !strings.Contains(raw, "Stille GmbH") || !strings.Contains(raw, "site_halle") || strings.Contains(raw, "box_still") || strings.Contains(raw, "192.168.30") {
+			t.Fatalf("overview about a tenant with AI off: name and sites, no box, no network: %s", raw)
+		}
+		// every tool about the tenant or its site is refused, set-up included
+		for name, args := range map[string]map[string]any{
+			"ex0_site":             {"site_id": "site_halle"},
+			"ex0_devices":          {"site_id": "site_halle"},
+			"ex0_findings":         {"site_id": "site_halle"},
+			"ex0_events":           {"tenant_id": "ten_still"},
+			"ex0_briefs":           {"site_id": "site_halle"},
+			"ex0_create_site":      {"tenant_id": "ten_still", "slug": "lager", "name": "Lager"},
+			"ex0_new_box":          {"site_id": "site_halle"},
+			"ex0_rollout_status":   {"site_id": "site_halle"},
+			"ex0_site_lan":         {"site_id": "site_halle"},
+			"ex0_customer_vpn":     {"site_id": "site_halle", "management_url": "https://still.vpn.example.test", "setup_key": "0123456789abcdef0123"},
+			"ex0_watch_suggestion": {"site_id": "site_halle"},
+			"ex0_watch":            {"site_id": "site_halle", "suggested": true},
+			"ex0_site_scan":        {"site_id": "site_halle", "on": true, "consent": "Herr Still am 09.11.2026 per Mail"},
+		} {
+			r.fails(name, args, says)
+		}
+		if sites, _ := r.st.Sites(ctx, "ten_still"); len(sites) != 1 {
+			t.Fatalf("refused means nothing was made: %+v", sites)
+		}
+		// over all sites, the silent customer's findings stay out
+		all, err := r.s.call(ctx, "ex0_findings", map[string]any{})
+		must(t, err)
+		if strings.Contains(all, "ten_still") {
+			t.Fatalf("findings over all sites must not carry the silent tenant: %s", all)
+		}
 	}
 }
 
