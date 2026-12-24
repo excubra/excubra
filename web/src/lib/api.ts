@@ -119,7 +119,7 @@ export interface SystemInfo {
 }
 /** The server's verdict on it; `points` says what a person should look at. */
 export interface BoxHealth { state: "ok" | "attention" | "unknown"; points: { key: string; text: string; since?: string }[]; support_until?: string }
-export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string; AILive?: boolean }
+export interface Tenant { ID: string; Name: string; CreatedAt: string; AIScope?: string; AILive?: boolean; Package?: string; Portal?: boolean }
 export interface Site {
   ID: string; TenantID: string; Name: string; CreatedAt: string
   ScanEnabled?: boolean; CanaryEnabled?: boolean; DNSEnabled?: boolean; DNSBlock?: boolean; DNSUpstreams?: string[] | null; SyslogEnabled?: boolean
@@ -163,7 +163,13 @@ export interface Attention { kind: string; since: string; tenant: string; tenant
 export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; boxesHeld: number; hosts: number; up: number; down: number; quiet: number; devices: number; attention: number }
 /** Who reads a customer: nobody, the model on our own hardware, or the provider (ADR-0036). */
 export type AIScope = "off" | "local" | "facts"
-export interface TenantDetail { models: Record<"local" | "facts", boolean>; tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null }
+export interface TenantDetail { models: Record<"local" | "facts", boolean>; tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null; booked: Booked | null; packages: { id: string; name: string }[] }
+/** Something EX0 does that can be part of a package (ADR-0037). */
+export interface BookFunction { id: string; label: string; what: string }
+/** What a customer booked, and whether each part runs: everywhere, at some sites, not at all, or done by people. */
+export interface Booked { id: string; name: string; functions: (BookFunction & { state: "on" | "part" | "off" | "service"; sites?: number; of?: number })[]; extras: string[] }
+export interface BookPackage { id: string; name: string; functions: string[]; extras?: string[]; customers: number }
+export interface PackagesData { packages: BookPackage[]; functions: BookFunction[] }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean
   Kind: string; KindLabel: string; Name: string; Monitored: boolean; HostID: string; IsUplink: boolean; StateClass: string; StateLabel: string; IsBox: boolean; Text: string

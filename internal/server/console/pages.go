@@ -11,6 +11,7 @@ import (
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/devkind"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -77,102 +78,16 @@ func (s *Server) navCounts(ctx context.Context) navCounts {
 
 // ---- device kinds --------------------------------------------------------------------
 
-// devKind groups inventory devices by what they are, from the OUI vendor and the name
-// the device announces. Key doubles as the icon id in static/icons.svg.
-type devKind struct{ Key, Label string }
+type devKind = devkind.Kind
 
-var devKinds = []devKind{
-	{"fw", "Firewall"}, {"rt", "Netzwerk"}, {"srv", "Server"}, {"vm", "VM"}, {"tel", "Telefonie"},
-	{"prn", "Drucker"}, {"lap", "Client"}, {"mob", "Mobil"}, {"box", "EX0-Box"}, {"wan", "Internet-Adresse"}, {"app", "Anwendung"}, {"q", "Unbekannt"},
-}
+var devKinds = devkind.All
 
-func kindLabel(key string) string {
-	for _, k := range devKinds {
-		if k.Key == key {
-			return k.Label
-		}
-	}
-	return "Unbekannt"
-}
-
-var vendorKinds = []struct{ match, kind string }{
-	{"fortinet", "fw"}, {"sophos", "fw"}, {"watchguard", "fw"}, {"palo alto", "fw"}, {"sonicwall", "fw"}, {"securepoint", "fw"},
-	{"avm", "rt"}, {"fritz", "rt"}, {"tp-link", "rt"}, {"netgear", "rt"}, {"ubiquiti", "rt"}, {"mikrotik", "rt"}, {"lancom", "rt"},
-	{"zyxel", "rt"}, {"draytek", "rt"}, {"aruba", "rt"}, {"cisco", "rt"}, {"juniper", "rt"}, {"d-link", "rt"}, {"telekom", "rt"},
-	{"proxmox", "vm"}, {"vmware", "vm"}, {"qemu", "vm"}, {"xensource", "vm"}, {"parallels", "vm"}, {"nutanix", "vm"},
-	{"hewlett packard enterprise", "srv"}, {"supermicro", "srv"}, {"synology", "srv"}, {"qnap", "srv"}, {"fujitsu", "srv"}, {"thomas-krenn", "srv"},
-	{"innovaphone", "tel"}, {"snom", "tel"}, {"yealink", "tel"}, {"gigaset", "tel"}, {"grandstream", "tel"}, {"polycom", "tel"},
-	{"avaya", "tel"}, {"mitel", "tel"}, {"auerswald", "tel"}, {"starface", "tel"}, {"unify", "tel"},
-	{"brother", "prn"}, {"canon", "prn"}, {"epson", "prn"}, {"kyocera", "prn"}, {"zebra", "prn"}, {"evolis", "prn"}, {"lexmark", "prn"},
-	{"ricoh", "prn"}, {"konica", "prn"}, {"xerox", "prn"}, {"oki ", "prn"}, {"sharp", "prn"}, {"toshiba tec", "prn"}, {"utax", "prn"}, {"develop", "prn"},
-	{"xiaomi", "mob"}, {"samsung", "mob"}, {"huawei", "mob"}, {"oneplus", "mob"}, {"oppo", "mob"}, {"vivo", "mob"}, {"realme", "mob"}, {"honor", "mob"}, {"fairphone", "mob"},
-	{"lcfc", "lap"}, {"lenovo", "lap"}, {"hp inc", "lap"}, {"dell", "lap"}, {"apple", "lap"}, {"intel corporate", "lap"}, {"asus", "lap"}, {"acer", "lap"},
-	{"micro-star", "lap"}, {"framework", "lap"}, {"azurewave", "lap"}, {"liteon", "lap"}, {"realtek", "lap"}, {"microsoft", "lap"}, {"wistron", "lap"}, {"compal", "lap"}, {"quanta", "lap"},
-}
-
-// classifyDevice picks a kind. boxNames are the site's box names/ids, lowercased.
-func classifyDevice(vendor, hostname string, boxNames map[string]bool) string {
-	if vendor == store.SourceVendor { // an application that reports itself (ADR-0023)
-		return "app"
-	}
-	h := strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(hostname, ".local"), ".lan"))
-	if h != "" && boxNames[h] {
-		return "box"
-	}
-	v := strings.ToLower(vendor)
-	for _, m := range vendorKinds {
-		if strings.Contains(v, m.match) {
-			return m.kind
-		}
-	}
-	switch {
-	case strings.Contains(h, "print") || strings.HasPrefix(h, "npi") || strings.HasPrefix(h, "brn"):
-		return "prn"
-	case strings.Contains(h, "phone") || strings.Contains(h, "ip2") || strings.Contains(h, "sip"):
-		return "tel"
-	case strings.Contains(h, "srv") || strings.Contains(h, "server") || strings.Contains(h, "-dc") || strings.Contains(h, "nas"):
-		return "srv"
-	}
-	return "q"
-}
-
-var vendorNames = map[string]string{"lcfc": "Lenovo", "hewlett packard enterprise": "HPE", "hp inc": "HP", "proxmox": "Proxmox VM", "avm": "AVM", "xiaomi": "Xiaomi", "innovaphone": "innovaphone", "canon": "Canon", "evolis": "Evolis", "zebra": "Zebra", "brother": "Brother", "fortinet": "Fortinet"}
-var vendorStop = map[string]bool{"inc": true, "inc.": true, "gmbh": true, "ltd": true, "ltd.": true, "ag": true, "co": true, "co.": true, "corp": true, "corp.": true, "corporation": true,
-	"communications": true, "industries": true, "technologies": true, "technology": true, "electronics": true, "server": true, "solutions": true, "audiovisuelles": true, "limited": true, "llc": true}
-
-// vendorShort turns an OUI registrant like "Brother Industries, LTD." into "Brother".
-func vendorShort(v string) string {
-	l := strings.ToLower(strings.TrimSpace(v))
-	for k, n := range vendorNames {
-		if strings.HasPrefix(l, k) {
-			return n
-		}
-	}
-	var out []string
-	for _, w := range strings.Fields(strings.NewReplacer(",", " ", "(", " ", ")", " ").Replace(v)) {
-		if vendorStop[strings.ToLower(w)] {
-			break
-		}
-		out = append(out, w)
-		if len(out) == 2 {
-			break
-		}
-	}
-	name := strings.Join(out, " ")
-	if name != "" && name == strings.ToUpper(name) && len(name) > 3 { // "INNOVAPHONE AG" → "Innovaphone"
-		name = strings.ToUpper(name[:1]) + strings.ToLower(name[1:])
-	}
-	return name
-}
-
-// deviceName is what a device is called before a person names it: what it announces,
-// else what its hypervisor calls it (ADR-0027 §6), else its maker, else its address.
-func deviceName(dev store.Device) string {
-	if dev.External {
-		return "Internet-Adresse " + dev.IP
-	}
-	return firstNonEmpty(cleanHostname(dev.Hostname), dev.GuestName, vendorShort(dev.Vendor), dev.IP, "nur IPv6")
-}
+var (
+	classifyDevice = devkind.Classify
+	kindLabel      = devkind.Label
+	deviceName     = devkind.Name
+	cleanHostname  = devkind.Clean
+)
 
 // typedName says whether a name is a person's word for a device, not one of those the
 // device brings along. What a session names through the MCP is none either: it has it from
@@ -195,13 +110,6 @@ func (s *Server) watchedNames(ctx context.Context) (map[string]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// cleanHostname turns "MUSTER-RDS.local" into "MUSTER-RDS".
-func cleanHostname(h string) string {
-	h = strings.TrimSpace(h)
-	h = strings.TrimSuffix(h, ".local")
-	return strings.TrimSuffix(h, ".lan")
 }
 
 // ---- site page --------------------------------------------------------------------------

@@ -17,6 +17,7 @@ import (
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/pki"
+	"github.com/excubra/excubra/internal/server/booking"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/installer"
@@ -243,6 +244,15 @@ type tenantDetail struct {
 	Tenant store.Tenant    `json:"tenant"`
 	Sites  []siteCard      `json:"sites"`
 	Events []recentEvent   `json:"events"`
+	// What the customer booked and whether it runs, and what there is to choose (ADR-0037).
+	Booked   *booking.Booked `json:"booked"`
+	Packages []named         `json:"packages"`
+}
+
+// named is something to choose from.
+type named struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
@@ -257,7 +267,19 @@ func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	out := tenantDetail{Tenant: t, Models: s.models(ctx)}
+	out := tenantDetail{Tenant: t, Models: s.models(ctx), Packages: []named{}}
+	if out.Booked, err = booking.Of(ctx, s.Store, t); err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	pkgs, err := booking.Load(ctx, s.Store)
+	if err != nil {
+		s.fail(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	for _, p := range pkgs {
+		out.Packages = append(out.Packages, named{ID: p.ID, Name: p.Name})
+	}
 	for _, c := range d.Cards {
 		if c.Tenant.ID == t.ID {
 			out.Sites = append(out.Sites, c)

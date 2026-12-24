@@ -4,6 +4,7 @@ import { Activity, Bot, FileText, MapPin, Plus, ShieldAlert, Zap } from "lucide-
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { PinButton } from "@/components/pin-button"
+import { BookedCard } from "@/components/booked"
 import { PatchOrgCard } from "@/components/patch-org-card"
 import { PatchMachines } from "@/components/patch-machines"
 import { EventList } from "@/components/event-list"
@@ -59,6 +60,7 @@ export default function TenantPage() {
         <h2 className="flex items-center gap-2 text-base font-semibold"><Activity className="size-4" />Ereignisse, letzte 24 Stunden</h2>
         <EventList events={d.events ?? []} footer={<Link className="underline" to={`/events?tenant=${d.tenant.ID}`}>Alle Ereignisse</Link>} />
       </section>
+      <BookedCard tenantId={d.tenant.ID} booked={d.booked} packages={d.packages} admin={admin} onSaved={() => { void qc.invalidateQueries({ queryKey: ["tenant", id] }) }} />
       {admin && <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />}
       <PatchMachines tenantId={d.tenant.ID} />
       <section className="flex flex-col divide-y rounded-xl bg-card text-sm ring-1 ring-foreground/10">

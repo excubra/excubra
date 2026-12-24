@@ -23,6 +23,8 @@ type Tenant struct {
 	// How many days the devices' logs are kept, and how many megabytes of them a day (ADR-0030).
 	SyslogKeepDays int
 	SyslogCapMB    int
+	Package        string // what the customer booked, "" for nothing said (ADR-0037 §8)
+	Portal         bool   // the customer is in the portal (ADR-0037 §4)
 }
 
 // AI scopes. What a model gets is the same for local and facts: inventory, services,

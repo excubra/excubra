@@ -7,6 +7,7 @@ import { CardHead } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { AIHouseCard, AIProviderCard } from "@/components/ai-settings"
 import { AlarmCard } from "@/components/alarm-card"
+import { PackagesCard } from "@/components/booked"
 import { FormDialog } from "@/components/form-dialog"
 import { Field, RemoveSecret, SecretInput, TestButton, missing, setup, useRun } from "@/components/settings-parts"
 import { StateBadge } from "@/components/status"
@@ -18,7 +19,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { get, post, type AIData, type AlarmData, type BlocklistStatus, type NetbirdSettings, type PatchesData } from "@/lib/api"
+import { get, post, type AIData, type AlarmData, type BlocklistStatus, type NetbirdSettings, type PackagesData, type PatchesData } from "@/lib/api"
 import { count, isZero, n } from "@/lib/format"
 
 // What the server itself is connected to: one card per service, its state, and one button
@@ -32,6 +33,7 @@ export default function SettingsPage() {
   const qd = useQuery({ queryKey: ["settings-dns"], queryFn: () => get<{ available: boolean; status?: BlocklistStatus; extra?: string; hasKey?: boolean; sensors?: number }>("/api/settings/dns") })
   const qx = useQuery({ queryKey: ["settings-outside"], queryFn: () => get<{ allPorts: boolean }>("/api/settings/outside") })
   const qo = useQuery({ queryKey: ["settings-operator"], queryFn: () => get<{ name: string; max: number }>("/api/settings/operator") })
+  const qk = useQuery({ queryKey: ["settings-packages"], queryFn: () => get<PackagesData>("/api/settings/packages") })
   const ql = useQuery({ queryKey: ["settings-alarm"], queryFn: () => get<AlarmData>("/api/settings/alarm") })
   const saved = (key: string) => () => { void qc.invalidateQueries({ queryKey: [key] }) }
   const d = q.data, a = qa.data, v = qv.data, dn = qd.data, o = qo.data
@@ -48,6 +50,7 @@ export default function SettingsPage() {
         {qx.data && <OutsideCard allPorts={qx.data.allPorts} onSaved={saved("settings-outside")} />}
         {v.available && <VulnCard hasKey={!!v.hasKey} onSaved={saved("settings-vuln")} />}
         {qp.data ? <PatchesCard d={qp.data} onSaved={saved("patches")} /> : <Waiting q={qp} className="h-32" />}
+        {qk.data ? <PackagesCard d={qk.data} onSaved={saved("settings-packages")} /> : <Waiting q={qk} className="h-32" />}
         <OperatorCard name={o.name} max={o.max} onSaved={() => { saved("settings-operator")(); saved("me")() }} />
       </div>
     </>
