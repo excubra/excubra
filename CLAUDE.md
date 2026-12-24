@@ -100,6 +100,8 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   ihm signiert schickt. Es fragt nichts ab und löst nichts aus. Was hinausgeht, entscheidet allein
   `internal/server/portal`: nie Adressen, Versionen, Texte von Befunden; von Befunden nur die Zahl.
   Der Monatsbericht per Mail (ADR-0038) sagt nicht mehr; die Präventionsliste geht nie von selbst hinaus.
+  Das Portal kann sein eigenes Programm nicht ersetzen (§10): Es holt ein Update, eingespielt wird es von root.
+- IPv6 von außen (ADR-0042) prüft nur die eigene Box, nie ein Gerät des Kunden; „zu“ heißt es nur, wenn der Weg bewiesen ist.
 - Crash-only, at-least-once + Dedupe über `event_id`. Jedes Ereignis trägt Box-Zeit UND
   Server-Zeit; Korrelation über Server-Zeit.
 - Ereignisse NUR bei Zustandsübergängen (3 verpasst → down, 2 Erfolge → up, Box-Silence

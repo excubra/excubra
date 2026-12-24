@@ -211,7 +211,7 @@ func (s *Server) findingSource(ctx context.Context, connectorID string, kinds ma
 	switch connectorID {
 	case "scan":
 		return "Schwachstellen-Scan"
-	case "wan":
+	case "wan", "wan6":
 		return "Außenansicht"
 	case "version":
 		return "Versionsabgleich"

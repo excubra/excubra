@@ -45,11 +45,17 @@ Geprüft werden stündlich die üblichen Ports. **Einstellungen → Außenansich
 zusätzlich einmal am Tag alle 65.535 TCP-Ports. Das ist aus, bis geklärt ist, dass der Hoster des
 Außenpostens es erlaubt.
 
+**IPv6:** Dort hat jedes Gerät eine eigene Adresse im Internet, und nur eine Regel in der Firewall hält
+Fremde draußen. Der Außenposten klopft deshalb jede Stunde an der EX0-Box selbst an, und die Box meldet, ob
+das durchkam. Kam es durch, sind alle Geräte erreichbar, und es gibt einen dringenden Befund. Geräte des
+Kunden fragt dabei niemand ab. „Nicht geprüft“ steht dort, wenn der Außenposten kein IPv6 hat oder die Box
+ihn über IPv6 auf Port 443 nicht erreicht ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
+
 ## Live-Erkennung (Köder)
 
 An, sobald die Box steht. Sie öffnet fünf Ports, die wie Windows-Freigabe, Fernwartung, Telnet,
 Datenbank und VNC aussehen, aber nie antworten. Kein normales Gerät hat dort etwas zu suchen, deshalb
-ist jeder Besuch eine Meldung. Dazu kommen Portscans und Geräte, die sich als Gateway ausgeben.
+ist jeder Besuch eine Meldung. Dazu kommen Portscans und Geräte, die sich als Gateway oder als IPv6-Router ausgeben.
 Ein Portscan des Kunden findet diese Ports; er sollte wissen, warum.
 
 ## DNS-Sensor

@@ -341,7 +341,7 @@ func source(connectorID string) string {
 	switch connectorID {
 	case "scan":
 		return "scan_inside"
-	case "wan":
+	case "wan", "wan6":
 		return "scan_outside"
 	case "version":
 		return "version_feed"

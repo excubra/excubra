@@ -453,6 +453,27 @@ func (s *Sentinel) ObserveARP(f discovery.ARPFrame) {
 	}
 }
 
+// ObserveRouter takes a router advertisement (ADR-0042): somebody in the LAN says it is an
+// IPv6 router. Whoever does that without being one puts itself between the devices and the
+// internet, or becomes their DNS server, in a network whose operator never thought of IPv6.
+// The real router is the one that holds the gateway's IPv4 address, too. While its MAC is not
+// known there is nothing to compare with. An advertisement that offers neither a way out nor
+// addresses nor a DNS server is a smart home hub's and harms nobody.
+func (s *Sentinel) ObserveRouter(mac, ip, offers string) {
+	if s == nil || offers == "" {
+		return
+	}
+	mac = strings.ToLower(mac)
+	now := s.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gw, ok := s.claims[s.self.Gateway]
+	if !s.cfg.Enabled || mac == s.self.MAC || !ok || gw.mac == mac {
+		return
+	}
+	s.record(wire.Signal{Kind: wire.SignalRouter6, IP: ip, MAC: mac, Count: 1, Detail: offers}, false, now)
+}
+
 // observeFrame is the SYN watcher's callback: an Ethernet+IPv4+TCP frame with SYN
 // set and ACK clear, addressed to the box.
 func (s *Sentinel) observeFrame(f []byte) {

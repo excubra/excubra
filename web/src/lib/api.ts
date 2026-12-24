@@ -215,7 +215,9 @@ export interface BlocklistStatus { version: string; domains: number; fetchedAt: 
 export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]; hasBox: boolean; boxIp: string; report: DNSReport | null; reportAt: string | null; days: DNSDay[]; findings: number; list: BlocklistStatus; listOff: boolean; reinstall?: string; boxSsh?: string }
 /** What the site's firewall says it publishes (ADR-0015 §9); null when none told us. */
 export interface PublishedView { internet: number; restricted: number; unknown: number; more: boolean; findings: number; deviceId: string }
-export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; newDevice: boolean; told: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; published: PublishedView | null }
+/** Whether the internet reaches the site over IPv6, or why nobody can tell. */
+export interface IPv6View { state: "open" | "shut" | "none" | "old" | "outpost" | "path" | "waiting"; at: string | null; ports: number[] }
+export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; newDevice: boolean; told: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; ipv6: IPv6View | null; published: PublishedView | null }
 export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null; exposed: ExposedView[] | null; hasLogs: boolean }
 /** What the box says of its log collector, since its last heartbeat (ADR-0030). */
 export interface SyslogReport { listening?: string; error?: string; blocked?: boolean; received?: number; queued?: number }

@@ -141,7 +141,8 @@ wants. The tool is now the product: open, announced, with the customer's consent
      monitoring behind that risk; it belongs on a host of its own, at a provider
      that allows it.
    The console and the assessment say what was covered. UDP is not asked, and
-   neither is a second public address of the same customer.
+   neither is a second public address of the same customer. IPv6 is another matter,
+   ADR-0042.
    *Amended 2026-12-22:* an outpost checks the hosts a person watches there, like any
    box. It got none, while the console offered "Beobachten" for the devices it sees and
    said they were checked every minute; nobody ever asked them. It still sweeps nothing.
@@ -195,7 +196,8 @@ wants. The tool is now the product: open, announced, with the customer's consent
      sentinel. A hundred distinct addresses asked by one MAC within a minute is
      an `arp_scan`; the gateway's address claimed by a second MAC is an
      `arp_spoof` at once, any other address only when it flaps three times in ten
-     minutes (a new DHCP lease is one change, not a fight).
+     minutes (a new DHCP lease is one change, not a fight). Somebody who calls itself
+     an IPv6 router without being the gateway is a `router6` (ADR-0042).
    - **A FortiGate's logs**, where a connector reads one (ADR-0015): failed admin
      logins, failed SSL-VPN logins and IPS hits, from the device that sees the
      WAN. The reader keeps a cursor per log and counts only rows newer than

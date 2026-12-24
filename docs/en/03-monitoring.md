@@ -43,11 +43,17 @@ with consent: read their terms first.
 The usual ports are checked every hour. *Einstellungen → Außenansicht: alle Ports* also asks all 65,535 TCP
 ports once a day. That is off until it is clear that the outpost's hoster allows it.
 
+**IPv6:** there every device has an address of its own on the internet, and only a rule in the firewall
+keeps strangers out. So the outpost knocks at the EX0 box itself every hour, and the box reports whether
+that got through. If it did, all devices can be reached, and there is an urgent finding. Nobody asks the
+customer's devices. *Nicht geprüft* means that the outpost has no IPv6, or that the box does not reach it
+over IPv6 on port 443 ([ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md)).
+
 ## Live detection (decoys)
 
 On as soon as the box is there. It opens five ports that look like Windows file sharing, remote desktop,
 telnet, a database and VNC, but never answer. No normal device has any business there, so every visit is
-an alert. It also notices port scans and devices that pretend to be the gateway. A port scan by the
+an alert. It also notices port scans and devices that pretend to be the gateway or an IPv6 router. A port scan by the
 customer finds these ports; the customer should know why.
 
 ## DNS sensor

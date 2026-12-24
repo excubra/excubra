@@ -17,6 +17,7 @@ import (
 	"github.com/excubra/excubra/internal/agent/connect"
 	"github.com/excubra/excubra/internal/agent/discovery"
 	"github.com/excubra/excubra/internal/agent/dnswatch"
+	"github.com/excubra/excubra/internal/agent/door6"
 	"github.com/excubra/excubra/internal/agent/osinfo"
 	"github.com/excubra/excubra/internal/agent/scan"
 	"github.com/excubra/excubra/internal/agent/sentinel"
@@ -62,6 +63,7 @@ type Agent struct {
 	conn      *connect.Runner
 	scan      *scan.Scanner      // the service scan of the LAN (ADR-0018)
 	sent      *sentinel.Sentinel // decoy ports and live signals (ADR-0018 §7)
+	door6     *door6.Door        // whether IPv6 comes in from the internet (ADR-0042)
 	dns       *dnswatch.Watch    // the DNS sensor (ADR-0020)
 	os        *osinfo.Collector  // the Linux below the agent (ADR-0031)
 	syslog    *syslogd.Collector // the devices' logs (ADR-0030)
@@ -204,6 +206,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	})
 	a.sent = sentinel.New(log)
 	a.disc.ARP = a.sent.ObserveARP
+	a.door6 = door6.New(log, func(r door6.Router) { a.sent.ObserveRouter(r.MAC, r.IP, r.Says()) })
 	a.conn.OnSignals = a.sent.Record
 	a.os, a.screenDir = osinfo.New(log, clockSynced), runtimeDir()
 	a.dns = dnswatch.New(log, st.Dir)
@@ -243,6 +246,7 @@ func (a *Agent) run(ctx context.Context) error {
 	go a.conn.Run(ctx)
 	go a.scan.Run(ctx)
 	go a.sent.Run(ctx)
+	go a.door6.Run(ctx)
 	go a.dns.Run(ctx)
 	go a.os.Run(ctx)
 	go func() {
@@ -447,6 +451,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		DNS:             a.dns.Drain(),
 		System:          a.os.Latest(),
 		Syslog:          a.syslog.Drain(),
+		Door6:           a.door6.Drain(),
 	}
 	hb.Box.ClockOffsetMS = a.clockOffset
 
@@ -462,6 +467,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		a.sent.Nack()
 		a.dns.Nack()
 		a.syslog.Nack()
+		a.door6.Nack()
 		if a.conn != nil {
 			a.conn.Nack()
 		}
@@ -499,6 +505,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.sent.Ack()
 	a.dns.Ack()
 	a.syslog.Ack()
+	a.door6.Ack()
 	if a.conn != nil {
 		a.conn.Ack()
 	}
@@ -582,6 +589,7 @@ func (a *Agent) applyConfig(cfg wire.Config) {
 	ccfg, cerrs := sentinel.ParseConfig(cfg.Canary)
 	errs = append(errs, cerrs...)
 	a.sent.Apply(ccfg)
+	errs = append(errs, a.door6.Apply(cfg.Door6, ccfg.Enabled)...)
 	dcfg2, derrs2 := dnswatch.ParseConfig(cfg.DNS)
 	errs = append(errs, derrs2...)
 	a.dns.Apply(dcfg2)

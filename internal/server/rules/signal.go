@@ -111,6 +111,9 @@ func EvaluateSignal(sg Signal) (Finding, bool) {
 	case "dns_tunnel":
 		return Finding{Rule: "signal.dns_tunnel", Key: sg.Detail, Severity: High, Title: "DNS-Tunnel-Verdacht: " + sg.Detail,
 			Detail: fmt.Sprintf("Das Gerät hat in fünf Minuten %d lange oder TXT-Anfragen an %s gesendet. So fließen Daten oder Befehle durch DNS, an der Firewall vorbei. Ein Virenscanner oder ein Sicherheitsprodukt kann das ebenfalls tun (Reputationsabfragen); dann ist es bekannt und wird mit einer Notiz quittiert.", sg.Count, sg.Detail), Evidence: ev}, true
+	case "router6":
+		return Finding{Rule: "signal.router6", Severity: High, Title: "Fremder IPv6-Router im Netz",
+			Detail: fmt.Sprintf("Das Gerät gibt sich per Router Advertisement als IPv6-Router aus, ist aber nicht das Gateway. Es bietet an: %s. Windows folgt so einem Angebot von selbst: Wer es macht, kann Verkehr und Anmeldungen der anderen Geräte über sich lenken (Angriff mit mitm6). Harmlos ist es bei einem zweiten Router oder einem PC mit Internetfreigabe; dann dort abschalten. Sonst Gerät vom Netz trennen.", RouterOffers(sg.Detail)), Evidence: ev}, true
 	case "arp_spoof":
 		macs := sg.Detail
 		if i := strings.IndexByte(macs, ' '); i > 0 {
@@ -124,6 +127,18 @@ func EvaluateSignal(sg Signal) (Finding, bool) {
 			Detail: fmt.Sprintf("Die Adresse %s springt zwischen zwei Geräten hin und her (%s, %s in zehn Minuten). Ein neuer DHCP-Lease erklärt einen Wechsel, nicht ein Hin und Her: Typisch für ARP-Spoofing gegen dieses Gerät.", sg.IP, macs, plural(sg.Count, "Wechsel", "Wechsel")), Evidence: ev}, true
 	}
 	return Finding{}, false
+}
+
+// RouterOffers says in words what an IPv6 router advertises: "router,dhcp,dns".
+func RouterOffers(detail string) string {
+	words := map[string]string{"router": "Weg ins Internet", "dhcp": "Adressvergabe", "dns": "DNS-Server"}
+	var out []string
+	for _, w := range strings.Split(detail, ",") {
+		if t := words[w]; t != "" {
+			out = append(out, t)
+		}
+	}
+	return firstNonEmptyStr(strings.Join(out, ", "), "unbekannt")
 }
 
 // CanaryDetail is the canary finding's text for a port and a number of touches;

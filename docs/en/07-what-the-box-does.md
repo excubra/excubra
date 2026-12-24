@@ -10,6 +10,7 @@ For customers and auditors. Every statement points to the decision or the code b
 | It reports every minute that it is alive and whether the chosen devices answer. | [ADR-0003](../adr/0003-event-and-heartbeat-schema.md), [ADR-0004](../adr/0004-state-machine.md) |
 | It keeps a list of the devices in the network: address, MAC, vendor, name. It searches at a throttled rate or only listens, as set. | [ADR-0007](../adr/0007-discovery-limits.md) |
 | It sets up decoys: five ports that answer nothing and report who knocks. Can be switched off per site. | [ADR-0018 §7](../adr/0018-service-scan.md) |
+| With the outside view switched on: it reports whether a knock of the outpost reached it over IPv6, and knocks at the outpost itself once an hour. | [ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md) |
 | Only when switched on: once a day it asks which services devices offer. | [ADR-0018](../adr/0018-service-scan.md) |
 | Only when switched on: it answers DNS queries and recognises malicious domains. | [ADR-0020](../adr/0020-dns-sensor.md) |
 | Only when switched on and with consent: it takes the logs of devices that send them and passes them to the server. | [ADR-0030](../adr/0030-device-logs.md) |
@@ -24,7 +25,7 @@ For customers and auditors. Every statement points to the decision or the code b
 | --- | --- |
 | It runs no commands of the server. The server sets what it checks and can pick from four tasks: search the network again, check again, look for updates, restart the program. | [ADR-0014](../adr/0014-box-tasks.md) |
 | It exploits no vulnerabilities and tries no passwords. | [ADR-0018](../adr/0018-service-scan.md) |
-| It does not record traffic. It only evaluates who asks for addresses in the network (ARP and NDP) and who tries to connect to the box itself. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
+| It does not record traffic. It only evaluates who asks for addresses in the network (ARP and NDP), who calls itself an IPv6 router, and who tries to connect to the box itself. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
 | It keeps no log of its own of who opens which website, not with the DNS sensor either. A firewall's logs may say so, if the operator switches on device logs. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | It changes nothing on the customer's devices; EX0 writes nothing through the logins. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | The server cannot read the logins entered, they are encrypted for the box. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
@@ -34,7 +35,7 @@ For customers and auditors. Every statement points to the decision or the code b
 
 ## Which data goes where
 
-To the outside the box talks to the EX0 server, to GitHub (updates), to the package sources of its
+To the outside the box talks to the EX0 server and its outpost, to GitHub (updates), to the package sources of its
 operating system and, where set up, to the VPN servers and the DNS servers entered.
 
 To the operator's server go reachability, the list of devices, the services found with what they say about

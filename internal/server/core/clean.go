@@ -152,6 +152,9 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 	if hb.System != nil {
 		cleanSystem(hb.System)
 	}
+	if hb.Door6 != nil {
+		cleanDoor6(hb.Door6)
+	}
 
 	if d := hb.DNS; d != nil {
 		d.Listening, d.Error = observed.Text(d.Listening, 60), observed.Text(d.Error, observed.MaxLine)

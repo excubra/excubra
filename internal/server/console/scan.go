@@ -79,7 +79,7 @@ func (s *Server) apiOutpost(w http.ResponseWriter, r *http.Request) {
 	}
 	found := map[string]int{}
 	for _, f := range open {
-		if f.ConnectorID == "wan" {
+		if f.ConnectorID == "wan" || f.ConnectorID == "wan6" {
 			found[f.SiteID]++
 		}
 	}
@@ -129,6 +129,7 @@ type scanView struct {
 	Devices   int               `json:"devices"`  // devices with at least one service
 	Findings  int               `json:"findings"` // open findings from the scan
 	WAN       *wanView          `json:"wan"`      // nil until an outpost looked
+	IPv6      *ipv6View         `json:"ipv6"`     // nil while nobody looks from outside
 
 	Published *publishedView `json:"published"` // what the site's firewall says it publishes, nil when none told us
 }
@@ -144,6 +145,49 @@ type wanView struct {
 	// outposts ask every TCP port, and the last round that did.
 	AllPorts bool             `json:"allPorts"`
 	LastFull *store.ScanRound `json:"lastFull"`
+}
+
+// ipv6View is whether the internet reaches the site over IPv6 (ADR-0042), or why nobody can
+// tell: open, shut, none (the site has no IPv6), old (the box cannot do it yet), outpost (no
+// outpost has IPv6), path (the box does not get out over IPv6), waiting.
+type ipv6View struct {
+	State string     `json:"state"`
+	At    *time.Time `json:"at"`
+	Ports []int      `json:"ports"`
+}
+
+// door6Stale is how long a judgement holds: the outposts knock every hour.
+const door6Stale = 26 * time.Hour
+
+func (s *Server) siteIPv6(ctx context.Context, site store.Site, box *store.Box) *ipv6View {
+	if !site.OutsideEnabled || box == nil || box.Role == store.RoleOutpost {
+		return nil
+	}
+	d, ok, err := s.Store.Door6(ctx, box.ID)
+	if err != nil {
+		s.Log.Error("door6", "box", box.ID, "err", err)
+		return nil
+	}
+	v := &ipv6View{State: "waiting", Ports: []int{}}
+	outposts, err := s.Store.Door6s(ctx)
+	if err != nil {
+		s.Log.Error("door6", "box", box.ID, "err", err)
+	}
+	fresh := d.JudgedAt != nil && s.Now().Sub(*d.JudgedAt) < door6Stale
+	switch {
+	case !ok:
+		v.State = "old"
+	case d.Address == "":
+		v.State = "none"
+	case fresh && d.State != "":
+		v.State, v.At = d.State, d.JudgedAt
+		v.Ports = append(v.Ports, d.Ports...)
+	case !slices.ContainsFunc(outposts, func(o store.Door6) bool { return o.Role == store.RoleOutpost }):
+		v.State = "outpost"
+	case d.AskedAt != nil && s.Now().Sub(*d.AskedAt) > 10*time.Minute && (d.ReachedAt == nil || s.Now().Sub(*d.ReachedAt) > door6Stale):
+		v.State = "path"
+	}
+	return v
 }
 
 func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
@@ -163,6 +207,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		if box.Canary != nil {
 			v.Armed = box.Canary
 		}
+		v.IPv6 = s.siteIPv6(ctx, site, box)
 	}
 	wan := &wanView{}
 	if all, err := s.Store.Setting(ctx, store.SettingAllPorts); err == nil {
@@ -223,7 +268,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 			switch f.ConnectorID {
 			case "scan":
 				v.Findings++
-			case "wan":
+			case "wan", "wan6":
 				wan.Findings++
 			case "signal":
 				v.Signals++

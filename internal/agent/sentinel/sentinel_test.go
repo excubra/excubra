@@ -358,3 +358,29 @@ func TestRecordedSignalsMergeByKind(t *testing.T) {
 		t.Fatalf("merged: %s %+v", kinds(got), got)
 	}
 }
+
+// Whoever calls itself an IPv6 router and is not the gateway is a signal, once the gateway is
+// known. A hub that offers nothing the devices would follow is none.
+func TestRouters(t *testing.T) {
+	s, _ := newTest(t)
+	s.ObserveRouter("02:00:5E:00:53:02", "fe80::2", "router")
+	if got := s.Drain(); len(got) != 0 {
+		t.Errorf("nobody knows the gateway yet: %+v", got)
+	}
+	s.ObserveARP(discovery.ARPFrame{Op: 2, SenderMAC: "00:09:0f:aa:bb:cc", SenderIP: "192.168.1.1", TargetIP: "192.168.1.9"})
+	s.ObserveRouter("00:09:0F:AA:BB:CC", "fe80::1", "router,dhcp") // the gateway
+	s.ObserveRouter("aa:aa:aa:00:00:09", "fe80::9", "router")      // ourselves
+	s.ObserveRouter("02:00:5e:00:53:03", "fe80::3", "")            // a smart home hub
+	s.ObserveRouter("02:00:5E:00:53:02", "fe80::2", "dhcp")
+	s.ObserveRouter("02:00:5E:00:53:02", "fe80::2", "dhcp")
+	got := s.Drain()
+	if kinds(got) != "router6:fe80::2:0:1" || got[0].MAC != "02:00:5e:00:53:02" || got[0].Detail != "dhcp" {
+		t.Errorf("%s %+v", kinds(got), got)
+	}
+	s.Ack()
+	s.Apply(Config{})
+	s.ObserveRouter("02:00:5E:00:53:02", "fe80::2", "dhcp")
+	if got := s.Drain(); len(got) != 0 {
+		t.Errorf("switched off: %+v", got)
+	}
+}

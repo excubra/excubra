@@ -10,6 +10,7 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | Sie meldet jede Minute, dass sie lebt und ob die ausgewählten Geräte antworten. | [ADR-0003](../adr/0003-event-and-heartbeat-schema.md), [ADR-0004](../adr/0004-state-machine.md) |
 | Sie führt eine Liste der Geräte im Netz: Adresse, MAC, Hersteller, Name. Sie sucht gedrosselt oder hört nur zu, je nach Einstellung. | [ADR-0007](../adr/0007-discovery-limits.md) |
 | Sie stellt Köder auf: fünf Ports, die nichts antworten und melden, wer anklopft. Je Standort abschaltbar. | [ADR-0018 §7](../adr/0018-service-scan.md) |
+| Mit eingeschalteter Außenansicht: Sie meldet, ob ein Anklopfen des Außenpostens über IPv6 bei ihr ankam, und klopft selbst einmal in der Stunde bei ihm an. | [ADR-0042](../adr/0042-the-box-is-the-target-for-ipv6.md) |
 | Nur nach Einschalten: Sie fragt einmal am Tag, welche Dienste Geräte anbieten. | [ADR-0018](../adr/0018-service-scan.md) |
 | Nur nach Einschalten: Sie beantwortet DNS-Anfragen und erkennt Schad-Domains. | [ADR-0020](../adr/0020-dns-sensor.md) |
 | Nur nach Einschalten und mit Einwilligung: Sie nimmt die Logs von Geräten an, die sie ihr schicken, und reicht sie an den Server weiter. | [ADR-0030](../adr/0030-device-logs.md) |
@@ -24,7 +25,7 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | --- | --- |
 | Sie führt keine Befehle des Servers aus. Er gibt vor, was sie prüft, und kann aus vier Aufgaben wählen: Netz neu absuchen, neu prüfen, nach Updates sehen, das Programm neu starten. | [ADR-0014](../adr/0014-box-tasks.md) |
 | Sie nutzt keine Schwachstellen aus und probiert keine Kennwörter. | [ADR-0018](../adr/0018-service-scan.md) |
-| Sie schneidet keinen Datenverkehr mit. Sie wertet nur aus, wer im Netz nach Adressen fragt (ARP und NDP) und wer eine Verbindung zu ihr selbst versucht. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
+| Sie schneidet keinen Datenverkehr mit. Sie wertet nur aus, wer im Netz nach Adressen fragt (ARP und NDP), wer sich als IPv6-Router ausgibt und wer eine Verbindung zu ihr selbst versucht. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
 | Sie führt selbst kein Protokoll, wer welche Internetseite aufruft, auch nicht mit DNS-Sensor. In den Logs einer Firewall kann es stehen, wenn der Betreiber Geräte-Logs einschaltet. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | Sie ändert nichts an den Geräten des Kunden; EX0 schreibt über die Zugänge nichts. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | Der Server kann die eingetragenen Zugangsdaten nicht lesen, sie sind für die Box verschlüsselt. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
@@ -34,7 +35,7 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 
 ## Welche Daten wohin gehen
 
-Die Box spricht nach außen mit dem EX0-Server, mit GitHub (Updates), mit den Paketquellen ihres
+Die Box spricht nach außen mit dem EX0-Server und seinem Außenposten, mit GitHub (Updates), mit den Paketquellen ihres
 Betriebssystems und, wo eingerichtet, mit den VPN-Servern und den eingetragenen DNS-Servern.
 
 Zum Server des Betreibers gehen Erreichbarkeit, Geräteliste, gefundene Dienste mit ihren Kennungen,

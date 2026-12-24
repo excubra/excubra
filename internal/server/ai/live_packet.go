@@ -361,6 +361,7 @@ Was die Arten bedeuten:
 - port_scan: count verschiedene Ports der Box in einer Minute.
 - arp_scan: count Adressen im LAN in einer Minute abgefragt.
 - arp_spoof: Ein Gerät beansprucht die Adresse eines anderen, "gateway" die des Routers. count sind die Wechsel.
+- router6: Ein Gerät, das nicht das Gateway ist, gibt sich als IPv6-Router aus. detail nennt, was es anbietet (router, dhcp, dns). So lenkt mitm6 den Verkehr und die Anmeldungen von Windows-Geräten um; ein zweiter Router oder ein PC mit Internetfreigabe sieht genauso aus.
 - fgt_admin_fail, fgt_vpn_fail: count Fehlversuche an der Firewall-Verwaltung oder am VPN seit first, remote_ip ist die Quelle, detail nennt die Benutzer. device ist die Firewall, sie ist nicht die Quelle.
 - fgt_ips: Die Firewall hat ein Angriffsmuster erkannt. firewall_action sagt, ob es geblockt wurde.
 - dns_block: Anfrage an eine bekannte Schad-Domain. dns_dga: viele zufällige Domainnamen. dns_tunnel: Verdacht auf Daten in DNS-Anfragen.

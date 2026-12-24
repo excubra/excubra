@@ -716,6 +716,9 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 
 	site, assigned := e.sites[box.SiteID]
 	if assigned {
+		if hb.Door6 != nil {
+			e.absorbDoor6(ctx, site, box, hb.Door6, now)
+		}
 		e.rollups(ctx, site.TenantID, hb)
 		events = append(events, e.sightings(ctx, site, box.ID, hb.Discovery.Seen, now)...)
 		if hb.Scan != nil {
@@ -859,6 +862,7 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 				}
 			}
 		}
+		cfg.Door6 = e.door6Config(ctx, box)
 		hosts, err := e.Store.Hosts(ctx, "", box.ID)
 		if err != nil {
 			return wire.Config{}, err
@@ -1636,7 +1640,11 @@ func (e *Engine) absorbSignals(ctx context.Context, site store.Site, box store.B
 		} else {
 			d, err := e.Store.DeviceByAddress(ctx, site.ID, sg.MAC, sg.IP)
 			if err != nil {
-				d, _, _, err = e.Store.UpsertSighting(ctx, site.TenantID, site.ID, wire.Sighting{MAC: sg.MAC, IP: sg.IP, LastSeen: sg.LastAt}, now)
+				seen := wire.Sighting{MAC: sg.MAC, IP: sg.IP, LastSeen: sg.LastAt}
+				if strings.Contains(sg.IP, ":") {
+					seen.IP, seen.IPv6 = "", []string{sg.IP}
+				}
+				d, _, _, err = e.Store.UpsertSighting(ctx, site.TenantID, site.ID, seen, now)
 				if err != nil {
 					e.Log.Warn("signal: source unknown", "site", site.ID, "ip", sg.IP, "mac", sg.MAC, "err", err)
 					continue
@@ -1726,6 +1734,8 @@ func signalInfo(sg wire.Signal) string {
 		return fmt.Sprintf("%d Adressen in einer Minute", sg.Count)
 	case wire.SignalARPSpoof:
 		return sg.Detail
+	case wire.SignalRouter6:
+		return "bietet an: " + rules.RouterOffers(sg.Detail)
 	}
 	return ""
 }

@@ -616,7 +616,7 @@ func source(connectorID string) string {
 	switch connectorID {
 	case "scan":
 		return "Scan innen"
-	case "wan":
+	case "wan", "wan6":
 		return "Außenansicht"
 	case "version":
 		return "Versionsabgleich"

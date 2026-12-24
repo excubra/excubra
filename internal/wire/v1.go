@@ -87,6 +87,43 @@ type Heartbeat struct {
 	DNS             *DNSReport        `json:"dns,omitempty"`          // the DNS sensor's state and counters (ADR-0020)
 	System          *SystemInfo       `json:"system,omitempty"`       // the Linux below the agent, read once an hour (ADR-0031)
 	Syslog          *SyslogReport     `json:"syslog,omitempty"`       // the log collector's state and counters (ADR-0030); an agent that has one always sends it
+	Door6           *Door6Report      `json:"door6,omitempty"`        // whether the internet reaches the box over IPv6 (ADR-0042); an agent that can tell always sends it
+}
+
+// Door6Report is a box's or an outpost's part in finding out whether a site's firewall lets
+// IPv6 in (ADR-0042): the outpost knocks at the box, the box says whether it heard it.
+type Door6Report struct {
+	Address  string       `json:"address,omitempty"`  // its own public IPv6 address in the LAN, "" without one
+	Watching bool         `json:"watching,omitempty"` // it listens for the outposts
+	Knocks   []Door6Knock `json:"knocks,omitempty"`   // what it heard since the last heartbeat
+	Asked    []Door6Asked `json:"asked,omitempty"`    // where it knocked since then: an outpost at the boxes, a box at the outposts
+}
+
+// Door6Knock is a connection attempt of an outpost that reached the box.
+type Door6Knock struct {
+	From string    `json:"from"`
+	Port int       `json:"port"`
+	At   time.Time `json:"at"`
+}
+
+// Door6Asked is one round of knocking at one machine. Sent is false if nothing left, for
+// instance because there is no IPv6 here. Answered says that something came back, whatever it
+// was: there is a way between the two.
+type Door6Asked struct {
+	SiteID   string    `json:"site_id"`
+	IP       string    `json:"ip"`
+	At       time.Time `json:"at"`
+	Sent     bool      `json:"sent"`
+	Answered bool      `json:"answered,omitempty"`
+}
+
+// MaxDoor6Knocks bounds Door6Report.Knocks.
+const MaxDoor6Knocks = 64
+
+// Door6Config is what a box listens for, or where an outpost knocks.
+type Door6Config struct {
+	From  []string     `json:"from,omitempty"`  // a box: the outposts' addresses
+	Knock []ScanTarget `json:"knock,omitempty"` // where to knock
 }
 
 // SystemInfo is the Linux the agent runs on: what a technician would look up over
@@ -259,6 +296,7 @@ const (
 	SignalPortScan = "port_scan" // one source knocked on many ports of the box within a minute
 	SignalARPScan  = "arp_scan"  // one source asked for many addresses within a minute
 	SignalARPSpoof = "arp_spoof" // an address changed its MAC: the gateway, or flapping between two
+	SignalRouter6  = "router6"   // a device that is not the gateway calls itself an IPv6 router (ADR-0042)
 	// From a FortiGate's logs, read through its connector (the device that sees the WAN):
 	SignalFGTAdminFail = "fgt_admin_fail" // failed admin logins
 	SignalFGTVPNFail   = "fgt_vpn_fail"   // failed SSL-VPN logins
@@ -283,7 +321,7 @@ type Signal struct {
 	MAC      string    `json:"mac,omitempty"`
 	Port     int       `json:"port,omitempty"` // canary: the decoy port
 	Count    int       `json:"count"`
-	Detail   string    `json:"detail,omitempty"` // port_scan: the ports; arp_spoof: "gateway"/"flapping" and the MACs
+	Detail   string    `json:"detail,omitempty"` // port_scan: the ports; arp_spoof: "gateway"/"flapping" and the MACs; router6: "router,dhcp,dns", what it offers
 	FirstAt  time.Time `json:"first_at"`         // box time
 	LastAt   time.Time `json:"last_at"`
 }
@@ -320,6 +358,7 @@ type Config struct {
 	Canary                 CanaryConfig      `json:"canary"`               // decoy ports and the live signals of the LAN (ADR-0018 §7)
 	DNS                    DNSConfig         `json:"dns"`                  // the DNS sensor (ADR-0020)
 	Syslog                 SyslogConfig      `json:"syslog"`               // the devices' logs (ADR-0030)
+	Door6                  Door6Config       `json:"door6"`                // the look at the site's IPv6 from outside (ADR-0042)
 }
 
 // DNSConfig switches the box's DNS sensor on: a forwarding resolver on the LAN
