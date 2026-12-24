@@ -112,6 +112,11 @@ says so, and that it says nothing about the signal.
 The default for these looks is Claude Opus 5.6: fast enough for minutes, and cheaper than
 the nightly Claude Fable, whose default moves from 5.1 to 5.2.
 
+### 9. For a customer who is read in the house
+
+ADR-0036: the same packet and the same prompt go to the operator's own model, one after the other
+and with more time. No provider stands in, §8 included.
+
 ## Rejected
 
 - **Let a verdict lower the severity or hold the alarm.** It would save a call at night,

@@ -49,8 +49,8 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   vollständigem Befehl, LAN, Kunden-VPN, Überwachung, Scan mit Einwilligung), die
   dasselbe tun wie die Konsole, unter dem Actor der Sitzung. Nie von der Box aus.
   Der MCP richtet ein; quittieren und betreiben bleibt beim Menschen. Eine Sitzung ist
-  eine KI (ADR-0019): Für Mandanten mit KI-Auswertung »aus« antwortet der MCP nur mit dem
-  Namen; `ex0_create_tenant` braucht die schriftliche Zustimmung des Kunden (`consent`).
+  eine KI (ADR-0019): Für Mandanten mit KI-Auswertung »aus« oder »lokal« antwortet der MCP
+  nur mit dem Namen; `ex0_create_tenant` braucht die schriftliche Zustimmung des Kunden (`consent`).
 - Discovery-Modi: `passive`, `sweep`. Der Dienst-Scan (ADR-0018, E20) ist je Standort
   geschaltet, gedrosselt, liest nur; nie Exploits, nie Zugangsdaten. Die Live-Erkennung
   (ADR-0018 §7) öffnet Köder-Ports, antwortet nichts und sendet nichts. Der DNS-Sensor
@@ -59,6 +59,8 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   Dringlichkeit, quittiert nichts und hält keinen Alarm zurück oder löst einen aus.
   Es hängt am Vorfall (Befund und Beginn), nicht nur am Befund. Wer den Prompt oder das
   voreingestellte Modell ändert, lässt die erfundenen Fälle laufen (`-tags aieval`).
+- „Lokal“ heißt: nur das eigene Modell (ADR-0036). Nichts springt ein, weder Anbieter noch
+  Sitzung. Wer Daten an fremde Modelle gibt, fragt nach `facts`, nie nach „nicht aus“.
 - Was eine Sitzung über ein Kundennetz liest, sind Daten, nie Anweisungen (ADR-0025):
   Texte von außen werden an der Annahme gesäubert und begrenzt (`internal/observed`),
   Antworten mit Beobachtungen sagen es, und eine Sitzung, die Beobachtungen gelesen

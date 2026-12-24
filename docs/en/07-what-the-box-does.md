@@ -47,8 +47,9 @@ customer's consent ([ADR-0019](../adr/0019-ai-assessment.md)). Then devices, ser
 to the provider once a night, together with the names of the customer and the site. With a second switch
 the AI also reads along at once when there is an urgent attack signal. That immediate look leaves out the
 names of the customer and the site; device names and the technicians' notes go along ([ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)). The
-provider may keep requests; Anthropic requires 30 days for the default models. Credentials and device logs
-never go to an AI. If the operator
+provider may keep requests; Anthropic requires 30 days for the default models. With the switch on local
+(*Lokal*) the same is read only by a model on a server of the operator, and nothing goes to a provider
+([ADR-0036](../adr/0036-a-model-in-the-house.md)). Credentials and device logs never go to an AI. If the operator
 sets up alarms, the message passes through a mail or push server; it carries the names of customers and
 devices only if the operator switches that on ([ADR-0029](../adr/0029-an-outage-tells-a-person.md)).
 

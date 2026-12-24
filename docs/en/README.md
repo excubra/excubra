@@ -10,6 +10,7 @@ For whoever runs an EX0 server and its boxes themselves. Why something is the wa
 5. [Updates and channels](05-updates.md)
 6. [Backup and restore](06-backup.md)
 7. [What the box does and does not do](07-what-the-box-does.md): for customers and auditors
+8. [Local AI](08-local-ai.md): a model on hardware of your own
 
 The console is in German; its labels are quoted here as they stand on the screen.
 

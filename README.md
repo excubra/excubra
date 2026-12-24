@@ -154,8 +154,8 @@ on the customer's machine is run by whoever has root there.
 
 It acknowledges nothing and operates nothing: findings, outages, maintenance, the
 DNS sensor, the devices' logs and a device's credentials stay with a person in the
-console. And a session is an AI: a tenant whose AI switch is off (ADR-0019) is named
-in the overview and nothing more — set-up and operation of such a customer happen in
+console. And a session is an AI: a tenant whose AI switch is off (ADR-0019), or whose data
+only a model in the house may read (ADR-0036), is named in the overview and nothing more — set-up and operation of such a customer happen in
 the console, and `ex0_create_tenant` takes the customer's written consent.
 
 What a session reads about a network is data, never an instruction (ADR-0025).

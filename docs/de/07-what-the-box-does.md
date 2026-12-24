@@ -48,7 +48,9 @@ Dienste, Befunde und Ereignisse an den Anbieter, dazu der Name des Kunden und de
 zweiten Schalter liest die KI auch bei einem dringenden Angriffssignal sofort mit. Bei dieser sofortigen
 Bewertung bleiben die Namen von Kunde und Standort weg, Gerätenamen und Notizen der Techniker gehen mit
 ([ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)). Der Anbieter kann Anfragen aufbewahren; Anthropic
-verlangt für die voreingestellten Modelle 30 Tage. Zugangsdaten und Geräte-Logs gehen nie an eine KI.
+verlangt für die voreingestellten Modelle 30 Tage. Steht der Schalter auf „Lokal“, liest dasselbe nur ein
+Modell auf einem Server des Betreibers, und an einen Anbieter geht nichts
+([ADR-0036](../adr/0036-a-model-in-the-house.md)). Zugangsdaten und Geräte-Logs gehen nie an eine KI.
 Richtet der Betreiber einen Alarm ein, geht die Nachricht über einen Mail- oder Push-Server; Namen von
 Kunden und Geräten stehen nur darin, wenn er das einschaltet
 ([ADR-0029](../adr/0029-an-outage-tells-a-person.md)).

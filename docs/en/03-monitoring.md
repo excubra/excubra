@@ -73,17 +73,18 @@ gets them. EX0 keeps them for 14 days, which can be set per customer
 
 Off. Two switches on the customer's page, both for admins only:
 
-- *KI-Auswertung:* once a night a model reads how each site is and says what matters.
+- *KI-Auswertung:* once a night a model reads how each site is and says what matters. It is either an AI
+  provider's (*Cloud*) or one on hardware of your own (*Lokal*, [chapter 8](08-local-ai.md)).
 - *Angriffssignale sofort bewerten:* when the live detection reports something urgent, EX0 collects what
   comes with it for two minutes and then asks the AI. The finding then says „eher Angriff“ (looks like an
   attack), „unklar“ (unclear) or „eher Werkzeug“ (looks like somebody's tool), with reasons and what to do
-  next. That happens six times a day per site at most (*Einstellungen → KI-Auswertung*).
+  next. That happens six times a day per site at most (*Einstellungen → Grenze am Tag*).
 
 The alarm never waits for the AI, and it changes nothing about how urgent something is. „Eher Werkzeug“ is
 no all-clear. A note when acknowledging helps: when the same thing comes back, the AI reads it. Where there is
 only an outpost, there are no attack signals and nothing to assess
 ([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
-What goes to the provider is in [chapter 7](07-what-the-box-does.md).
+What goes to whom is in [chapter 7](07-what-the-box-does.md).
 
 ## Read-only access to firewall, hypervisor, backup server, phone system
 

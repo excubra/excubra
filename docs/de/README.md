@@ -10,6 +10,7 @@ den [Entscheidungen](../adr/README.md) (englisch). [English version](../en/READM
 5. [Updates und Kanäle](05-updates.md)
 6. [Sicherung und Wiederherstellung](06-backup.md)
 7. [Was die Box tut und was nicht](07-what-the-box-does.md): für Kunden und Prüfer
+8. [Lokale KI](08-local-ai.md): ein Modell auf eigener Hardware
 
 EX0 steht unter der [Apache-Lizenz 2.0](../../LICENSE), ohne Gewährleistung. Sicherheitslücken
 bitte vertraulich melden: [SECURITY.md](../../SECURITY.md).

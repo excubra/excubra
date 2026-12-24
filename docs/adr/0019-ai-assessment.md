@@ -73,6 +73,9 @@ those signals in context (pace, variety, persistence, spread), and the day's ale
 their title. Its default model moves to Claude Fable 5.2, and a refusal is retried on a
 second model (ADR-0035 §8).
 
+ADR-0036 gives the switch a third value, `local`: the operator's own model reads the customer and
+nobody else's. For everything section 6 calls a provider, and for the CRM, that is `off`.
+
 ## Amendment, 10.11.2026: the switch binds the session too
 
 Section 6 made a session a provider; the code did not. `excubra server ai
