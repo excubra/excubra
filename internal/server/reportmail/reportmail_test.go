@@ -2,7 +2,9 @@ package reportmail
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -59,6 +61,7 @@ type world struct {
 	post  *post
 	now   time.Time
 	shows map[string]portalwire.Shows
+	dir   string
 }
 
 func (w *world) at(s string) time.Time {
@@ -74,10 +77,11 @@ func newWorld(t *testing.T) *world {
 	ctx := t.Context()
 	loc, err := time.LoadLocation("Europe/Berlin")
 	must(t, err)
-	st, err := store.Open(t.TempDir())
+	dir := t.TempDir()
+	st, err := store.Open(dir)
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	w := &world{t: t, st: st, post: &post{fail: map[string]error{}}, shows: map[string]portalwire.Shows{"ten_m": {Reports: true, Points: true}, "ten_x": {Reports: true}}}
+	w := &world{t: t, st: st, dir: dir, post: &post{fail: map[string]error{}}, shows: map[string]portalwire.Shows{"ten_m": {Reports: true, Points: true}, "ten_x": {Reports: true}}}
 	w.svc = New(st, w.post, loc, nil)
 	w.svc.Now = func() time.Time { return w.now }
 	w.svc.Shows = func(_ context.Context, t store.Tenant) (portalwire.Shows, error) { return w.shows[t.ID], nil }
@@ -190,6 +194,97 @@ func TestWhatItSays(t *testing.T) {
 	if len(audit) != 1 || audit[0].Action != "report.mail" || audit[0].Target != "ten_m" {
 		t.Errorf("the log says %+v", audit)
 	}
+}
+
+// A month in which the box was away for four weeks is no month without an outage.
+func TestAMonthInTheDark(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for i, x := range []struct {
+		typ event.Type
+		at  string
+	}{{event.BoxSilent, "2026-11-02 00:00"}, {event.BoxBack, "2026-11-30 00:00"}} {
+		e, at := event.New(x.typ, w.at(x.at)), w.at(x.at)
+		e.ID, e.TenantID, e.SiteID, e.BoxID, e.Since = "evt_s"+string(rune('a'+i)), "ten_x", "site_x", "box_x", &at
+		if x.typ == event.BoxBack {
+			e.Details = map[string]any{"silent_for_s": int64(28 * 24 * 3600)}
+		}
+		must(t, w.st.InsertEvent(t.Context(), e, []byte("{}"), nil, e.OccurredAt))
+	}
+	w.add("ten_x", "Alex", "alex@beispiel.example")
+	w.now = w.at("2026-12-01 08:00")
+	must(t, w.svc.Round(t.Context()))
+	if len(w.post.got) != 1 {
+		t.Fatalf("%d letters", len(w.post.got))
+	}
+	for _, want := range []string{"- kein Ausfall gemessen\n", "- 28 d ohne Verbindung, in dieser Zeit wurde nicht gemessen\n"} {
+		if !strings.Contains(w.post.got[0].Text, want) {
+			t.Errorf("%q is missing in\n%s", want, w.post.got[0].Text)
+		}
+	}
+}
+
+// If what became of a mail cannot be written down, the customer does not get it every minute.
+func TestAFullDisk(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.add("ten_m", "Kim", "kim@muster.example")
+	db, err := sql.Open("sqlite", filepath.Join(w.dir, "main.db"))
+	must(t, err)
+	defer func() { _ = db.Close() }()
+	broken := func(what string) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), `DROP TRIGGER IF EXISTS full`)
+		must(t, err)
+		if what != "" {
+			_, err = db.ExecContext(t.Context(), `CREATE TRIGGER full BEFORE `+what+` ON report_mails BEGIN SELECT RAISE(ABORT, 'disk is full'); END`)
+			must(t, err)
+		}
+	}
+	minutes := func(n int) (mails int) {
+		for range n {
+			w.now = w.now.Add(time.Minute)
+			_ = w.svc.Round(t.Context())
+			mails += len(w.post.take())
+		}
+		return mails
+	}
+	w.now = w.at("2026-12-01 08:00")
+	broken("INSERT")
+	if n := minutes(30); n != 0 {
+		t.Errorf("%d mails while nothing can be written down", n)
+	}
+	broken("UPDATE") // the attempt goes in, what became of it does not
+	if n := minutes(30); n < 1 || n > 4 {
+		t.Errorf("%d mails in half an hour", n)
+	}
+	broken("")
+	if n := minutes(120); n > 1 {
+		t.Errorf("%d mails after the disk is well", n)
+	}
+	if n := minutes(120); n != 0 {
+		t.Errorf("%d mails after it was sent", n)
+	}
+}
+
+// A report that cannot be made is noted at the address, like a mail that does not arrive.
+func TestNotMade(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	kim := w.add("ten_m", "Kim", "kim@muster.example")
+	w.now = w.at("2026-12-01 08:00")
+	shows := w.svc.Shows
+	w.svc.Shows = func(context.Context, store.Tenant) (portalwire.Shows, error) {
+		return portalwire.Shows{}, errors.New("x")
+	}
+	if err := w.svc.Round(t.Context()); err == nil {
+		t.Error("nobody heard of it")
+	}
+	if st := w.state(kim); st.State != store.ReportPending || st.LastError == "" || !st.NextAttemptAt.After(w.now) {
+		t.Errorf("noted: %+v", st)
+	}
+	w.svc.Shows = shows
+	w.expect("2026-12-01 09:00", "it can be made", "kim@muster.example Monatsbericht November 2026")
 }
 
 // Whoever did not book the report gets none, and a month nobody measured is no report.

@@ -70,6 +70,14 @@ func (r Monthly) MonthName() string {
 	return months[from.Month()-1] + " " + strconv.Itoa(from.Year())
 }
 
+// Silent is how long EX0 had no connection to a site, all of them together.
+func (r Monthly) Silent() (d Duration) {
+	for _, s := range r.Sites {
+		d += s.SilentTotal
+	}
+	return d
+}
+
 // Total is the availability of everything measured in the month, in percent.
 func (r Monthly) Total() (percent float64, measured bool) {
 	var watched, down time.Duration
@@ -120,6 +128,9 @@ func (r Monthly) PDF(by string) ([]byte, error) {
 		{Label: "Ausfälle", Value: strconv.Itoa(outs), Note: "im Monat"},
 		{Label: "Ausfallzeit", Value: dur(down), Note: "zusammengezählt"},
 	}
+	if d := r.Silent(); d > 0 {
+		ns = append(ns, paper.Number{Label: "Ohne Verbindung", Value: dur(d), Note: "nicht gemessen"})
+	}
 	if n := r.Security.alertTotal(); n > 0 || !r.Extract {
 		ns = append(ns, paper.Number{Label: "Angriffssignale", Value: strconv.Itoa(n), Note: "gemeldet"})
 	}
@@ -141,6 +152,9 @@ func (r Monthly) PDF(by string) ([]byte, error) {
 	w.Need(50)
 	w.Y += 24
 	note := "Erreichbar ist der Anteil der überwachten Zeit, in der ein System geantwortet hat. Geplante Wartungen zählen nicht als Ausfall. Systeme, die im Lauf des Monats dazukamen, zählen ab ihrem ersten Tag."
+	if r.Silent() > 0 {
+		note += " Zeiten, in denen EX0 keine Verbindung hatte, sind darin nicht enthalten."
+	}
 	if r.timed() {
 		note += " Wo Betriebszeiten stehen, zählen nur diese."
 	}

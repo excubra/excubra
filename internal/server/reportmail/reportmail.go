@@ -170,13 +170,27 @@ func (s *Service) customer(ctx, stop context.Context, t store.Tenant, rs []store
 	if len(due) == 0 {
 		return nil
 	}
+	// a report that cannot be made is as little there as one that did not arrive
+	unmade := func(err error) error {
+		s.Log.Error("report not made", "tenant", t.ID, "month", month, "err", err)
+		for _, m := range due {
+			m.Attempts++
+			if err := s.failed(ctx, m, who[m.RecipientID], errors.New("Der Bericht ließ sich nicht erstellen.")); err != nil { //nolint:staticcheck // read by people
+				return err
+			}
+		}
+		return err
+	}
 	shows, err := s.Shows(ctx, t)
-	if err != nil || !shows.Reports {
-		return err // not booked; should it be again within the month, it goes out
+	if err != nil {
+		return unmade(err)
+	}
+	if !shows.Reports {
+		return nil // not booked; should it be again within the month, it goes out
 	}
 	rep, err := report.Build(ctx, s.Store, t.ID, month, s.Loc, now)
 	if err != nil {
-		return err
+		return unmade(err)
 	}
 	if !rep.Measured() {
 		for _, m := range due {
@@ -189,7 +203,7 @@ func (s *Service) customer(ctx, stop context.Context, t store.Tenant, rs []store
 	}
 	l, err := s.letter(ctx, rep.Public(shows.Points, shows.Signals))
 	if err != nil {
-		return err
+		return unmade(err)
 	}
 	for _, m := range due {
 		if stop.Err() != nil {
@@ -216,26 +230,34 @@ func (s *Service) over(month string) time.Time {
 func (s *Service) send(ctx context.Context, l alarm.Letter, m store.ReportMail, r store.ReportRecipient) error {
 	l.To, l.At = r.Mail, s.Now()
 	l.ID = r.ID + "." + m.Month + "." + fmt.Sprint(m.AskedAt.Unix())
-	err := s.Post.Write(ctx, l)
-	now := s.Now()
+	// The attempt is written down first: if what became of it cannot be, on a full disk,
+	// the customer does not get the same report every minute.
 	m.Attempts++
-	if err == nil {
-		m.State, m.SentAt, m.LastError = store.ReportSent, &now, ""
-		s.Log.Info("report sent", "tenant", r.TenantID, "recipient", r.ID, "month", m.Month)
-	} else {
-		m.LastError, m.NextAttemptAt = err.Error(), now.Add(backoff(m.Attempts))
-		if now.Sub(m.AskedAt) >= giveUp {
-			m.State = store.ReportFailed
-		}
-		s.Log.Warn("report not delivered", "tenant", r.TenantID, "recipient", r.ID, "month", m.Month, "attempt", m.Attempts, "gave_up", m.State == store.ReportFailed, "err", m.LastError)
-	}
+	m.NextAttemptAt = l.At.Add(backoff(m.Attempts))
 	if err := s.Store.SaveReportMail(ctx, m); err != nil {
 		return err
 	}
-	if m.State == store.ReportSent {
-		return s.Store.Audit(ctx, now, "server", "report.mail", r.TenantID, m.Month+", "+r.Name+" <"+r.Mail+">")
+	if err := s.Post.Write(ctx, l); err != nil {
+		return s.failed(ctx, m, r, err)
 	}
-	return nil
+	now := s.Now()
+	m.State, m.SentAt, m.LastError = store.ReportSent, &now, ""
+	s.Log.Info("report sent", "tenant", r.TenantID, "recipient", r.ID, "month", m.Month)
+	if err := s.Store.SaveReportMail(ctx, m); err != nil {
+		return err
+	}
+	return s.Store.Audit(ctx, now, "server", "report.mail", r.TenantID, m.Month+", "+r.Name+" <"+r.Mail+">")
+}
+
+// failed notes at the address why an attempt came to nothing, and when the next one is due.
+func (s *Service) failed(ctx context.Context, m store.ReportMail, r store.ReportRecipient, why error) error {
+	now := s.Now()
+	m.LastError, m.NextAttemptAt = why.Error(), now.Add(backoff(m.Attempts))
+	if now.Sub(m.AskedAt) >= giveUp {
+		m.State = store.ReportFailed
+	}
+	s.Log.Warn("report not delivered", "tenant", r.TenantID, "recipient", r.ID, "month", m.Month, "attempt", m.Attempts, "gave_up", m.State == store.ReportFailed, "err", m.LastError)
+	return s.Store.SaveReportMail(ctx, m)
 }
 
 func backoff(attempts int) time.Duration {
@@ -262,17 +284,25 @@ func (s *Service) letter(ctx context.Context, rep report.Monthly) (alarm.Letter,
 	if all, ok := rep.Total(); ok {
 		lines = append(lines, "- "+report.Percent(all, true)+" erreichbar")
 	}
+	silent := rep.Silent()
 	outs, down := 0, report.Duration(0)
 	for _, st := range rep.Sites {
 		outs, down = outs+len(st.Outages), down+st.DownTotal
 	}
 	switch outs {
 	case 0:
-		lines = append(lines, "- kein Ausfall")
+		if silent > 0 {
+			lines = append(lines, "- kein Ausfall gemessen")
+		} else {
+			lines = append(lines, "- kein Ausfall")
+		}
 	case 1:
 		lines = append(lines, "- 1 Ausfall, "+report.Length(down))
 	default:
 		lines = append(lines, fmt.Sprintf("- %d Ausfälle, zusammen %s", outs, report.Length(down)))
+	}
+	if silent > 0 {
+		lines = append(lines, "- "+report.Length(silent)+" ohne Verbindung, in dieser Zeit wurde nicht gemessen")
 	}
 	switch {
 	case mail != "" && phone != "":

@@ -859,6 +859,31 @@ func TestOnlyMeasuredDaysCount(t *testing.T) {
 	}
 }
 
+// While the box was silent nobody looked: six of the hours count for nothing.
+func TestSilentHoursCountForNothing(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	must(t, w.st.CreateHost(ctx, store.Host{ID: "hst_new", TenantID: "ten_m", SiteID: "site_m", BoxID: "box_m", Name: "Selten", Address: "192.0.2.21", CreatedAt: w.at("2026-10-05 08:00")}))
+	must(t, w.st.AddRollup(ctx, "ten_m", "hst_new", w.at("2026-11-15 13:00"), wire.CheckICMP, true, nil))
+	w.happened("hst_new", event.HostDown, "2026-11-15 00:03", "2026-11-15 00:00")
+	w.happened("hst_new", event.HostUp, "2026-11-15 12:02", "2026-11-15 12:00")
+	for i, x := range []struct {
+		typ event.Type
+		at  string
+	}{{event.BoxSilent, "2026-11-15 11:00"}, {event.BoxBack, "2026-11-15 18:00"}} { // the first hour lies within the outage
+		e, at := event.New(x.typ, w.at(x.at)), w.at(x.at)
+		e.ID, e.TenantID, e.SiteID, e.BoxID, e.Since = fmt.Sprintf("evt_quiet%d", i), "ten_m", "site_m", "box_m", &at
+		if x.typ == event.BoxBack {
+			e.Details = map[string]any{"silent_for_s": int64(7 * 3600)}
+		}
+		must(t, w.st.InsertEvent(ctx, e, []byte("{}"), nil, e.OccurredAt))
+	}
+	for _, s := range w.extract().Sites[0].Systems {
+		if s.Name == "Selten" && (s.Up < 33.3 || s.Up > 33.4) {
+			t.Errorf("up %.2f %%", s.Up)
+		}
+	}
+}
+
 // The only box is gone: that is not the same as one to come.
 func TestNobodyWatchesAnyMore(t *testing.T) {
 	w := newWorld(t)

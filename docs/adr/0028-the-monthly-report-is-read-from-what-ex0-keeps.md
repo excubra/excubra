@@ -56,6 +56,11 @@ maintenance windows as events.
    the timetable as it is when the report is made. The silences of a box keep
    their full length, also when nobody was told: the report says what EX0 could
    not see.
+   *Amended 2026-12-25:* the time a box was silent is not watched time either, unless it
+   lies within an outage that is known. Until then a month in which the box was away for
+   three weeks read "100 %, kein Ausfall", and since ADR-0038 a mail said so to the
+   customer. The percentage is about what was seen; the report, the mail and the PDF say
+   how long nobody could look.
 4. **Where.** Console: Kunde → Monatsbericht, a page that prints (the browser's
    print to paper or PDF) and a Markdown download, audited as `report.download`.
    CLI: `excubra server report <tenant> [YYYY-MM]`. A month that runs is cut at

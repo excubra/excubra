@@ -67,7 +67,7 @@ type Host struct {
 	Name     string   `json:"name"`
 	Address  string   `json:"address"`
 	Hours    string   `json:"hours,omitempty"` // when it is meant to run: only that time counts
-	Watched  Duration `json:"watched"`
+	Watched  Duration `json:"watched"`         // without the time the box was silent: nobody looked then
 	Down     Duration `json:"down"`
 	Outages  int      `json:"outages"`
 	Measured bool     `json:"measured"` // a box checked it at least once in this time
@@ -292,7 +292,20 @@ func Range(ctx context.Context, st *store.Store, tenantID string, from, to time.
 			line.Outages++
 			site.Outages = append(site.Outages, o)
 		}
-		line.Down = D(down)
+		for _, o := range Unseen(boxOut[h.BoxID], hostOut[h.ID]) {
+			if o.From.Before(start) {
+				o.From = start
+			}
+			if o.From.Before(o.To) {
+				if _, _, d, ok := h.Hours.Clip(o.From, o.To, loc); ok {
+					watched -= d
+				}
+			}
+		}
+		if watched <= 0 {
+			watched, line.Measured = 0, false
+		}
+		line.Down, line.Watched = D(down), D(watched)
 		if line.Measured {
 			line.Uptime = uptime(watched, down)
 			site.Measured++
@@ -491,6 +504,29 @@ func through(evs, later []event.Event, down, up event.Type, key func(event.Event
 		}
 	}
 	return out
+}
+
+// Unseen is the time in which the box was silent, without what is known to have been an
+// outage: a system that was down before and after was down in between.
+func Unseen(silences, outs []Outage) []Outage {
+	left := slices.Clone(silences)
+	for _, o := range outs {
+		var next []Outage
+		for _, s := range left {
+			if !o.From.Before(s.To) || !s.From.Before(o.To) {
+				next = append(next, s)
+				continue
+			}
+			if s.From.Before(o.From) {
+				next = append(next, Outage{From: s.From, To: o.From})
+			}
+			if o.To.Before(s.To) {
+				next = append(next, Outage{From: o.To, To: s.To})
+			}
+		}
+		left = next
+	}
+	return left
 }
 
 func uptime(watched, down time.Duration) float64 {

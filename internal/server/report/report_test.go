@@ -371,3 +371,28 @@ func TestOnlyTheHoursCount(t *testing.T) {
 		}
 	}
 }
+
+// Nobody looked while the box was silent: that time is neither up nor watched, and the
+// report says how long it was. What was down before and after was down in between.
+func TestSilenceIsNotUptime(t *testing.T) {
+	at := func(d, h int) time.Time { return time.Date(2026, 11, d, h, 0, 0, 0, time.UTC) }
+	span := func(a, b time.Time) Outage { return Outage{From: a, To: b} }
+	for _, c := range []struct {
+		silences, outs []Outage
+		want           time.Duration
+	}{
+		{nil, []Outage{span(at(2, 0), at(3, 0))}, 0},
+		{[]Outage{span(at(2, 0), at(3, 0))}, nil, 24 * time.Hour},
+		{[]Outage{span(at(2, 0), at(3, 0))}, []Outage{span(at(1, 0), at(9, 0))}, 0},
+		{[]Outage{span(at(2, 0), at(3, 0))}, []Outage{span(at(2, 6), at(2, 8)), span(at(2, 20), at(4, 0))}, 18 * time.Hour},
+		{[]Outage{span(at(2, 0), at(3, 0)), span(at(5, 0), at(5, 1))}, []Outage{span(at(1, 0), at(2, 0)), span(at(3, 0), at(4, 0))}, 25 * time.Hour},
+	} {
+		var got time.Duration
+		for _, o := range Unseen(c.silences, c.outs) {
+			got += o.To.Sub(o.From)
+		}
+		if got != c.want {
+			t.Errorf("%v without %v: %s, want %s", c.silences, c.outs, got, c.want)
+		}
+	}
+}

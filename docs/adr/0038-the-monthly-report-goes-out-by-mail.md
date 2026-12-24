@@ -29,8 +29,8 @@ went to people of the house. This is the first thing EX0 sends to a customer by 
 3. **It is the report of the portal** (ADR-0037 §5), made by the same code: names only
    where a person or the hypervisor gave them, no address, no version, and of what
    security found the number. It passes through mail servers of others and stays in
-   mailboxes for years. The text of the mail names the month, the availability and the
-   number of outages, and no system.
+   mailboxes for years. The text of the mail names the month, the availability, the
+   number of outages and how long EX0 had no connection, and no system.
 
 4. **The prevention list does not go out by mail**, and there is no switch for it. It says
    where a network is weak, device by device. In a mailbox that is broken into one day it
@@ -45,7 +45,9 @@ went to people of the house. This is the first thing EX0 sends to a customer by 
    A failed attempt is repeated after five minutes, then after twice as long, six hours at
    most, for three days; a report is no alarm, and it is made anew for each attempt. From
    the first failure it stands on the overview as needing attention, as does a missing mail
-   server. Sent means the mail server took it: a mail that bounces later comes back to
+   server. A report that cannot be made counts as a failed attempt. An attempt is written
+   down before the mail goes: a server that cannot write any more must not send the same
+   report every minute. Sent means the mail server took it: a mail that bounces later comes back to
    the sender's mailbox, which a person reads. If the process dies between the two it goes
    out twice; rather twice than not at all. Every report that left is in the log.
 

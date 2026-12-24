@@ -358,6 +358,7 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 
 	h := history{first: from, sites: map[string]siteHistory{}}
 	down := map[string][]time.Duration{}
+	unseen := map[string][]report.Outage{} // by host: its box was silent then
 	for part, r := range []report.Monthly{old.report, recent} {
 		for _, a := range r.Security.Alerts {
 			if a.At.After(now.AddDate(0, 0, -signalDays)) {
@@ -387,6 +388,17 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 					s.whole(&site.Silences[i], sh.silences, nil, from)
 				}
 			}
+			for _, host := range site.Hosts {
+				of := func(id string, all []report.Outage) (out []report.Outage) {
+					for _, o := range all {
+						if o.ID == id {
+							out = append(out, o)
+						}
+					}
+					return out
+				}
+				unseen[host.ID] = append(unseen[host.ID], report.Unseen(of(byID[host.ID].BoxID, site.Silences), of(host.ID, site.Outages))...)
+			}
 			for _, o := range site.Outages {
 				if down[o.ID] == nil {
 					down[o.ID] = make([]time.Duration, historyDays)
@@ -412,6 +424,13 @@ func (s *Service) history(ctx context.Context, tenantID string, now time.Time) (
 				}
 				if _, _, d, ok := byID[id].Hours.Clip(first, last, s.Loc); ok {
 					watched += d
+				}
+				for _, u := range unseen[id] {
+					if from, to := latest(first, u.From), earliest(last, u.To); from.Before(to) {
+						if _, _, d, ok := byID[id].Hours.Clip(from, to, s.Loc); ok {
+							watched -= d
+						}
+					}
 				}
 				if down[id] != nil {
 					out += down[id][i]
