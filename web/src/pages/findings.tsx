@@ -17,7 +17,8 @@ import { get, type FindingView, type FindingsData } from "@/lib/api"
 import { findingKind } from "@/lib/finding-kind"
 import { count } from "@/lib/format"
 
-const order = { high: 0, medium: 1, low: 2 }
+// An urgent signal of an attack is happening now, so it stands above everything that is only open.
+const rank = (f: FindingView) => f.severity === "high" ? (findingKind(f.rule).key === "attack" ? 0 : 1) : f.severity === "medium" ? 2 : 3
 const LEVELS = [{ key: "high", label: "Hoch" }, { key: "medium", label: "Mittel" }, { key: "low", label: "Niedrig" }] as const
 
 // Prevention across every customer: one block per customer, inside it the devices. The
@@ -35,11 +36,11 @@ export default function FindingsPage() {
   const here = useMemo(() => (d?.open ?? []).filter((f) => (!site || f.siteId === site) && f.rule.startsWith(rule)), [d, site, rule])
   const open = useMemo(() => here.filter((f) => !f.ack), [here])
   const acked = here.length - open.length
-  // what there is of each kind, the most common first: a picture to pick from
+  // what there is of each kind, attacks and then the most common first: a picture to pick from
   const kinds = useMemo(() => {
     const by = new Map<string, { kind: ReturnType<typeof findingKind>; n: number }>()
     for (const f of here) if (!!f.ack === seen && (!sev || f.severity === sev)) { const k = findingKind(f.rule), x = by.get(k.key); by.set(k.key, { kind: k, n: (x?.n ?? 0) + 1 }) }
-    return [...by.values()].sort((a, b) => b.n - a.n || a.kind.label.localeCompare(b.kind.label, "de"))
+    return [...by.values()].sort((a, b) => Number(b.kind.key === "attack") - Number(a.kind.key === "attack") || b.n - a.n || a.kind.label.localeCompare(b.kind.label, "de"))
   }, [here, seen, sev])
   const items = useMemo(() => here.filter((f) => !!f.ack === seen && (!sev || f.severity === sev) && (!kind || findingKind(f.rule).key === kind) &&
     (!filter || `${f.title} ${f.detail} ${f.device} ${f.tenant} ${f.site} ${f.rule}`.toLowerCase().includes(filter.trim().toLowerCase()))), [here, seen, sev, kind, filter])
@@ -49,10 +50,10 @@ export default function FindingsPage() {
     for (const f of items) byTenant.set(f.tenantId, [...(byTenant.get(f.tenantId) ?? []), f])
     return [...byTenant.entries()].map(([id, list]) => {
       const worst = new Map<string, number>() // devices with the worst finding first
-      for (const f of list) worst.set(f.deviceId, Math.min(worst.get(f.deviceId) ?? 9, order[f.severity]))
-      list.sort((a, b) => Number(a.ownBox) - Number(b.ownBox) || worst.get(a.deviceId)! - worst.get(b.deviceId)! || a.device.localeCompare(b.device, "de") || a.deviceId.localeCompare(b.deviceId) || order[a.severity] - order[b.severity])
-      return { id, name: list[0].tenant || id, high: list.filter((f) => f.severity === "high").length, medium: list.filter((f) => f.severity === "medium").length, items: list }
-    }).sort((a, b) => b.high - a.high || b.items.length - a.items.length || a.name.localeCompare(b.name, "de"))
+      for (const f of list) worst.set(f.deviceId, Math.min(worst.get(f.deviceId) ?? 9, rank(f)))
+      list.sort((a, b) => Number(a.ownBox) - Number(b.ownBox) || worst.get(a.deviceId)! - worst.get(b.deviceId)! || a.device.localeCompare(b.device, "de") || a.deviceId.localeCompare(b.deviceId) || rank(a) - rank(b))
+      return { id, name: list[0].tenant || id, attack: list.some((f) => rank(f) === 0), high: list.filter((f) => f.severity === "high").length, medium: list.filter((f) => f.severity === "medium").length, items: list }
+    }).sort((a, b) => Number(b.attack) - Number(a.attack) || b.high - a.high || b.items.length - a.items.length || a.name.localeCompare(b.name, "de"))
   }, [items])
 
   const narrowed = !!(filter.trim() || sev || kind || site || rule || seen)
