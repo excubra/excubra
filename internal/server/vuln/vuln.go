@@ -115,6 +115,7 @@ var products = map[string][]string{
 	"routeros":   {"o:mikrotik:routeros"}, //nolint:misspell // MikroTik's product name
 
 	"proxmox backup server": {"a:proxmox:backup_server"},
+	"unifi network":         {"a:ui:unifi_network_application"},
 }
 
 var (

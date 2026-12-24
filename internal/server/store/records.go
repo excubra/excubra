@@ -258,18 +258,23 @@ type Device struct {
 	External  bool // stands for the site's public address, not a device in the LAN
 	// A device that is a guest of a hypervisor read through a connector
 	// (ADR-0027 §6): which connector says so, where the guest runs, and the name
-	// its administrator gave it. Empty for every other device.
+	// its administrator gave it; or one that a UniFi application manages, and its
+	// name there (ADR-0040 §6). Empty for every other device.
 	GuestConnector string
-	GuestRef       string // qemu/100@pve1
+	GuestRef       string // qemu/100@pve1, unifi/ap
 	GuestName      string
 }
 
 // DeviceGuest is what a hypervisor's connector knows about a device: one of its
 // guests, or the node the connector itself talks to.
 type DeviceGuest struct {
-	Ref  string // kind/id@node for a guest (lxc/102@pve2), node/name for a node
+	Ref  string // kind/id@node for a guest (lxc/102@pve2), node/name for a node, unifi/kind for a UniFi device
 	Name string
 }
+
+// UniFiRef begins the reference of a device that a UniFi application names, before what
+// kind of device it is there: unifi/ap.
+const UniFiRef = "unifi/"
 
 // Box roles.
 const (

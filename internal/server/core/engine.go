@@ -1308,7 +1308,7 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 // connectorProduct names the software whose release a connector of a kind
 // reports as "version": it is judged for end of life and known vulnerabilities
 // like a version the scan found (ADR-0018), on the connector's device.
-var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
+var connectorProduct = map[string]string{wire.ConnectorFortiGate: "FortiOS", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server", wire.ConnectorUniFi: "UniFi Network"}
 
 // connectorVersion is the software a connector's device runs, or nil if its last
 // reading does not say.
@@ -1385,6 +1385,17 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 			return // without them, what is said about their guests would close
 		}
 		in.Hypervisors = Hypervisors(others, now)
+	}
+	if c.Kind == wire.ConnectorUniFi {
+		if in.Watched, err = e.watchedAt(ctx, c.TenantID, c.SiteID); err != nil {
+			e.Log.Error("watched devices", "connector", c.ID, "err", err)
+			return // without them, a device that is off on purpose would be reported
+		}
+		if names, ok := unifiNames(facts); ok {
+			if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, names, "", store.DeviceGuest{}); err != nil {
+				e.Log.Error("device names", "connector", c.ID, "err", err)
+			}
+		}
 	}
 	found := rules.Evaluate(in)
 	if c.Kind == wire.ConnectorProxmox {
