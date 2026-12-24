@@ -406,3 +406,62 @@ func TestThePacketKnowsNamesStatesAndOutposts(t *testing.T) {
 		t.Fatal("the model is not told what that means")
 	}
 }
+
+// What a box sees of an attack reads like one. When a safety filter stumbles over it the
+// API asks a second model, and the one that answered is the one that is named.
+func TestAnthropicAsksASecondModel(t *testing.T) {
+	const second = `{"model":"claude-second","content":[{"type":"fallback","from":{"model":"claude-first"},"to":{"model":"claude-second"},"trigger":{"type":"refusal","category":"cyber"}},{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":4}}`
+	const refused = `{"model":"claude-second","content":[{"type":"fallback"}],"stop_reason":"refusal","stop_details":{"category":"cyber"},"usage":{"input_tokens":20,"output_tokens":0}}`
+	const unknown = `{"type":"error","error":{"type":"invalid_request_error","message":"fallbacks: Extra inputs are not permitted"}}`
+	for _, c := range []struct {
+		name     string
+		fallback bool
+		answers  []string // a body beginning with an error is sent as HTTP 400
+		asked    int
+		model    string
+		declined bool
+		err      string
+	}{
+		{"it answers", true, []string{second}, 1, "claude-second", false, ""},
+		{"it declines too", true, []string{refused}, 1, "", true, "cyber"},
+		{"not offered here", true, []string{unknown, `{"model":"claude-first","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}`}, 2, "claude-first", false, ""},
+		{"another server", false, []string{`{"content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}`}, 1, "claude-first", false, ""},
+		{"another mistake", true, []string{`{"type":"error","error":{"message":"max_tokens: too large"}}`}, 1, "", false, "HTTP 400"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			asked := 0
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				_, has := body["fallbacks"]
+				if want := c.fallback && asked == 0; has != want || (r.Header.Get("anthropic-beta") != "") != want {
+					t.Errorf("request %d: fallbacks %v, beta %q, want both %v", asked, body["fallbacks"], r.Header.Get("anthropic-beta"), want)
+				}
+				a := c.answers[asked]
+				asked++
+				if strings.HasPrefix(a, `{"type":"error"`) {
+					w.WriteHeader(http.StatusBadRequest)
+				}
+				_, _ = w.Write([]byte(a))
+			}))
+			defer fake.Close()
+			res, err := (&Anthropic{URL: fake.URL, Key: "k", Mdl: "claude-first", Fallback: c.fallback}).Complete(t.Context(), Request{System: "s", User: "u", MaxTokens: 9})
+			if asked != c.asked || errors.Is(err, ErrDeclined) != c.declined {
+				t.Fatalf("asked %d times, %v", asked, err)
+			}
+			if c.model != "" && (err != nil || res.Model != c.model || res.Text != "OK") {
+				t.Fatalf("got %+v, %v", res, err)
+			}
+			if c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Fatalf("want an error with %q, got %v", c.err, err)
+			}
+		})
+	}
+	s := New(nil, nil, nil)
+	if a := s.NewProvider("anthropic", "", "", "k").(*Anthropic); !a.Fallback || a.Mdl != DefaultAnthropicModel {
+		t.Fatalf("Anthropic itself: %+v", a)
+	}
+	if a := s.NewProvider("anthropic", "https://proxy.example", "", "k").(*Anthropic); a.Fallback {
+		t.Fatal("a beta of Anthropic's is sent to somebody else's server")
+	}
+}

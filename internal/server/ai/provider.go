@@ -24,9 +24,25 @@ type Request struct {
 
 type Response struct {
 	Text         string
+	Model        string // the one that answered, which may not be the one that was asked
 	InputTokens  int
 	OutputTokens int
 }
+
+// ErrDeclined is a model that refused. The provider did its work; asking the same thing
+// again brings the same answer.
+var ErrDeclined = errors.New("the model declined to answer")
+
+// ErrCutOff is an answer that did not fit into the tokens it was given.
+var ErrCutOff = errors.New("the answer was cut off")
+
+// StatusError is an answer of the provider that is not a success.
+type StatusError struct {
+	Status int
+	Text   string
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("HTTP %d: %s", e.Status, e.Text) }
 
 // Provider is the exchangeable model backend (E21).
 type Provider interface {
@@ -37,12 +53,18 @@ type Provider interface {
 
 // Anthropic speaks the Messages API.
 type Anthropic struct {
-	URL   string
-	Key   string
-	Mdl   string
-	HTTP  *http.Client
-	Retry int
+	URL  string
+	Key  string
+	Mdl  string
+	HTTP *http.Client
+	// Fallback lets the API ask a second model when the first refuses. What the
+	// boxes see of an attack is the kind of text a safety filter stumbles over.
+	Fallback bool
 }
+
+// The API's own retry on another model, a beta feature: it picks the model by the
+// reason of the refusal, and bills what was used.
+const anthropicFallbackBeta = "server-side-fallback-2026-07-01"
 
 func (a *Anthropic) Name() string  { return "anthropic" }
 func (a *Anthropic) Model() string { return a.Mdl }
@@ -53,7 +75,13 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 	// before they answer, and that thinking counts against max_tokens.
 	body := map[string]any{"model": a.Mdl, "max_tokens": req.MaxTokens, "system": req.System,
 		"messages": []map[string]any{{"role": "user", "content": req.User}}}
+	headers := map[string]string{"x-api-key": a.Key, "anthropic-version": "2023-06-01"}
+	if a.Fallback {
+		body["fallbacks"] = "default"
+		headers["anthropic-beta"] = anthropicFallbackBeta
+	}
 	var out struct {
+		Model   string `json:"model"`
 		Content []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -71,22 +99,31 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := post(ctx, a.HTTP, strings.TrimRight(a.URL, "/")+"/v1/messages", map[string]string{"x-api-key": a.Key, "anthropic-version": "2023-06-01"}, body, &out); err != nil {
+	to := strings.TrimRight(a.URL, "/") + "/v1/messages"
+	err := post(ctx, a.HTTP, to, headers, body, &out)
+	var st *StatusError
+	if a.Fallback && errors.As(err, &st) && st.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(st.Text), "fallback") {
+		// not offered for this model or this account: better one model than none
+		delete(body, "fallbacks")
+		delete(headers, "anthropic-beta")
+		err = post(ctx, a.HTTP, to, headers, body, &out)
+	}
+	if err != nil {
 		return Response{}, err
 	}
 	if out.Error != nil {
 		return Response{}, errors.New(out.Error.Message)
 	}
-	usage := Response{InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
+	usage := Response{Model: firstNonEmpty(out.Model, a.Mdl), InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
 	switch out.StopReason {
 	case "refusal": // HTTP 200, but the model declined: say so instead of parsing nothing
 		why := "no reason given"
 		if d := out.StopDetails; d != nil && (d.Category != "" || d.Explanation != "") {
 			why = strings.TrimSpace(d.Category + " " + d.Explanation)
 		}
-		return usage, fmt.Errorf("the model declined to answer (%s)", why)
+		return usage, fmt.Errorf("%w (%s)", ErrDeclined, why)
 	case "max_tokens":
-		return usage, fmt.Errorf("the answer was cut off after %d output tokens (max_tokens %d)", out.Usage.Out, req.MaxTokens)
+		return usage, fmt.Errorf("%w after %d output tokens (max_tokens %d)", ErrCutOff, out.Usage.Out, req.MaxTokens)
 	}
 	var text strings.Builder
 	for _, c := range out.Content {
@@ -140,7 +177,7 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(out.Choices) == 0 {
 		return Response{}, errors.New("empty answer")
 	}
-	return Response{Text: out.Choices[0].Message.Content, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}, nil
+	return Response{Text: out.Choices[0].Message.Content, Model: o.Mdl, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}, nil
 }
 
 func post(ctx context.Context, hc *http.Client, url string, headers map[string]string, body any, out any) error {
@@ -170,8 +207,7 @@ func post(ctx context.Context, hc *http.Client, url string, headers map[string]s
 		return err
 	}
 	if res.StatusCode/100 != 2 {
-		msg := observed.Text(string(data), 300)
-		return fmt.Errorf("HTTP %d: %s", res.StatusCode, msg)
+		return &StatusError{Status: res.StatusCode, Text: observed.Text(string(data), 300)}
 	}
 	return json.Unmarshal(data, out)
 }

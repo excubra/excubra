@@ -315,6 +315,7 @@ func run(envFile string) error {
 	con.AI = aiSvc
 	con.Alarm = alarms
 	go aiSvc.Run(ctx)
+	go aiSvc.RunLive(ctx)
 	rem := remote.New(st, log)
 	rem.SetLocalNets = eng.SetSiteLocalNets // a declared LAN reaches the rules at once (ADR-0024)
 	con.Remote = rem

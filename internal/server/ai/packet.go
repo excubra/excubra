@@ -95,6 +95,7 @@ type PEvent struct {
 	DeviceID string `json:"device_id,omitempty"`
 	HostID   string `json:"host_id,omitempty"`
 	Severity string `json:"severity,omitempty"`
+	What     string `json:"what,omitempty"` // of an alert: its title
 }
 
 type PConnector struct {
@@ -236,7 +237,8 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 	if evs, err := s.Store.RecentEvents(ctx, tenant.ID, store.EventQuery{Since: now.Add(-24 * time.Hour), Until: now, SiteID: site.ID, Limit: maxEvents}); err == nil {
 		slices.Reverse(evs) // the latest of the day, told in the order they happened
 		for _, e := range evs {
-			pk.Events = append(pk.Events, PEvent{At: e.OccurredAt.In(s.Loc).Format("15:04"), Type: string(e.Type), DeviceID: e.DeviceID, HostID: e.HostID, Severity: string(e.Severity)})
+			what, _ := e.Details["title"].(string)
+			pk.Events = append(pk.Events, PEvent{At: e.OccurredAt.In(s.Loc).Format("15:04"), Type: string(e.Type), DeviceID: e.DeviceID, HostID: e.HostID, Severity: string(e.Severity), What: observed.Text(what, observed.MaxLine)})
 		}
 	}
 	if cons, err := s.Store.Connectors(ctx, tenant.ID); err == nil {
