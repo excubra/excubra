@@ -1,7 +1,9 @@
 package console_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -266,16 +268,28 @@ func TestTheModelInTheHouse(t *testing.T) {
 	if body := get("/api/tenants/ten_m"); !strings.Contains(body, `"models":{"facts":true,"local":false}`) {
 		t.Fatalf("who could read the customer: %s", body)
 	}
+	f.con.AI.NewHouse = func(h ai.HouseSettings, _ string) ai.Provider { return deaf(h.Model) } // no test asks a real address
 	house := url.Values{"url": {"https://198.51.100.7"}, "model": {"muster:27b"}, "context": {"32768"}, "effort": {"low"}, "key": {"geheim-123"}}
 	if code, body := post("/api/settings/ai/local", house); code == http.StatusOK || !strings.Contains(body, "Internet") {
 		t.Fatalf("a server on the internet: %d %s", code, body)
 	}
 	house.Set("url", "http://10.0.0.5:11434/")
+	house.Set("model", "muster:120b-cloud")
+	if code, body := post("/api/settings/ai/local", house); code == http.StatusOK || !strings.Contains(body, "Cloud von Ollama") {
+		t.Fatalf("a model that is not on the server: %d %s", code, body)
+	}
+	house.Set("model", "muster:27b")
 	if code, body := post("/api/settings/ai/local", house); code != http.StatusOK {
 		t.Fatalf("%d %s", code, body)
 	}
 	if h := f.con.AI.House(ctx); h != (ai.HouseSettings{URL: "http://10.0.0.5:11434", Model: "muster:27b", Context: 32768, Effort: "low", HasKey: true}) {
 		t.Fatalf("%+v", h)
+	}
+	for f.con.AI.HouseHealth().Testing { // saving tries it
+		time.Sleep(time.Millisecond)
+	}
+	if body := get("/api/settings/ai"); !strings.Contains(body, "Der KI-Server ist nicht erreichbar.") {
+		t.Fatalf("health: %s", body)
 	}
 	if code, _ := post("/api/tenants/ten_m/ai", url.Values{"scope": {"local"}}); code != http.StatusOK {
 		t.Fatal("local")
@@ -296,6 +310,18 @@ func TestTheModelInTheHouse(t *testing.T) {
 	if body := get("/api/sites/site_m/ai"); !strings.Contains(body, `"available":false`) {
 		t.Fatalf("the provider stands in for the house: %s", body)
 	}
+	if _, err := f.con.AI.Assess(ctx, "site_m", "x"); err == nil {
+		t.Fatal("assessed by nobody")
+	}
+	if body := get("/api/sites/site_m/ai"); !strings.Contains(body, `"missed":{"at"`) {
+		t.Fatalf("the attempt that failed: %s", body)
+	}
+	if code, body := post("/api/tenants/ten_m/ai", url.Values{"scope": {"facts"}}); code != http.StatusOK || !strings.Contains(body, "Sofort-Bewertung ist dabei ausgegangen") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if body := get("/api/sites/site_m/ai"); !strings.Contains(body, `"missed":null`) {
+		t.Fatalf("what the house could not do is shown as the provider's: %s", body)
+	}
 
 	// the day's limits are one setting for both
 	if code, body := post("/api/settings/ai/limits", url.Values{"siteCap": {"4"}, "totalCap": {"20"}}); code != http.StatusOK || f.con.AI.LiveSettings(ctx).SiteCap != 4 {
@@ -307,4 +333,13 @@ func TestTheModelInTheHouse(t *testing.T) {
 	if code, _ := post("/api/settings/ai", url.Values{"provider": {"anthropic"}, "liveModel": {"claude-y"}}); code != http.StatusOK || f.con.AI.LiveSettings(ctx) != (ai.LiveSettings{Model: "claude-y", SiteCap: 4, TotalCap: 20}) {
 		t.Fatalf("%+v", f.con.AI.LiveSettings(ctx))
 	}
+}
+
+// deaf is a model on a server nobody reaches.
+type deaf string
+
+func (deaf) Name() string    { return ai.HouseName }
+func (d deaf) Model() string { return string(d) }
+func (deaf) Complete(context.Context, ai.Request) (ai.Response, error) {
+	return ai.Response{}, errors.New("dial tcp 10.0.0.5:11434: i/o timeout")
 }

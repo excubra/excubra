@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 import { Cloud, HousePlug, PowerOff } from "lucide-react"
 import { Confirm } from "@/components/confirm"
+import { StateBadge } from "@/components/status"
 import { Badge } from "@/components/ui/badge"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { AIScope } from "@/lib/api"
@@ -21,7 +22,8 @@ export function ScopeChoice({ scope, name, models, admin, pending, onSet }: { sc
   if (!admin) { const { icon: Icon, label } = SCOPES[scope]; return <Badge variant={scope === "off" ? "secondary" : "outline"}><Icon />{label}</Badge> }
   const there = ask !== null && models[ask]
   return (
-    <>
+    <div className="flex flex-wrap items-center gap-2">
+      {scope !== "off" && !models[scope] && <StateBadge cls="bad" label={scope === "local" ? "KI-Server fehlt" : "KI-Anbieter fehlt"} />}
       <ToggleGroup type="single" variant="outline" size="sm" spacing={0} value={scope} disabled={pending} aria-label="KI-Auswertung" onValueChange={(v) => { if (v === "off") onSet("off"); else if (v === "local" || v === "facts") setAsk(v) }}>
         {(Object.keys(SCOPES) as AIScope[]).map((k) => { const { icon: Icon, label } = SCOPES[k]; return <ToggleGroupItem key={k} value={k} className={k !== "off" && !models[k] && k !== scope ? "gap-1.5 text-muted-foreground" : "gap-1.5"}><Icon />{label}</ToggleGroupItem> })}
       </ToggleGroup>
@@ -31,6 +33,6 @@ export function ScopeChoice({ scope, name, models, admin, pending, onSet }: { sc
         onConfirm={() => { if (there && ask) onSet(ask); else void go("/settings"); setAsk(null) }}>
         {!there ? "Das geht in den Einstellungen." : ask === "local" ? "Nur der lokale KI-Server liest die Daten, kein KI-Anbieter und keine KI-Sitzung. Der Vertrag mit dem Kunden muss die Auswertung erlauben." : "Dafür braucht es die Zustimmung des Kunden und einen Vertrag zur Auftragsverarbeitung mit dem KI-Anbieter."}
       </Confirm>
-    </>
+    </div>
   )
 }

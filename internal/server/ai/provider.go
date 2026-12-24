@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -155,15 +156,56 @@ type OpenAI struct {
 	Structured bool
 	// Effort is how long a thinking model thinks; empty leaves it to the server.
 	Effort string
-	// Whole refuses an answer to a request that was read in part only.
-	Whole bool
+	// Context is what the server is to give a request, in tokens; 0 is a provider's own
+	// matter. Where it is set the server is asked first whether the model runs there and
+	// gets that much, and an answer to a request that was read in part is refused.
+	Context int
 }
 
 func (o *OpenAI) Name() string  { return firstNonEmpty(o.Label, "openai") }
 func (o *OpenAI) Model() string { return o.Mdl }
 
+// base is the server's address, however much of the API's path was entered with it.
+func (o *OpenAI) base() string {
+	return strings.TrimSuffix(strings.TrimRight(o.URL, "/"), "/v1")
+}
+
 // thoughts are what a model without a field of its own for them writes before the answer.
-var thoughts = regexp.MustCompile(`(?s)^\s*<think(?:ing)?>.*?</think(?:ing)?>`)
+// Some servers write the opening tag into the question, so only the closing one comes back.
+var thoughts = regexp.MustCompile(`(?s)^.*?</think(?:ing)?>`)
+
+func withoutThoughts(text string) string {
+	if t := strings.TrimSpace(text); strings.HasPrefix(t, "{") || strings.HasPrefix(t, "```") {
+		return t // the answer itself; what looks like a tag in it is a name some device gave itself
+	}
+	return thoughts.ReplaceAllString(text, "")
+}
+
+// serves asks an Ollama about the model before anything is sent to it: whether it runs
+// there at all, or is a name for one in somebody's cloud, and how much it reads at once.
+// Other servers do not know the question; they are asked for the answer right away.
+func (o *OpenAI) serves(ctx context.Context, headers map[string]string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var is struct {
+		RemoteHost  string `json:"remote_host"`
+		RemoteModel string `json:"remote_model"`
+		Context     int    `json:"serving_context_length"`
+	}
+	err := post(ctx, o.HTTP, o.base()+"/api/show", headers, map[string]string{"model": o.Mdl}, &is)
+	var down *url.Error
+	switch {
+	case errors.As(err, &down):
+		return err // out of reach, or out of the house
+	case err != nil:
+		return nil
+	case is.RemoteHost != "" || is.RemoteModel != "":
+		return ErrCloudModel
+	case is.Context > 0 && is.Context < o.Context:
+		return fmt.Errorf("%w: the server gives it %d tokens, %d are entered", ErrTruncated, is.Context, o.Context)
+	}
+	return nil
+}
 
 func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	body := map[string]any{"model": o.Mdl, "max_tokens": req.MaxTokens, "temperature": 0.2,
@@ -194,7 +236,12 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if o.Effort != "" {
 		body["reasoning_effort"] = o.Effort
 	}
-	to := strings.TrimRight(o.URL, "/") + "/v1/chat/completions"
+	if o.Context > 0 {
+		if err := o.serves(ctx, headers); err != nil {
+			return Response{}, err
+		}
+	}
+	to := o.base() + "/v1/chat/completions"
 	err := post(ctx, o.HTTP, to, headers, body, &out)
 	for _, extra := range extras { // servers and models differ in what they know: better without it than not at all
 		var st *StatusError
@@ -214,7 +261,8 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	}
 	usage := Response{Model: o.Mdl, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
 	c := out.Choices[0]
-	if o.Whole && out.Usage.In > 0 && out.Usage.In*mostBytesPerToken < len(req.System)+len(req.User) {
+	if o.Context > 0 && out.Usage.In > 0 && out.Usage.In < len(req.System)/5+len(req.User)/4 {
+		// German prose has up to four and a half bytes a token, JSON about three
 		return usage, fmt.Errorf("%w: %d bytes sent, %d tokens read", ErrTruncated, len(req.System)+len(req.User), out.Usage.In)
 	}
 	switch {
@@ -223,7 +271,7 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	case c.Finish == "content_filter", c.Message.Refusal != "":
 		return usage, fmt.Errorf("%w (%s)", ErrDeclined, firstNonEmpty(observed.Text(c.Message.Refusal, 200), "no reason given"))
 	}
-	usage.Text = thoughts.ReplaceAllString(c.Message.Content, "")
+	usage.Text = withoutThoughts(c.Message.Content)
 	return usage, nil
 }
 
@@ -236,11 +284,7 @@ var extras = []struct {
 	{"response_format", regexp.MustCompile(`(?i)response_format|schema|grammar`)},
 }
 
-// mostBytesPerToken is more than any text here has: German prose is at four. A server that
-// counted fewer tokens than that makes of it did not read it all.
-const mostBytesPerToken = 5
-
-func post(ctx context.Context, hc *http.Client, url string, headers map[string]string, body any, out any) error {
+func post(ctx context.Context, hc *http.Client, to string, headers map[string]string, body any, out any) error {
 	if hc == nil {
 		hc = &http.Client{Timeout: 3 * time.Minute}
 	}
@@ -248,7 +292,7 @@ func post(ctx context.Context, hc *http.Client, url string, headers map[string]s
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, to, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}

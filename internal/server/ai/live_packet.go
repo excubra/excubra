@@ -180,10 +180,10 @@ func (s *Service) livePacket(ctx context.Context, site store.Site, batch []store
 	judged := map[string]bool{}
 	for _, f := range batch {
 		judged[f.ID] = true
-		if len(pk.Judge) >= liveSignals {
-			pk.Omitted++
-			continue
-		}
+	}
+	asked := varied(batch, liveSignals, group)
+	pk.Omitted = len(batch) - len(asked)
+	for _, f := range asked {
 		pk.Judge = append(pk.Judge, signal(f))
 	}
 	if before, err := s.Store.SignalsOfSite(ctx, site.ID, now.Add(-liveBeforeAge), liveBefore+len(batch)); err == nil {

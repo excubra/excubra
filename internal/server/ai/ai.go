@@ -64,11 +64,14 @@ type Service struct {
 
 	houseTurn chan struct{} // the house model answers one after the other
 
-	mu      sync.Mutex
-	house   Health            // guarded by mu
-	failed  map[string]Missed // assessments that did not come about, by site; guarded by mu
-	busy    map[string]bool
-	lastDay string
+	houseSet sync.RWMutex // held while the settings of the house model change
+
+	mu       sync.Mutex
+	house    Health            // guarded by mu
+	houseGen int               // counts the times the house model was set; guarded by mu
+	failed   map[string]Missed // assessments that did not come about, by site; guarded by mu
+	busy     map[string]bool
+	lastDay  string
 
 	liveWG     sync.WaitGroup  // the looks at urgent signals that are running
 	liveNow    map[string]bool // their ids; guarded by mu
@@ -193,7 +196,7 @@ func (s *Service) Test(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(res.Text), nil
+	return strings.TrimSpace(res.Text), s.Store.ForgetRejectedAIVerdicts(ctx) // it answers: what it turned away before gets its look
 }
 
 // Result is the model's structured answer.
@@ -234,6 +237,7 @@ Regeln: priorities höchstens 6, nach Dringlichkeit geordnet, jede mit einer aus
 type Missed struct {
 	At    time.Time `json:"at"`
 	Error string    `json:"error"`
+	Scope string    `json:"-"` // whose model it was
 }
 
 // Missed returns the last assessment of a site that failed, nil when the last one did not,
@@ -256,7 +260,7 @@ var resultSchema = json.RawMessage(`{"type":"object","properties":{` +
 
 // Assess writes an assessment for a site now.
 func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBrief, error) {
-	b, err := s.assess(ctx, siteID, actor)
+	b, scope, err := s.assess(ctx, siteID, actor)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
@@ -264,16 +268,17 @@ func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBri
 		delete(s.failed, siteID)
 	case errors.Is(err, ErrBusy), errors.Is(ctx.Err(), context.Canceled): // says nothing about the model
 	default:
-		s.failed[siteID] = Missed{At: s.Now(), Error: clip(strings.TrimPrefix(err.Error(), "ai: "), 300)}
+		s.failed[siteID] = Missed{At: s.Now(), Error: clip(strings.TrimPrefix(err.Error(), "ai: "), 300), Scope: scope}
 	}
 	return b, err
 }
 
-func (s *Service) assess(ctx context.Context, siteID, actor string) (store.AIBrief, error) {
+// assess returns the brief, and the scope of the customer it was written or tried under.
+func (s *Service) assess(ctx context.Context, siteID, actor string) (brief store.AIBrief, scope string, err error) {
 	s.mu.Lock()
 	if s.busy[siteID] {
 		s.mu.Unlock()
-		return store.AIBrief{}, ErrBusy
+		return brief, "", ErrBusy
 	}
 	s.busy[siteID] = true
 	s.mu.Unlock()
@@ -284,34 +289,45 @@ func (s *Service) assess(ctx context.Context, siteID, actor string) (store.AIBri
 	}()
 	site, err := s.Store.Site(ctx, siteID)
 	if err != nil {
-		return store.AIBrief{}, err
+		return brief, "", err
 	}
 	tenant, err := s.Store.Tenant(ctx, site.TenantID)
 	if err != nil {
-		return store.AIBrief{}, err
+		return brief, "", err
 	}
-	p, err := s.backendFor(ctx, tenant.AIScope, false)
+	scope = tenant.AIScope
+	p, err := s.backendFor(ctx, scope, false)
 	if err != nil {
-		return store.AIBrief{}, err
+		return brief, scope, err
 	}
-	done, err := s.turn(ctx, p)
-	if err != nil {
-		return store.AIBrief{}, err
-	}
-	defer done()
-	if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil { // waiting for the turn takes its time, too
-		return store.AIBrief{}, err
-	}
-	if !p.may(tenant) {
-		return store.AIBrief{}, ErrScopeOff
+	if p.house {
+		done, err := s.turn(ctx, p)
+		if err != nil {
+			return brief, scope, err
+		}
+		defer done()
+		// waiting for the turn takes its time: the switch or the server may be another by now
+		if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil {
+			return brief, scope, err
+		}
+		if tenant.AIScope != scope {
+			return brief, scope, ErrScopeOff
+		}
+		if p, err = s.houseBackend(ctx); err != nil {
+			return brief, scope, err
+		}
 	}
 	pk, devices := s.packet(ctx, tenant, site)
 	user, err := fit(&pk, p.room)
 	if err != nil {
-		return store.AIBrief{}, err
+		return brief, scope, err
 	}
+	var kept time.Time // open findings of the AI seen before are over when it does not repeat them
 	if p.house {
 		devices = pk.ids() // what was left out was not looked at: a finding there is neither made nor over
+		if pk.NotListed != nil {
+			kept = s.Now().Add(-keepUnseen) // and what one rested on may be what was cut
+		}
 	}
 	started := s.Now()
 	asking, cancel := context.WithTimeout(ctx, p.timeout(assessTimeout, houseAssessTimeout))
@@ -320,32 +336,39 @@ func (s *Service) assess(ctx context.Context, siteID, actor string) (store.AIBri
 	took := s.Now().Sub(started)
 	_ = s.Store.Audit(context.WithoutCancel(ctx), s.Now(), actor, "ai.assess", siteID, fmt.Sprintf("provider=%s model=%s sent=%dB got=%dB tokens=%d/%d %s err=%v", p.Name(), firstNonEmpty(res.Model, p.Model()), len(user), len(res.Text), res.InputTokens, res.OutputTokens, took.Round(time.Millisecond), err))
 	if err != nil {
-		return store.AIBrief{}, fmt.Errorf("ai: %w", err)
+		return brief, scope, fmt.Errorf("ai: %w", err)
 	}
 	// the model takes its time: the switch may have been turned off meanwhile
 	if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil {
-		return store.AIBrief{}, err
+		return brief, scope, err
 	}
 	if !p.may(tenant) {
 		_ = s.Store.Audit(ctx, s.Now(), actor, "ai.discard", siteID, "switched off during the assessment, nothing stored")
-		return store.AIBrief{}, ErrScopeOff
+		return brief, scope, ErrScopeOff
 	}
 	r, err := parseResult(res.Text)
+	if err == nil && (strings.TrimSpace(r.Summary) == "" || risk(r.Risk) == "") {
+		err = errors.New("no summary, or no risk") // JSON, and no assessment: it would close every finding
+	}
 	if err != nil {
-		return store.AIBrief{}, fmt.Errorf("ai: the model did not answer in the agreed shape: %w", err)
+		return brief, scope, fmt.Errorf("ai: %w: %w", errShape, err)
 	}
 	r = sanitize(r, devices)
 	body, _ := json.Marshal(r)
-	brief := store.AIBrief{ID: id.New("brief"), SiteID: siteID, TenantID: tenant.ID, At: s.Now(), Provider: p.Name(), Model: firstNonEmpty(res.Model, p.Model()), Risk: r.Risk, Summary: r.Summary, Body: body,
+	brief = store.AIBrief{ID: id.New("brief"), SiteID: siteID, TenantID: tenant.ID, At: s.Now(), Provider: p.Name(), Model: firstNonEmpty(res.Model, p.Model()), Risk: r.Risk, Summary: r.Summary, Body: body,
 		PromptBytes: len(user), ResponseBytes: len(res.Text), DurationMS: int(took.Milliseconds()), RequestedBy: actor}
 	if err := s.Store.SetAIBrief(ctx, brief); err != nil {
-		return brief, err
+		return brief, scope, err
 	}
 	_ = s.Store.PruneAIBriefs(ctx, siteID, keepBriefs)
-	s.syncFindings(ctx, tenant, site, r, devices, brief.Model)
+	s.syncFindings(ctx, tenant, site, r, devices, brief.Model, kept)
 	s.Log.Info("ai: assessed", "site", siteID, "risk", r.Risk, "priorities", len(r.Priorities), "findings", len(r.Findings), "took", took.Round(time.Millisecond))
-	return brief, nil
+	return brief, scope, nil
 }
+
+// keepUnseen is how long a finding of the AI stays without being repeated, where the model
+// did not get to see all there is.
+const keepUnseen = 7 * 24 * time.Hour
 
 // Packet builds the situation of a site as the model would see it — for a person
 // or a session model that does the reading itself (the pilot before an API key). A
@@ -391,7 +414,7 @@ func (s *Service) Import(ctx context.Context, siteID, actor, provider, model str
 		return brief, err
 	}
 	_ = s.Store.PruneAIBriefs(ctx, siteID, keepBriefs)
-	s.syncFindings(ctx, tenant, site, r, devices, brief.Model)
+	s.syncFindings(ctx, tenant, site, r, devices, brief.Model, time.Time{})
 	_ = s.Store.Audit(ctx, s.Now(), actor, "ai.import", siteID, fmt.Sprintf("provider=%s model=%s risk=%s priorities=%d findings=%d", brief.Provider, brief.Model, r.Risk, len(r.Priorities), len(r.Findings)))
 	return brief, nil
 }
@@ -400,8 +423,9 @@ func (s *Service) Import(ctx context.Context, siteID, actor, provider, model str
 func ParseResult(text string) (Result, error) { return parseResult(text) }
 
 // syncFindings turns the model's device-bound findings into findings of source
-// "ki": one sync per device of the packet, so old ones resolve.
-func (s *Service) syncFindings(ctx context.Context, tenant store.Tenant, site store.Site, r Result, devices map[string]bool, model string) {
+// "ki": one sync per device of the packet, so old ones resolve; with kept set only those
+// last seen before it.
+func (s *Service) syncFindings(ctx context.Context, tenant store.Tenant, site store.Site, r Result, devices map[string]bool, model string, kept time.Time) {
 	byDevice := map[string][]store.Finding{}
 	for _, f := range r.Findings {
 		ev, _ := json.Marshal(map[string]any{"from": "ki", "model": model})
@@ -409,7 +433,7 @@ func (s *Service) syncFindings(ctx context.Context, tenant store.Tenant, site st
 			Rule: "ki." + f.Slug, Key: "", Severity: f.Severity, Title: f.Title, Detail: f.Detail, Evidence: ev})
 	}
 	for devID := range devices {
-		resolved, err := s.Store.SyncDeviceFindings(ctx, devID, "ki", byDevice[devID], s.Now())
+		resolved, err := s.Store.SyncDeviceFindingsSince(ctx, devID, "ki", byDevice[devID], s.Now(), kept)
 		if err != nil {
 			s.Log.Error("ai: findings", "device", devID, "err", err)
 			continue
@@ -448,17 +472,23 @@ func parseResult(text string) (Result, error) {
 	return r, nil
 }
 
+// risk is one of the three, however the model wrote it, or nothing.
+func risk(said string) string {
+	switch strings.ToLower(strings.TrimSpace(said)) {
+	case "hoch", "high":
+		return "hoch"
+	case "mittel", "medium":
+		return "mittel"
+	case "niedrig", "low":
+		return "niedrig"
+	}
+	return ""
+}
+
 // sanitize keeps the answer within the schema: known risks and severities,
 // findings only for devices of the packet, bounded lengths and counts.
 func sanitize(r Result, devices map[string]bool) Result {
-	switch strings.ToLower(strings.TrimSpace(r.Risk)) {
-	case "hoch", "high":
-		r.Risk = "hoch"
-	case "niedrig", "low":
-		r.Risk = "niedrig"
-	default:
-		r.Risk = "mittel"
-	}
+	r.Risk = firstNonEmpty(risk(r.Risk), "mittel")
 	r.Summary = clip(r.Summary, 1200)
 	var pr []Priority
 	for _, p := range r.Priorities {

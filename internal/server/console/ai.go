@@ -48,6 +48,10 @@ func houseWords(err string) string {
 	switch {
 	case err == "":
 		return ""
+	case has(ai.ErrCloudModel.Error()):
+		return "Dieses Modell läuft nicht auf dem KI-Server, sondern in der Cloud von Ollama. EX0 hat ihm nichts geschickt."
+	case has(ai.ErrTooLong.Error()):
+		return "Das Lagebild passt nicht in die Kontextlänge. Am KI-Server und hier mehr einstellen."
 	case has(ai.ErrTruncated.Error(), "context length", "context size", "context window", "maximum context", "exceed_context"):
 		return "Das Modell sieht nur einen Teil der Anfrage. Die Kontextlänge am KI-Server ist kleiner als hier eingetragen."
 	case has(ai.ErrCutOff.Error()):
@@ -114,7 +118,8 @@ func (s *Server) aiHouseSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai.local", h.URL, fmt.Sprintf("%s, %d tokens", h.Model, h.Context))
-	s.flash(w, r, "Lokaler KI-Server gespeichert.", "/settings")
+	_ = s.AI.TestHouse(context.WithoutCancel(r.Context())) // one that runs already takes the new settings up
+	s.flash(w, r, "Gespeichert. EX0 prüft den KI-Server, beim ersten Mal dauert das ein paar Minuten.", "/settings")
 }
 
 // aiHouseTest tries it in the background: the card shows how it goes.
@@ -239,8 +244,11 @@ func (s *Server) apiSiteAI(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Available = s.AI.ReadyFor(ctx, scope) || (!tenant.AIOn() && s.AI.ReadyFor(ctx, store.AIScopeLocal))
 		v.Busy = s.AI.Busy(siteID)
-		if v.Missed = s.AI.Missed(siteID); v.Missed != nil && tenant.AIScope == store.AIScopeLocal {
-			v.Missed.Error = houseWords(v.Missed.Error)
+		if m := s.AI.Missed(siteID); m != nil && m.Scope == tenant.AIScope { // of the model that reads the customer now
+			if m.Scope == store.AIScopeLocal {
+				m.Error = houseWords(m.Error)
+			}
+			v.Missed = m
 		}
 	}
 	if briefs, err := s.Store.AIBriefs(ctx, siteID, 10); err == nil {
@@ -297,6 +305,7 @@ func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Zuerst in den Einstellungen einen lokalen KI-Server eintragen.", "/tenants/"+tenantID)
 		return
 	}
+	before, _ := s.Store.Tenant(r.Context(), tenantID)
 	if err := s.Store.SetTenantAI(r.Context(), tenantID, scope); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			s.fail(w, r, err, http.StatusNotFound)
@@ -306,11 +315,15 @@ func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "tenant.ai", tenantID, scope)
-	s.flash(w, r, map[string]string{
+	said := map[string]string{
 		store.AIScopeFacts: "Der KI-Anbieter wertet diesen Kunden jetzt aus.",
 		store.AIScopeLocal: "Nur der lokale KI-Server wertet diesen Kunden aus.",
 		store.AIScopeOff:   "KI-Auswertung ist aus.",
-	}[scope], "/tenants/"+tenantID)
+	}[scope]
+	if scope == store.AIScopeFacts && before.AIScope == store.AIScopeLocal && before.AILive {
+		said += " Die Sofort-Bewertung ist dabei ausgegangen."
+	}
+	s.flash(w, r, said, "/tenants/"+tenantID)
 }
 
 // The vulnerability databases (ADR-0018 §8): only an optional NVD key to set,

@@ -64,6 +64,9 @@ const (
 // stays as a row without content: what was asked counts for the day.
 const OffMeanwhile = "off"
 
+// GoneMeanwhile is stored where it was given up because there was nobody left to ask.
+const GoneMeanwhile = "gone"
+
 var (
 	errShape = errors.New("the model did not answer in the agreed shape")
 	errLost  = errors.New("the server stopped during the look, or could not store the answer")
@@ -173,14 +176,14 @@ func (s *Service) setReading(verdictID string, on bool) {
 	}
 }
 
-// drop ends a look somebody switched off: one that never asked is forgotten, one that did
-// still counts for the day.
-func (s *Service) drop(ctx context.Context, v store.AIVerdict) error {
+// drop ends a look nobody will take any more, and says why: one that never asked is
+// forgotten, one that did still counts for the day.
+func (s *Service) drop(ctx context.Context, v store.AIVerdict, why string) error {
 	if v.Attempts == 0 {
 		return s.Store.DeleteAIVerdict(ctx, v.ID)
 	}
 	now := s.Now()
-	v.State, v.At, v.Error = store.VerdictFailed, &now, OffMeanwhile
+	v.State, v.At, v.Error = store.VerdictFailed, &now, why
 	return s.Store.SaveAIVerdict(ctx, v)
 }
 
@@ -209,10 +212,11 @@ func (s *Service) livePass(ctx context.Context) error {
 		return err
 	}
 	// who reads which customer: nobody, where it is off or there is no one to ask
-	readers := map[string]backend{}
+	readers, wanted := map[string]backend{}, map[string]bool{}
 	outside, oerr := s.backendFor(ctx, store.AIScopeFacts, true)
 	house, herr := s.backendFor(ctx, store.AIScopeLocal, true)
 	for _, t := range tenants {
+		wanted[t.ID] = t.AILive && t.AIOn()
 		switch {
 		case !t.AILive:
 		case t.AIScope == store.AIScopeFacts && oerr == nil:
@@ -236,8 +240,15 @@ func (s *Service) livePass(ctx context.Context) error {
 		case v.State == store.VerdictRunning:
 			running[v.SiteID] = true
 			busy[v.Provider == HouseName]++
+		case reading[v.ID]: // it waits for its turn at the house model, and decides then
+			running[v.SiteID] = true
+			busy[true]++
 		case readers[v.TenantID].Provider == nil:
-			if err := s.drop(ctx, v); err != nil {
+			why := OffMeanwhile
+			if wanted[v.TenantID] {
+				why = GoneMeanwhile
+			}
+			if err := s.drop(ctx, v, why); err != nil {
 				return err
 			}
 		default:
@@ -293,15 +304,72 @@ func (s *Service) livePass(ctx context.Context) error {
 		if !due {
 			continue
 		}
-		started, err := s.start(ctx, v, batches[siteID], p, now)
+		if p.house {
+			s.queue(ctx, v)
+			busy[true]++
+			continue
+		}
+		v, started, err := s.begin(ctx, v, batches[siteID], p, now)
 		if err != nil {
 			return err
 		}
 		if started {
-			busy[p.house]++
+			busy[false]++
+			s.setReading(v.ID, true)
+			s.liveWG.Go(func() {
+				defer s.setReading(v.ID, false)
+				s.look(ctx, v, batches[siteID], p)
+			})
 		}
 	}
 	return s.pruneLive(ctx, now)
+}
+
+// queue takes a look when the house model is free. Behind a night's assessment that can
+// take a while, so everything is decided then: what is still there to look at, whether
+// somebody still wants it, and who is asked.
+func (s *Service) queue(ctx context.Context, v store.AIVerdict) {
+	s.setReading(v.ID, true)
+	s.liveWG.Go(func() {
+		defer s.setReading(v.ID, false)
+		done, err := s.turn(ctx, backend{house: true})
+		if err != nil {
+			return // the server stops; nothing was asked
+		}
+		defer done()
+		if err := s.lookInTurn(ctx, v); err != nil && ctx.Err() == nil {
+			s.Log.Error("ai: live", "site", v.SiteID, "err", err)
+		}
+	})
+}
+
+// lookInTurn does nothing where something is no longer as it was: the next pass sees to it.
+func (s *Service) lookInTurn(ctx context.Context, v store.AIVerdict) error {
+	t, err := s.Store.Tenant(ctx, v.TenantID)
+	if err != nil {
+		return err
+	}
+	if !t.AILive || t.AIScope != store.AIScopeLocal {
+		return nil
+	}
+	p, err := s.houseBackend(ctx)
+	if err != nil {
+		return nil //nolint:nilerr // removed meanwhile
+	}
+	now := s.Now()
+	since := now.Add(-liveFresh)
+	if w := v.SeenAt.Add(-liveFresh); w.Before(since) {
+		since = w
+	}
+	batches, _, err := s.unjudged(ctx, now, since, map[string]store.AIVerdict{v.SiteID: v})
+	if err != nil || len(batches[v.SiteID]) == 0 {
+		return err
+	}
+	v, started, err := s.begin(ctx, v, batches[v.SiteID], p, now)
+	if started {
+		s.look(ctx, v, batches[v.SiteID], p)
+	}
+	return err
 }
 
 // unjudged are the urgent signals nobody has looked at yet, neither the AI nor a person
@@ -363,40 +431,41 @@ func (s *Service) due(ctx context.Context, v store.AIVerdict, now time.Time) (bo
 	return true, nil
 }
 
-// start asks the model, or notes that the day's limit is reached.
-func (s *Service) start(ctx context.Context, v store.AIVerdict, batch []store.Finding, p backend, now time.Time) (bool, error) {
+func covers(batch []store.Finding) []store.VerdictFinding {
+	out := make([]store.VerdictFinding, 0, len(batch))
+	for _, f := range batch {
+		out = append(out, store.VerdictFinding{ID: f.ID, Since: f.FirstSeen, Rule: f.Rule})
+	}
+	return out
+}
+
+// begin counts the look and stores it as running, or notes that the day's limit is reached.
+func (s *Service) begin(ctx context.Context, v store.AIVerdict, batch []store.Finding, p backend, now time.Time) (store.AIVerdict, bool, error) {
 	day := s.day(now)
 	today, err := s.Store.AIVerdictsOfDay(ctx, day)
 	if err != nil {
-		return false, err
+		return v, false, err
 	}
-	covers := make([]store.VerdictFinding, 0, len(batch))
-	for _, f := range batch {
-		covers = append(covers, store.VerdictFinding{ID: f.ID, Since: f.FirstSeen, Rule: f.Rule})
-	}
+	covers := covers(batch)
 	if why := s.capped(ctx, v, covers, today); why != "" {
 		if i := slices.IndexFunc(today, func(t store.AIVerdict) bool { return t.SiteID == v.SiteID && t.State == store.VerdictCapped }); i >= 0 {
 			// one note a day is enough, however much comes in
 			if err := s.Store.DeleteAIVerdict(ctx, v.ID); err != nil {
-				return false, err
+				return v, false, err
 			}
 			v = today[i]
+			covers = append(covers, v.Findings...)
 		}
 		v.State, v.Day, v.At, v.Error, v.Findings = store.VerdictCapped, day, &now, why, covers
-		return false, s.Store.SaveAIVerdict(ctx, v)
+		return v, false, s.Store.SaveAIVerdict(ctx, v)
 	}
 	v.State, v.Day, v.RetryAt, v.Findings, v.Error = store.VerdictRunning, day, nil, covers, ""
 	v.Attempts++
 	v.Provider, v.Model = p.Name(), p.Model()
 	if err := s.Store.SaveAIVerdict(ctx, v); err != nil {
-		return false, err
+		return v, false, err
 	}
-	s.setReading(v.ID, true)
-	s.liveWG.Go(func() {
-		defer s.setReading(v.ID, false)
-		s.look(ctx, v, batch, p)
-	})
-	return true, nil
+	return v, true, nil
 }
 
 // capped says why there is no look, "" when there is one.
@@ -436,14 +505,9 @@ func (s *Service) capped(ctx context.Context, v store.AIVerdict, covers []store.
 
 // look asks the model about the signals and stores what it says.
 func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.Finding, p backend) {
-	done, err := s.turn(parent, p)
-	if err != nil {
-		return // the server stops
-	}
 	ctx, cancel := context.WithTimeout(parent, p.timeout(liveTimeout, houseLiveTimeout))
-	err = s.ask(ctx, &v, batch, p)
+	err := s.ask(ctx, &v, batch, p)
 	cancel()
-	done()
 	if parent.Err() != nil {
 		return // the server stops; the next start finds it running and asks again
 	}
@@ -452,7 +516,7 @@ func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.
 	switch {
 	case errors.Is(err, ErrScopeOff):
 		_ = s.Store.Audit(ctx, now, "live", "ai.discard", v.SiteID, "switched off during the look, the answer was thrown away")
-		if err := s.drop(ctx, v); err != nil {
+		if err := s.drop(ctx, v, OffMeanwhile); err != nil {
 			s.Log.Error("ai: live: discard", "err", err)
 		}
 		return
@@ -499,6 +563,7 @@ func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Fin
 	if err != nil {
 		return err
 	}
+	v.Findings = covers(judgedOf(batch, pk, refs)) // the others are looked at another time
 	started := s.Now()
 	res, err := p.Complete(ctx, Request{System: livePrompt, User: string(user), MaxTokens: maxTokens, Schema: verdictSchema})
 	took := s.Now().Sub(started)
@@ -522,6 +587,18 @@ func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Fin
 	return err
 }
 
+// judgedOf are the signals an answer about this packet speaks for: those it was asked about,
+// and those of the same kind from the same device, which it was told there are more of.
+func judgedOf(batch []store.Finding, pk LivePacket, refs liveRefs) []store.Finding {
+	seen := map[string]bool{}
+	for _, sg := range pk.Judge {
+		seen[group(refs.signals[sg.Ref])] = true
+	}
+	return slices.DeleteFunc(slices.Clone(batch), func(f store.Finding) bool { return !seen[group(f)] })
+}
+
+func group(f store.Finding) string { return f.Rule + "/" + f.DeviceID }
+
 // liveWanted refuses when somebody switched it off, or to somebody else's model.
 func (s *Service) liveWanted(ctx context.Context, tenantID string, p backend) error {
 	t, err := s.Store.Tenant(ctx, tenantID)
@@ -544,7 +621,7 @@ func temporary(err error) bool {
 	if errors.As(err, &st) {
 		return st.Status == 408 || st.Status == 429 || st.Status >= 500
 	}
-	for _, stays := range []error{ErrDeclined, ErrTruncated, errTooLong, ownnet.ErrOutside} {
+	for _, stays := range []error{ErrDeclined, ErrTruncated, ErrTooLong, ErrCloudModel, ownnet.ErrOutside} {
 		if errors.Is(err, stays) {
 			return false
 		}

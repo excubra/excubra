@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { post, type AIData, type AILiveSettings } from "@/lib/api"
-import { n } from "@/lib/format"
+import { count, n } from "@/lib/format"
 
 // The two places a model can stand (ADR-0036): at a provider, or on hardware of our own.
 // Neither stands in for the other, so each has its card, its test and its customers.
@@ -61,9 +61,10 @@ export function AIHouseCard({ d, onSaved }: { d: On; onSaved: () => void }) {
   const run = useRun(onSaved)
   const on = !!h.url && !!h.model
   const failing = on && !health.testing && !!health.failAt
+  const orphans = !on && d.scopes.local > 0 // customers set to it, and nobody reads them
   return (
-    <Card className={failing && d.scopes.local > 0 ? "ring-destructive/40" : ""}>
-      <CardHead icon={HousePlug} title="Lokale KI" badge={!on ? missing : health.testing ? <Badge variant="secondary"><Spinner />wird geprüft</Badge> : failing ? <StateBadge cls="bad" label="antwortet nicht richtig" /> : health.okAt ? <StateBadge cls="ok" label="antwortet" /> : <Badge variant="outline">nicht geprüft</Badge>}
+    <Card className={orphans || (failing && d.scopes.local > 0) ? "ring-destructive/40" : ""}>
+      <CardHead icon={HousePlug} title="Lokale KI" badge={orphans ? <StateBadge cls="bad" label="fehlt" /> : !on ? missing : health.testing ? <Badge variant="secondary"><Spinner />wird geprüft</Badge> : failing ? <StateBadge cls="bad" label="antwortet nicht richtig" /> : health.okAt ? <StateBadge cls="ok" label="antwortet" /> : <Badge variant="outline">nicht geprüft</Badge>}
         hint={<><p>Ein Modell auf eigener Hardware. Was es liest, geht an keinen KI-Anbieter.</p><p>Fällt es aus, springt die Cloud nicht ein.</p></>}
         action={<>
           {on && <TestButton run={run} path="/api/settings/ai/local/test" busy={health.testing} />}
@@ -78,6 +79,7 @@ export function AIHouseCard({ d, onSaved }: { d: On; onSaved: () => void }) {
             {on && <RemoveSecret title="Lokale KI entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/ai/local", form: { clear: "1" } })}>{d.scopes.local ? "Kunden mit lokaler KI wertet dann niemand mehr aus." : "Adresse, Modell und Schlüssel werden gelöscht."}</RemoveSecret>}
           </FormDialog>
         </>} />
+      {orphans && <CardContent><p className="text-sm text-destructive">{count(d.scopes.local, "Kunde steht", "Kunden stehen")} auf „Lokal“. Niemand wertet sie aus.</p></CardContent>}
       {on && <CardContent className="flex flex-col gap-1.5">
         {failing && <p className="mb-1 text-sm text-destructive">{health.error}</p>}
         <Fact k="Server" mono>{h.url}</Fact>

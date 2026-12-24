@@ -18,6 +18,8 @@ func TestWhatToDoAboutTheHouse(t *testing.T) {
 		`Post "https://ki.example.test/v1/chat/completions": dial tcp 198.51.100.7:443: ` + ownnet.ErrOutside.Error(): "ins Internet",
 		`HTTP 404: {"error":{"message":"model 'x' not found"}}`:                                                       "gibt es auf dem KI-Server nicht",
 		`HTTP 400: {"error":{"message":"the prompt is longer than the context length currently available"}}`:          "Kontextlänge",
+		ai.ErrCloudModel.Error():  "in der Cloud von Ollama",
+		ai.ErrTooLong.Error():     "passt nicht in die Kontextlänge",
 		"HTTP 500: etwas anderes": "HTTP 500: etwas anderes",
 	} {
 		if got := houseWords(err); (want == "") != (got == "") || !strings.Contains(got, want) {

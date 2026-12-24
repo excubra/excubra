@@ -156,7 +156,7 @@ func (s *Store) AIVerdictsOfDay(ctx context.Context, day string) ([]AIVerdict, e
 	return s.verdicts(ctx, `SELECT `+verdictCols+` FROM ai_verdicts WHERE day = ? ORDER BY seen_at, id`, day)
 }
 
-// SaveAIVerdict writes a verdict and what it covers.
+// SaveAIVerdict writes a verdict and what it covers: that and nothing else.
 func (s *Store) SaveAIVerdict(ctx context.Context, v AIVerdict) error {
 	if len(v.Body) == 0 {
 		v.Body = json.RawMessage("{}")
@@ -170,6 +170,9 @@ func (s *Store) SaveAIVerdict(ctx context.Context, v AIVerdict) error {
 		ON CONFLICT (id) DO UPDATE SET state = excluded.state, retry_at = excluded.retry_at, day = excluded.day, attempts = excluded.attempts, unusable = excluded.unusable, at = excluded.at, verdict = excluded.verdict,
 		summary = excluded.summary, body = excluded.body, error = excluded.error, provider = excluded.provider, model = excluded.model, prompt_bytes = excluded.prompt_bytes, duration_ms = excluded.duration_ms`,
 		v.ID, v.TenantID, v.SiteID, v.State, ts(v.SeenAt), tsp(v.RetryAt), v.Day, v.Attempts, v.Unusable, tsp(v.At), v.Verdict, v.Summary, string(v.Body), v.Error, v.Provider, v.Model, v.PromptBytes, v.DurationMS); err != nil {
+		return wrap("save ai verdict", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM ai_verdict_findings WHERE verdict_id = ?`, v.ID); err != nil {
 		return wrap("save ai verdict", err)
 	}
 	for _, f := range v.Findings {

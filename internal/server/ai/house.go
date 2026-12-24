@@ -57,6 +57,8 @@ var (
 	// ErrTruncated is a server that read only a part of what it was sent and answered all
 	// the same. What it says about a site it saw half of is worth nothing.
 	ErrTruncated = errors.New("the model saw only a part of the request: its context is too short")
+	// ErrCloudModel is a name on our own server for a model that runs on somebody else's.
+	ErrCloudModel = errors.New("this model runs in a cloud, not on the server it is asked on")
 )
 
 // HouseSettings is the configuration as the console shows it, without the key.
@@ -95,6 +97,9 @@ func (s *Service) SaveHouse(ctx context.Context, h HouseSettings, key string) er
 	if h.Model == "" {
 		return errors.New("Es fehlt das Modell, so wie es auf dem KI-Server heißt.")
 	}
+	if cloudModel(h.Model) {
+		return errors.New("Dieses Modell läuft in der Cloud von Ollama, nicht auf eurem KI-Server.")
+	}
 	if h.Context < MinHouseContext || h.Context > MaxHouseContext {
 		return fmt.Errorf("Die Kontextlänge muss zwischen %d und %d Token liegen.", MinHouseContext, MaxHouseContext)
 	}
@@ -103,8 +108,11 @@ func (s *Service) SaveHouse(ctx context.Context, h HouseSettings, key string) er
 		return errors.New("Diese Stufe des Nachdenkens kennt EX0 nicht.")
 	}
 	set := map[string]string{SettingHouseURL: h.URL, SettingHouseModel: h.Model, SettingHouseContext: strconv.Itoa(h.Context), SettingHouseEffort: h.Effort}
-	if key != "" {
+	switch {
+	case key != "":
 		set[SettingHouseKey] = key
+	case hostOf(h.URL) != hostOf(s.House(ctx).URL):
+		set[SettingHouseKey] = "" // another server does not get this one's
 	}
 	return s.storeHouse(ctx, set)
 }
@@ -115,15 +123,34 @@ func (s *Service) ForgetHouse(ctx context.Context) error {
 }
 
 func (s *Service) storeHouse(ctx context.Context, set map[string]string) error {
+	s.houseSet.Lock() // nobody reads half of the old server and half of the new one
+	defer s.houseSet.Unlock()
 	for k, v := range set {
 		if err := s.Store.SetSetting(ctx, k, v); err != nil {
 			return err
 		}
 	}
 	s.mu.Lock()
+	s.houseGen++
 	s.house = Health{Testing: s.house.Testing}
 	s.mu.Unlock()
 	return s.Store.ForgetRejectedAIVerdicts(ctx)
+}
+
+// cloudModel says whether a name is one of Ollama's for the models it runs itself. An
+// Ollama of our own passes a request for one on. A name somebody gave such a model on the
+// server shows when the server is asked about it (OpenAI.serves).
+func cloudModel(name string) bool {
+	name = strings.ToLower(name)
+	return strings.HasSuffix(name, ":cloud") || strings.HasSuffix(name, "-cloud")
+}
+
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Host)
 }
 
 // houseURL refuses an address that names a host outside by its number. What a name stands
@@ -144,6 +171,7 @@ type backend struct {
 	Provider
 	house bool
 	room  int // bytes of a situation that fit; 0: as many as it has
+	gen   int // of the settings it was built from, where it is the house's
 }
 
 // may says whether this backend may be asked about a customer, or what it said be kept. The
@@ -177,13 +205,17 @@ func (s *Service) backendFor(ctx context.Context, scope string, live bool) (back
 }
 
 func (s *Service) houseBackend(ctx context.Context) (backend, error) {
-	h := s.House(ctx)
+	s.houseSet.RLock()
+	h, key, gen := s.House(ctx), s.setting(ctx, SettingHouseKey, ""), s.generation()
+	s.houseSet.RUnlock()
 	if !h.Set() {
 		return backend{}, ErrNoHouse
 	}
+	if cloudModel(h.Model) {
+		return backend{}, ErrCloudModel
+	}
 	answer := min(maxTokens, h.Context/3)
-	p := s.NewHouse(h, s.setting(ctx, SettingHouseKey, ""))
-	return backend{Provider: houseProvider{Provider: p, s: s, answer: answer}, house: true,
+	return backend{Provider: houseProvider{Provider: s.NewHouse(h, key), s: s, gen: gen, answer: answer}, house: true, gen: gen,
 		room: (h.Context-answer)*bytesPerToken - len(livePrompt)}, nil // the longer of the two instructions
 }
 
@@ -197,6 +229,7 @@ func (s *Service) ReadyFor(ctx context.Context, scope string) bool {
 type houseProvider struct {
 	Provider
 	s      *Service
+	gen    int // of the settings it was built from
 	answer int
 }
 
@@ -207,9 +240,9 @@ func (p houseProvider) Complete(ctx context.Context, req Request) (Response, err
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled): // a server that stops says nothing about the model
 	case errors.Is(err, ErrDeclined): // it did answer
-		p.s.noteHouse(started, nil)
+		p.s.noteHouse(p.gen, started, nil)
 	default:
-		p.s.noteHouse(started, err)
+		p.s.noteHouse(p.gen, started, err)
 	}
 	return res, err
 }
@@ -244,10 +277,19 @@ func (s *Service) HouseHealth() Health {
 	return s.house
 }
 
-func (s *Service) noteHouse(started time.Time, err error) {
+func (s *Service) generation() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.houseGen
+}
+
+func (s *Service) noteHouse(gen int, started time.Time, err error) {
 	now := s.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if gen != s.houseGen {
+		return // another server is entered by now, and this says nothing about it
+	}
 	if err == nil {
 		s.house.OKAt, s.house.TookMS, s.house.FailAt, s.house.Error = &now, int(now.Sub(started).Milliseconds()), nil, ""
 		return
@@ -271,12 +313,19 @@ func (s *Service) TestHouse(ctx context.Context) error {
 	}
 	s.house.Testing = true
 	go func() {
-		if err := s.TryHouse(ctx); err != nil {
-			s.Log.Warn("ai: local model: test", "err", err)
+		for {
+			gen := s.generation()
+			if err := s.TryHouse(ctx); err != nil {
+				s.Log.Warn("ai: local model: test", "err", err)
+			}
+			s.mu.Lock()
+			if s.houseGen == gen || ctx.Err() != nil {
+				s.house.Testing = false
+				s.mu.Unlock()
+				return
+			}
+			s.mu.Unlock() // it was set anew meanwhile: that is the one to try
 		}
-		s.mu.Lock()
-		s.house.Testing = false
-		s.mu.Unlock()
 	}()
 	return nil
 }
@@ -293,6 +342,9 @@ func (s *Service) TryHouse(ctx context.Context) error {
 		return err
 	}
 	defer done()
+	if b, err = s.houseBackend(ctx); err != nil { // waiting for the turn takes its time
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, houseTestTimeout)
 	defer cancel()
 	started := s.Now()
@@ -307,13 +359,13 @@ func (s *Service) TryHouse(ctx context.Context) error {
 	}
 	switch err := json.Unmarshal([]byte(jsonIn(res.Text)), &got); {
 	case err != nil:
-		s.noteHouse(started, errShape)
+		s.noteHouse(b.gen, started, errShape)
 		return errShape
 	case !strings.EqualFold(strings.TrimSpace(got.First), first) || !strings.EqualFold(strings.TrimSpace(got.Last), last):
-		s.noteHouse(started, ErrTruncated)
+		s.noteHouse(b.gen, started, ErrTruncated)
 		return ErrTruncated
 	}
-	return nil
+	return s.Store.ForgetRejectedAIVerdicts(ctx) // what it turned away before gets its look now
 }
 
 const testPrompt = `Du bekommst eine Liste von Geräten als JSON. Beim ersten und beim letzten Gerät steht ein Kennwort im Feld "word". Antworte nur mit einem JSON-Objekt, ohne Text davor oder danach: {"first":"Kennwort des ersten Geräts","last":"Kennwort des letzten Geräts"}`
@@ -348,6 +400,6 @@ func newHouse() func(h HouseSettings, key string) Provider {
 		if effort == EffortOwn {
 			effort = ""
 		}
-		return &OpenAI{Label: HouseName, URL: h.URL, Key: key, Mdl: h.Model, HTTP: hc, Structured: true, Effort: effort, Whole: true}
+		return &OpenAI{Label: HouseName, URL: h.URL, Key: key, Mdl: h.Model, HTTP: hc, Structured: true, Effort: effort, Context: h.Context}
 	}
 }

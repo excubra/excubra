@@ -2302,6 +2302,12 @@ func (s *Store) ForgetAbsentDevices(ctx context.Context, cutoff, now time.Time) 
 // than a connector (the scan): scoped to one device and that source, so syncing
 // one device never resolves another's.
 func (s *Store) SyncDeviceFindings(ctx context.Context, deviceID, source string, current []Finding, now time.Time) ([]string, error) {
+	return s.SyncDeviceFindingsSince(ctx, deviceID, source, current, now, time.Time{})
+}
+
+// SyncDeviceFindingsSince resolves only what was last seen before kept: for a source that
+// did not get to look at all of the device this time. The zero time keeps nothing.
+func (s *Store) SyncDeviceFindingsSince(ctx context.Context, deviceID, source string, current []Finding, now, kept time.Time) ([]string, error) {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, wrap("sync device findings", err)
@@ -2329,6 +2335,10 @@ func (s *Store) SyncDeviceFindings(ctx context.Context, deviceID, source string,
 	if len(keys) > 0 {
 		where += ` AND (rule || '/' || key) NOT IN (?` + strings.Repeat(", ?", len(keys)-1) + `)` //nolint:gosec // placeholders only; the values are bound
 		args = append(args, keys...)
+	}
+	if !kept.IsZero() {
+		where += ` AND last_seen < ?`
+		args = append(args, ts(kept))
 	}
 	resolved, err := idsOf(tx.QueryContext(ctx, `SELECT id FROM findings`+where, args...))
 	if err != nil {

@@ -47,11 +47,17 @@ func viewLook(v store.AIVerdict) *lookView {
 		l.Why, l.Error = "Das Modell hat die Antwort verweigert. Das kommt bei Angriffsdaten vor und sagt nichts über das Signal.", v.Error
 	case store.VerdictFailed:
 		l.Why, l.Error = "Die KI hat keine brauchbare Antwort gegeben.", v.Error
-		if v.Error == ai.OffMeanwhile {
+		switch v.Error {
+		case ai.OffMeanwhile:
 			l.Why, l.Error = "Die Sofort-Bewertung wurde währenddessen ausgeschaltet.", ""
+		case ai.GoneMeanwhile:
+			l.Why, l.Error = "Währenddessen war keine KI mehr eingerichtet.", ""
 		}
 	default:
 		l.Error = v.Error
+	}
+	if v.Provider == ai.HouseName {
+		l.Error = houseWords(l.Error)
 	}
 	return l
 }

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -11,7 +12,8 @@ import (
 // out here, the least telling first, and the packet says how much: a server that is sent
 // more than it can read drops the beginning without a word.
 
-var errTooLong = errors.New("the situation does not fit into the model's context")
+// ErrTooLong is a site that does not fit however much is left out.
+var ErrTooLong = errors.New("the situation does not fit into the model's context")
 
 // PNotListed counts what a packet left out, so that a model takes nothing missing for
 // something that is not there.
@@ -45,15 +47,50 @@ func (pk *Packet) ids() map[string]bool {
 	return out
 }
 
+// plainJSON writes a packet without the escapes that are for web pages: a "<" in a name some
+// device gave itself would take six bytes instead of one.
+func plainJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(b.Bytes(), "\n"), nil
+}
+
+// varied keeps n in their order, and of every group one before a second of any.
+func varied[T any](all []T, n int, group func(T) string) []T {
+	if len(all) <= n {
+		return all
+	}
+	keep, seen, left := make([]bool, len(all)), map[string]bool{}, n
+	for _, second := range []bool{false, true} {
+		for i, x := range all {
+			if g := group(x); left > 0 && !keep[i] && (second || !seen[g]) {
+				keep[i], seen[g] = true, true
+				left--
+			}
+		}
+	}
+	out := make([]T, 0, n)
+	for i, x := range all {
+		if keep[i] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
 // marshalInto cuts until it fits; room 0 is a model that reads all there is.
 func marshalInto(v any, room int, cuts []func()) ([]byte, error) {
 	for i := 0; ; i++ {
-		b, err := json.Marshal(v)
+		b, err := plainJSON(v)
 		if err != nil || room == 0 || len(b) <= room {
 			return b, err
 		}
 		if i == len(cuts) {
-			return nil, errTooLong
+			return nil, ErrTooLong
 		}
 		cuts[i]()
 	}
@@ -77,6 +114,26 @@ func fit(pk *Packet, room int) ([]byte, error) {
 			}
 			for i := range pk.Findings {
 				pk.Findings[i].Detail = clip(pk.Findings[i].Detail, detail)
+			}
+		}
+	}
+	services := func(n int) func() { // what shows from outside counts more
+		return func() {
+			each := func(d *PDevice, n int) {
+				for i := range d.Services {
+					sv := &d.Services[i]
+					sv.Product, sv.Version, sv.TLS = clip(sv.Product, 60), clip(sv.Version, 30), clip(sv.TLS, 60)
+				}
+				if cut := len(d.Services) - n; cut > 0 {
+					pk.notListed().Services += cut
+					d.Services = d.Services[:n]
+				}
+			}
+			for i := range pk.Devices {
+				each(&pk.Devices[i], n)
+			}
+			if pk.Outside != nil {
+				each(pk.Outside, 4*n)
 			}
 		}
 	}
@@ -121,8 +178,8 @@ func fit(pk *Packet, room int) ([]byte, error) {
 		}
 	}
 	return marshalInto(pk, room, []func(){
-		texts(80, 300), events(50), devices(120), findings(80), texts(40, 160), devices(80), events(25), findings(50),
-		texts(0, 120), devices(50), findings(30), events(10), devices(30), facts, findings(20), devices(15), findings(12), devices(8), findings(6),
+		texts(80, 300), events(50), devices(120), findings(80), services(30), texts(40, 160), devices(80), events(25), findings(50),
+		texts(0, 120), devices(50), findings(30), services(15), events(10), devices(30), facts, findings(20), services(8), devices(15), findings(12), services(4), devices(8), findings(6),
 	})
 }
 
@@ -164,7 +221,7 @@ func fitLive(pk *LivePacket, room int) ([]byte, error) {
 		return func() {
 			if cut := len(pk.Judge) - n; cut > 0 {
 				pk.Omitted += cut
-				pk.Judge = pk.Judge[:n]
+				pk.Judge = varied(pk.Judge, n, func(sg LSignal) string { return sg.Kind + "/" + sg.Device })
 			}
 		}
 	}

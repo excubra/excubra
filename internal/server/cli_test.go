@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/core"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -81,5 +82,39 @@ func TestTheCommandLineRefusesLogsForAnOldBox(t *testing.T) {
 	}
 	if err := errors.Join(logs("off"), beat(young), logs("on"), logs("off")); err != nil {
 		t.Error(err)
+	}
+}
+
+// A customer only the model in the house may read (ADR-0036): whoever sits at the shell may
+// be a session of somebody else's model, and gets neither the situation nor an assessment in.
+func TestTheCommandLineKeepsALocalCustomerInTheHouse(t *testing.T) {
+	ctx, dir, now := context.Background(), t.TempDir(), time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	env, answer := filepath.Join(dir, "server.env"), filepath.Join(dir, "answer.json")
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := []error{
+		os.WriteFile(env, []byte("EXCUBRA_DATA_DIR="+dir+"\nEXCUBRA_OVERLAY_LISTEN=100.64.0.5:8080\nEXCUBRA_INGEST_PUBLIC_HOST=ex0.example.org\n"), 0o600),
+		os.WriteFile(answer, []byte(`{"risk":"niedrig","summary":"Ruhig."}`), 0o600),
+		st.CreateTenant(ctx, store.Tenant{ID: "ten_a", Name: "Muster GmbH", CreatedAt: now}),
+		st.CreateSite(ctx, store.Site{ID: "site_a", TenantID: "ten_a", Name: "Werk", CreatedAt: now}),
+	}
+	if err := errors.Join(steps...); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := tenantCmd([]string{"ai", "ten_a", "local", "--env-file", env}); err == nil {
+		t.Error("local, and there is no model in the house")
+	}
+	for scope, open := range map[string]bool{store.AIScopeFacts: true, store.AIScopeLocal: false, store.AIScopeOff: false} {
+		if err := st.SetTenantAI(ctx, "ten_a", scope); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"packet", "site_a"}, {"import", "site_a", "--file", answer}} {
+			if err := aiCmd(append(args, "--env-file", env)); (err == nil) != open || (!open && !errors.Is(err, ai.ErrScopeOff)) {
+				t.Errorf("%s %s: %v", scope, args[0], err)
+			}
+		}
 	}
 }

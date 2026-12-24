@@ -1254,6 +1254,10 @@ func aiCmd(args []string) error {
 		if err != nil {
 			return err
 		}
+		if brief.Provider == ai.HouseName { // whoever reads this shell may be a model of somebody else's (ADR-0036)
+			fmt.Printf("assessed by %s in %dms; it stands in the console, at the site\n", brief.Model, brief.DurationMS)
+			return nil
+		}
 		var r ai.Result
 		_ = json.Unmarshal(brief.Body, &r)
 		fmt.Printf("risk=%s model=%s sent=%dB got=%dB in %dms\n%s\n", brief.Risk, brief.Model, brief.PromptBytes, brief.ResponseBytes, brief.DurationMS, brief.Summary)

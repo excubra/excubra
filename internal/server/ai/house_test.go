@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ type chat struct {
 	mu     sync.Mutex
 	asked  []chatRequest
 	answer func(chatRequest) (status int, body string)
+	show   string // what it says about the model beforehand, as an Ollama does; empty: it does not know the question
 }
 
 type chatRequest struct {
@@ -58,6 +60,17 @@ func newChat(t *testing.T, answer func(chatRequest) (int, string)) *chat {
 	t.Helper()
 	c := &chat{answer: answer}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/show" {
+			c.mu.Lock()
+			show := c.show
+			c.mu.Unlock()
+			if show == "" {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(show))
+			return
+		}
 		var req chatRequest
 		b, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(b, &req); err != nil || r.URL.Path != "/v1/chat/completions" {
@@ -317,7 +330,7 @@ func TestAnswersOfALocalModel(t *testing.T) {
 		}
 		return 200, reply("ohne Nachdenken", "stop")
 	}
-	p := newHouse()(HouseSettings{URL: c.URL, Model: "m", Effort: "low"}, "")
+	p := newHouse()(HouseSettings{URL: c.URL + "/v1/", Model: "m", Effort: "low", Context: 8192}, "") // the address as some write it
 	if res, err := p.Complete(t.Context(), Request{System: "s", User: "u"}); err != nil || res.Text != "ohne Nachdenken" || c.requests()[n+1].Effort != "low" {
 		t.Fatalf("%+v %v", res, err)
 	}
@@ -330,6 +343,15 @@ func TestAnswersOfALocalModel(t *testing.T) {
 	}
 	if _, err := p.Complete(t.Context(), Request{System: "s", User: strings.Repeat("Gerät ", 2000)}); err != nil {
 		t.Fatalf("read as a whole: %v", err)
+	}
+	for text, want := range map[string]string{
+		"Erst {das},\ndann das.\n</think>\n{\"a\":1}": `{"a":1}`, // the server wrote the opening tag into the question
+		`{"name":"kamera</think>{}"}`:                 `{"name":"kamera</think>{}"}`,
+		"```json\n{\"name\":\"</think>\"}\n```":       `{"name":"</think>"}`,
+	} {
+		if got := jsonIn(withoutThoughts(text)); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
 	}
 	for _, s := range []json.RawMessage{verdictSchema, resultSchema, testSchema} {
 		if !json.Valid(s) {
@@ -413,19 +435,31 @@ func TestALongSituationFitsASmallModel(t *testing.T) {
 	if !pk.ids()[last.ID] || pk.Findings[0].DeviceID != last.ID {
 		t.Fatalf("the one that matters most was left out")
 	}
-	open, err := f.st.OpenFindings(ctx, "ten_b")
-	must(t, err)
-	kept := 1 // the camera never had one
-	for _, x := range open {
-		if x.ConnectorID == "ki" {
-			kept++
-			if pk.ids()[x.DeviceID] {
-				t.Fatalf("the model said nothing about %s any more", x.DeviceID)
+	// what a finding of the AI rested on may be what was cut: it goes when it was not repeated
+	// for a week, and never where the device was not shown
+	left := func() (shown, hidden int) {
+		open, err := f.st.OpenFindings(ctx, "ten_b")
+		must(t, err)
+		for _, x := range open {
+			switch {
+			case x.ConnectorID != "ki":
+			case pk.ids()[x.DeviceID]:
+				shown++
+			default:
+				hidden++
 			}
 		}
+		return shown, hidden
 	}
-	if kept != pk.NotListed.Devices {
-		t.Fatalf("%d findings kept, %d devices not shown", kept, pk.NotListed.Devices)
+	if shown, hidden := left(); shown+hidden != 150 {
+		t.Fatalf("%d and %d findings after one night", shown, hidden)
+	}
+	f.now = f.now.Add(8 * 24 * time.Hour)
+	if _, err := f.s.Assess(ctx, "site_b", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if shown, hidden := left(); shown != 0 || hidden != pk.NotListed.Devices-1 { // the camera never had one
+		t.Fatalf("%d and %d findings after a week, %d devices not shown", shown, hidden, pk.NotListed.Devices)
 	}
 
 	// the same for an urgent signal
@@ -437,11 +471,257 @@ func TestALongSituationFitsASmallModel(t *testing.T) {
 	f.pass(2 * time.Minute)
 	f.want("site_b", "done/attack/60")
 	var lp LivePacket
-	must(t, json.Unmarshal([]byte(in.requests()[1].user()), &lp))
-	if n := len(in.requests()[1].user()); n > b.room || len(lp.Judge) == 0 || lp.Omitted+len(lp.Judge) != 60 || lp.Network.Total < 150 {
+	must(t, json.Unmarshal([]byte(in.requests()[2].user()), &lp))
+	if n := len(in.requests()[2].user()); n > b.room || len(lp.Judge) == 0 || lp.Omitted+len(lp.Judge) != 60 || lp.Network.Total < 150 {
 		t.Fatalf("%d bytes, %d of 60 signals and %d omitted", n, len(lp.Judge), lp.Omitted)
 	}
-	if n, err := fitLive(&LivePacket{Judge: []LSignal{{Detail: strings.Repeat("x", 5000)}}}, 1000); !errors.Is(err, errTooLong) || temporary(err) || n != nil {
+	if n, err := fitLive(&LivePacket{Judge: []LSignal{{Detail: strings.Repeat("x", 5000)}}}, 1000); !errors.Is(err, ErrTooLong) || temporary(err) || n != nil {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A server of our own can hold a name for a model that runs on somebody else's. Nothing
+// about a customer is sent to one, and nothing to a server that reads less than is entered.
+func TestTheModelRunsWhereItIsAsked(t *testing.T) {
+	f, out, in := twoHouses(t, says(goodBrief), says(goodBrief))
+	ctx := t.Context()
+	for _, name := range []string{"gpt-oss:120b-cloud", "glm-5:cloud", "Muster:Cloud"} {
+		if err := f.s.SaveHouse(ctx, HouseSettings{URL: in.URL, Model: name, Context: MinHouseContext}, ""); err == nil {
+			t.Errorf("%s was taken for a local one", name)
+		}
+	}
+	f.signal("site_b", "signal.canary", "x")
+	for show, want := range map[string]error{
+		`{"remote_host":"https://ollama.example:443","remote_model":"gpt-oss:120b"}`: ErrCloudModel, // under a name of its own
+		`{"serving_context_length":8192}`:                                            ErrTruncated,
+	} {
+		in.show = show
+		if _, err := f.s.Assess(ctx, "site_b", "x"); !errors.Is(err, want) || temporary(err) {
+			t.Errorf("%s: %v", show, err)
+		}
+		if err := f.s.TryHouse(ctx); !errors.Is(err, want) {
+			t.Errorf("%s: the test says %v", show, err)
+		}
+		f.pass(0)
+		f.pass(2 * time.Minute)
+	}
+	if n := len(in.requests()); n != 0 {
+		t.Fatalf("%d requests to a model that is none of ours", n)
+	}
+	f.want("site_b", "failed//1")
+
+	// repaired on the server, and tried: the signal that was turned away gets its look
+	in.show, in.answer = `{"serving_context_length":16384}`, says(goodAnswer)
+	f.pass(time.Minute)
+	f.want("site_b", "failed//1")
+	in.answer = echoes
+	if err := f.s.TryHouse(ctx); err != nil {
+		t.Fatal(err)
+	}
+	in.answer = says(goodAnswer)
+	f.pass(0)
+	f.pass(2 * time.Minute)
+	f.want("site_b", "done/attack/1")
+
+	// one that was stored before EX0 knew better
+	must(t, f.st.SetSetting(ctx, SettingHouseModel, "gpt-oss:120b-cloud"))
+	n := len(in.requests())
+	if _, err := f.s.Assess(ctx, "site_b", "x"); !errors.Is(err, ErrCloudModel) || len(in.requests()) != n || len(out.requests()) != 0 {
+		t.Fatalf("%v", err)
+	}
+}
+
+// echoes is a model that passes the test.
+func echoes(r chatRequest) (int, string) {
+	word := func(name string) string {
+		_, after, _ := strings.Cut(r.user(), `"`+name+`","word":"`)
+		w, _, _ := strings.Cut(after, `"`)
+		return w
+	}
+	return 200, reply(fmt.Sprintf(`{"first":%q,"last":%q}`, word("geraet-0001"), word("geraet-letztes")), "stop")
+}
+
+// Behind another site it takes a while until the model is free. What is asked then, and
+// whom, is decided then.
+func TestWhatChangesWhileOneWaitsForTheHouse(t *testing.T) {
+	f, out, in := twoHouses(t, says(goodBrief), says(goodBrief))
+	ctx := t.Context()
+	must(t, f.st.SetTenantAILive(ctx, "ten_a", false))
+	house := f.s.House(ctx)
+	taken := func(during func()) error { // the model is busy, somebody asks, and something changes
+		t.Helper()
+		f.s.houseTurn <- struct{}{}
+		asked := make(chan error)
+		go func() { _, err := f.s.Assess(ctx, "site_b", "x"); asked <- err }()
+		for !f.s.Busy("site_b") {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		during()
+		<-f.s.houseTurn
+		return <-asked
+	}
+	if err := taken(func() { must(t, f.s.ForgetHouse(ctx)) }); !errors.Is(err, ErrNoHouse) || len(in.requests()) != 0 {
+		t.Fatalf("a server that was removed was asked %d times: %v", len(in.requests()), err)
+	}
+	must(t, f.s.SaveHouse(ctx, house, "alter-schluessel"))
+	next := newChat(t, says(goodBrief))
+	house.URL = next.URL
+	if err := taken(func() { must(t, f.s.SaveHouse(ctx, house, "")) }); err != nil || len(in.requests()) != 0 || len(next.requests()) != 1 {
+		t.Fatalf("the old server was asked %d times, the new one %d: %v", len(in.requests()), len(next.requests()), err)
+	}
+	if f.s.House(ctx).HasKey {
+		t.Fatal("the new server gets the key of the old one")
+	}
+	if err := taken(func() { must(t, f.st.SetTenantAI(ctx, "ten_b", store.AIScopeOff)) }); !errors.Is(err, ErrScopeOff) || len(next.requests()) != 1 {
+		t.Fatalf("switched off, and asked: %v", err)
+	}
+	must(t, f.st.SetTenantAI(ctx, "ten_b", store.AIScopeLocal))
+	must(t, f.st.SetTenantAILive(ctx, "ten_b", true))
+
+	// the look at a signal: it does not count before somebody was asked, and it sees what is there then
+	next.answer = says(goodAnswer)
+	f.signal("site_b", "signal.canary", "x")
+	f.pass(0)
+	f.s.houseTurn <- struct{}{}
+	f.now = f.now.Add(2 * time.Minute)
+	must(t, f.s.livePass(ctx))
+	must(t, f.s.livePass(ctx)) // and a second one starts nothing twice
+	f.want("site_b", "waiting//0")
+	must(t, f.st.SetTenantAILive(ctx, "ten_b", false))
+	must(t, f.st.SetTenantAILive(ctx, "ten_b", true))
+	f.now = f.now.Add(10 * time.Minute)
+	f.signal("site_b", "signal.port_scan", "y")
+	<-f.s.houseTurn
+	f.s.liveWG.Wait()
+	f.want("site_b", "done/attack/2")
+	var pk LivePacket
+	must(t, json.Unmarshal([]byte(next.requests()[1].user()), &pk))
+	if len(pk.Judge) != 2 || f.s.LiveToday(ctx, "site_b") != 1 || len(next.requests()) != 2 || len(out.requests()) != 0 {
+		t.Fatalf("%+v, %d today, %d requests", pk.Judge, f.s.LiveToday(ctx, "site_b"), len(next.requests()))
+	}
+}
+
+// JSON that is no assessment does not close what an assessment found.
+func TestAnAnswerThatSaysNothing(t *testing.T) {
+	f, _, in := twoHouses(t, says(goodBrief), says(goodBrief))
+	ctx := t.Context()
+	d := f.dev["site_b"]
+	_, err := f.st.SyncDeviceFindings(ctx, d.ID, "ki", []store.Finding{{ID: "fnd_ki", TenantID: "ten_b", SiteID: "site_b", DeviceID: d.ID, Rule: "ki.alt", Severity: "low", Title: "alt"}}, f.now)
+	must(t, err)
+	for _, a := range []string{`{}`, `{"error":"I cannot"}`, `{"risk":"mittel","summary":" "}`, `{"risk":"unbekannt","summary":"Ruhig."}`} {
+		in.answer = says(a)
+		if _, err := f.s.Assess(ctx, "site_b", "x"); !errors.Is(err, errShape) {
+			t.Errorf("%s: %v", a, err)
+		}
+	}
+	if open, err := f.st.OpenFindings(ctx, "ten_b"); err != nil || len(open) != 1 || len(f.briefs("site_b")) != 0 {
+		t.Fatalf("%+v %v", open, err)
+	}
+	if m := f.s.Missed("site_b"); m == nil || m.Scope != store.AIScopeLocal {
+		t.Fatalf("%+v", m)
+	}
+	in.answer = says(goodBrief)
+	if _, err := f.s.Assess(ctx, "site_b", "x"); err != nil || f.s.Missed("site_b") != nil {
+		t.Fatal(err)
+	}
+	if open, _ := f.st.OpenFindings(ctx, "ten_b"); len(open) != 0 {
+		t.Fatalf("a real one does: %+v", open)
+	}
+}
+
+// Many of one kind do not hide the one of another, and what no answer speaks for gets a
+// look of its own.
+func TestEverySignalIsLookedAt(t *testing.T) {
+	f, _, in := twoHouses(t, says(goodBrief), says(goodAnswer))
+	ctx := t.Context()
+	camera := f.dev["site_b"]
+	for i := range 60 {
+		f.signal("site_b", "signal.fgt_vpn_fail", fmt.Sprintf("198.51.100.%d", i))
+	}
+	f.dev["site_b"] = f.device("site_b", 30, "pc-30")
+	f.signal("site_b", "signal.arp_scan", "z")
+	f.pass(0)
+	f.pass(2 * time.Minute)
+	f.want("site_b", "done/attack/61")
+	var pk LivePacket
+	must(t, json.Unmarshal([]byte(in.requests()[0].user()), &pk))
+	if n := len(pk.Judge); pk.Omitted != 61-n || !slices.ContainsFunc(pk.Judge, func(sg LSignal) bool { return sg.Kind == "arp_scan" }) {
+		t.Fatalf("%d listed, %d not, and the search in the network is not among them", n, pk.Omitted)
+	}
+
+	// more devices than one packet has room for
+	must(t, f.st.SetTenantAI(ctx, "ten_b", store.AIScopeOff))
+	f.now = f.now.Add(26 * time.Hour)
+	must(t, f.st.SetTenantAI(ctx, "ten_b", store.AIScopeLocal))
+	must(t, f.st.SetTenantAILive(ctx, "ten_b", true))
+	for i := range liveSignals + 5 {
+		f.dev["site_b"] = f.device("site_b", 50+i, fmt.Sprintf("pc-%d", 50+i))
+		f.signal("site_b", "signal.canary", fmt.Sprintf("445-%d", i))
+	}
+	f.dev["site_b"] = camera
+	f.pass(0)
+	f.pass(2 * time.Minute)
+	first := f.verdicts("site_b")[0]
+	if n := len(first.Findings); first.State != store.VerdictDone || n > liveSignals || n < 5 {
+		t.Fatalf("%s with %d signals", first.State, n)
+	}
+	f.pass(20 * time.Minute)
+	f.pass(2 * time.Minute)
+	if second := f.verdicts("site_b")[0]; second.ID == first.ID || len(second.Findings) == 0 || second.Findings[0].ID == first.Findings[0].ID {
+		t.Fatalf("the ones left out got no look: %+v", second)
+	}
+}
+
+// What says nothing about the server that is set now is not shown as its health.
+func TestTheHealthIsOfTheServerThatIsSet(t *testing.T) {
+	var f *liveFixture
+	var next *chat
+	f, _, in := twoHouses(t, says(goodBrief), func(chatRequest) (int, string) {
+		must(t, f.s.SaveHouse(context.Background(), HouseSettings{URL: next.URL, Model: "house-2", Context: MinHouseContext}, ""))
+		return http.StatusNotFound, `{"error":{"message":"model not found"}}`
+	})
+	next = newChat(t, echoes)
+	must(t, f.s.TestHouse(t.Context()))
+	for f.s.HouseHealth().Testing {
+		time.Sleep(time.Millisecond)
+	}
+	if h := f.s.HouseHealth(); h.Error != "" || h.OKAt == nil || len(in.requests()) != 1 || len(next.requests()) != 1 {
+		t.Fatalf("%+v; the old one was asked %d times, the new one %d", h, len(in.requests()), len(next.requests()))
+	}
+}
+
+// However many ports a site has open, and whatever its devices call themselves, it fits.
+func TestASiteWithManyPortsFits(t *testing.T) {
+	ports := func(n int) []PService {
+		out := make([]PService, 0, n)
+		for i := range n {
+			out = append(out, PService{Port: 1000 + i, Name: "http", Product: strings.Repeat("<", 100), Version: strings.Repeat("\"", 100), Title: strings.Repeat("&", 300), Banner: strings.Repeat("\\", 300), TLS: "TLS 1.2, self-signed, expires 2027-01-01", Since: "2026-12-01T02:00:00Z"})
+		}
+		return out
+	}
+	pk := Packet{Outside: &PDevice{ID: "dev_out", Services: ports(1000)}}
+	for i := range 100 {
+		pk.Devices = append(pk.Devices, PDevice{ID: fmt.Sprintf("dev_%d", i), Name: strings.Repeat("<", 80), Hostname: strings.Repeat(">", 80), Services: ports(200)})
+	}
+	room := (MinHouseContext-MinHouseContext/3)*bytesPerToken - len(livePrompt)
+	b, err := fit(&pk, room)
+	if err != nil || len(b) > room || !json.Valid(b) || strings.Contains(string(b), `\u003c`) {
+		t.Fatalf("%d bytes for a room of %d: %v", len(b), room, err)
+	}
+	if n := len(pk.Outside.Services); n == 0 || pk.NotListed.Services < 1000-n || pk.NotListed.Devices+len(pk.Devices) != 100 {
+		t.Fatalf("%d ports outside, %d devices, %+v", n, len(pk.Devices), pk.NotListed)
+	}
+}
+
+func TestVaried(t *testing.T) {
+	for _, c := range []struct {
+		all  string
+		n    int
+		want string
+	}{{"aaab", 4, "aaab"}, {"aaaab", 2, "ab"}, {"aabac", 4, "aabc"}, {"abcd", 2, "ab"}, {"", 2, ""}} {
+		if got := strings.Join(varied(strings.Split(c.all, ""), c.n, func(s string) string { return s }), ""); got != c.want {
+			t.Errorf("%s, %d: %s, want %s", c.all, c.n, got, c.want)
+		}
 	}
 }
