@@ -4,10 +4,12 @@ package console
 // credential to the box, the box reads the device and the readings land here.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +23,7 @@ import (
 )
 
 // connectorLabels are the German names of the closed connector list.
-var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
+var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server", wire.ConnectorSNMP: "SNMP"}
 
 // ConnectorLabel names a kind for people.
 func ConnectorLabel(kind string) string {
@@ -179,6 +181,16 @@ var kindOptions = []kindOption{
 			},
 			Fields: []string{"token_id", "secret"}},
 	}},
+	// SNMP: whatever speaks it. Version 3 first; version 2c sends the word that opens the
+	// device in the clear, and says so here (ADR-0039 §3).
+	{Kind: wire.ConnectorSNMP, Label: "SNMP", Fields: []string{"user", "auth_password", "priv_password"}, Modes: []kindMode{
+		{ID: "v3", Label: "SNMP v3, verschlüsselt", Hint: "Für NAS, USV, Drucker und Switch. Auf dem Gerät SNMP v3 einschalten und einen Benutzer »ex0« anlegen, der nur lesen darf: Anmeldung mit SHA, Verschlüsselung mit AES.",
+			Why:    "Synology: Systemsteuerung → Terminal & SNMP → SNMP. QNAP: Systemsteuerung → Netzwerk- und Dateiservices → SNMP. APC: Configuration → Network → SNMPv3, dort Benutzer und Zugriff. Zwei verschiedene Kennwörter mit mindestens 12 Zeichen nehmen und, wo es geht, nur die Adresse der Box zulassen. EX0 liest nur, es kennt keinen Befehl zum Ändern.",
+			Fields: []string{"user", "auth_password", "priv_password"}},
+		{ID: "v2c", Label: "SNMP v2c, unverschlüsselt", Hint: "Nur für Geräte, die v3 mit AES nicht können. Die Community geht im Klartext durchs Netz: eine eigene vergeben, nicht »public«, und nur zum Lesen.",
+			Why:    "Wer im Netz mitliest, kennt danach die Community und kann das Gerät selbst auslesen. Wo es geht, auf dem Gerät nur die Adresse der Box zulassen.",
+			Fields: []string{"community"}},
+	}},
 }
 
 func (s *Server) siteBox(ctx context.Context, siteID string) (*store.Box, error) {
@@ -258,9 +270,13 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) {
 		s.flashErr(w, r, "Unbekannte Konnektor-Art.", back)
 		return
 	}
-	u, ok := cleanDeviceURL(r.PostForm.Get("url"))
+	u, ok := cleanDeviceURL(kind, r.PostForm.Get("url"))
 	if !ok {
-		s.flashErr(w, r, "Adresse muss https://host oder http://host sein, ohne Pfad.", back)
+		says := "Adresse muss https://host oder http://host sein, ohne Pfad."
+		if kind == wire.ConnectorSNMP {
+			says = "Adresse muss snmp://host sein, mit Port nur, wenn es nicht 161 ist."
+		}
+		s.flashErr(w, r, says, back)
 		return
 	}
 	sealed := strings.TrimSpace(r.PostForm.Get("sealed"))
@@ -287,7 +303,7 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.Now()
 	c := store.Connector{ID: id.New("con"), TenantID: dev.TenantID, SiteID: dev.SiteID, BoxID: box.ID, DeviceID: dev.ID, Kind: kind, URL: u, Sealed: sealed,
-		SealedBy: actor(r), SealedAt: now, IntervalS: interval, TLSFingerprint: cleanFingerprint(r.PostForm.Get("tls_fingerprint")), CreatedAt: now}
+		SealedBy: actor(r), SealedAt: now, IntervalS: interval, TLSFingerprint: connectorPinned(kind, r.PostForm.Get("tls_fingerprint")), CreatedAt: now}
 	if err := s.Store.CreateConnector(ctx, c); err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
@@ -305,7 +321,7 @@ func (s *Server) connectorSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := "/devices/" + c.DeviceID + "?tab=konnektor"
-	u, ok := cleanDeviceURL(r.PostForm.Get("url"))
+	u, ok := cleanDeviceURL(c.Kind, r.PostForm.Get("url"))
 	if !ok {
 		u = c.URL
 	}
@@ -322,7 +338,7 @@ func (s *Server) connectorSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	fp := c.TLSFingerprint
 	if _, given := r.PostForm["tls_fingerprint"]; given {
-		fp = cleanFingerprint(r.PostForm.Get("tls_fingerprint"))
+		fp = connectorPinned(c.Kind, r.PostForm.Get("tls_fingerprint"))
 	}
 	by := c.SealedBy
 	if sealed != c.Sealed {
@@ -431,17 +447,36 @@ func (s *Server) apiConnectorSamples(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"key": key, "points": out})
 }
 
-// cleanDeviceURL accepts scheme://host[:port] and nothing else.
-func cleanDeviceURL(raw string) (string, bool) {
+// cleanDeviceURL accepts scheme://host[:port] and nothing else: http and https, and for
+// SNMP snmp alone.
+func cleanDeviceURL(kind, raw string) (string, bool) {
+	schemes := []string{"https", "http"}
+	if kind == wire.ConnectorSNMP {
+		schemes = []string{"snmp"}
+	}
 	raw = strings.TrimSpace(raw)
 	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
+		raw = schemes[0] + "://" + raw
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || !slices.Contains(schemes, u.Scheme) || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
+	if kind == wire.ConnectorSNMP {
+		port, err := strconv.ParseUint(cmp.Or(u.Port(), "161"), 10, 16)
+		if err != nil || port == 0 || u.Hostname() == "" {
+			return "", false
+		}
+	}
 	return u.Scheme + "://" + u.Host, true
+}
+
+// connectorPinned is the certificate the box should insist on. SNMP has none.
+func connectorPinned(kind, raw string) string {
+	if kind == wire.ConnectorSNMP {
+		return ""
+	}
+	return cleanFingerprint(raw)
 }
 
 // cleanFingerprint normalises a sha256 hex fingerprint (colons allowed) or returns "".
