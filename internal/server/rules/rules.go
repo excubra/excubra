@@ -58,6 +58,10 @@ type Input struct {
 	// Hypervisors are the guests the customer's Proxmox VE connectors know, for a
 	// backup server to compare its machines with (ADR-0034 §6).
 	Hypervisors []Hypervisor
+	// Watched is what the devices of the site that EX0 pings itself answer, by MAC
+	// address: up, down or quiet (ADR-0040 §5). One that is not in it nobody watches,
+	// or nobody can tell.
+	Watched map[string]string
 }
 
 // LicenceWarnDays is how early an expiring licence becomes a finding.
@@ -78,6 +82,8 @@ func Evaluate(in Input) []Finding {
 		out = append(out, proxmox(in)...)
 	case "pbs":
 		out = append(out, pbs(in)...)
+	case "unifi":
+		out = append(out, unifi(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {
