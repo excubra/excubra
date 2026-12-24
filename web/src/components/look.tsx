@@ -28,7 +28,7 @@ export function LookBadge({ l, className }: { l: Look; className?: string }) {
 
 /** `bare` where the badge with the verdict stands right above. */
 export function LookText({ l, bare }: { l: Look; bare?: boolean }) {
-  if (reading(l)) return <p className="text-muted-foreground">{l.error && l.retryAt ? `Die KI war nicht erreichbar, nächster Versuch um ${fmtTime(l.retryAt)}.` : "Die KI liest gleich mit. Das dauert ein paar Minuten."}</p>
+  if (reading(l)) return <p className="text-muted-foreground">{l.error && l.retryAt ? `Noch keine brauchbare Antwort der KI, nächster Versuch um ${fmtTime(l.retryAt)}.` : "Die KI liest mit. Meist dauert das wenige Minuten."}</p>
   if (l.state !== "done") return <p className="text-muted-foreground">Keine Bewertung der KI. {l.why}{l.error && <span className="block font-mono text-xs wrap-anywhere">{l.error}</span>}</p>
   return (
     <div className="flex max-w-[80ch] flex-col gap-3 rounded-lg bg-muted/40 p-3 wrap-anywhere">
@@ -62,7 +62,7 @@ export function LiveCard({ live, ready, tenantId }: { live: SiteLive; ready: boo
         hint={<><p>Bei einem dringenden Signal sammelt EX0 zwei Minuten lang, was dazukommt. Dann sagt die KI, ob das nach einem Angriff aussieht. Der Alarm geht vorher raus.</p><p>Sie ändert nichts: keine Dringlichkeit, keine Quittierung.</p></>}
         action={!live.on && ready && admin && <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>} />
       <CardContent>
-        {!live.looks.length ? <p className="text-sm text-muted-foreground">{live.on ? "Bisher kein dringendes Signal." : "Für diesen Kunden aus."}</p> : (
+        {!live.looks.length ? <p className="text-sm text-muted-foreground">{!live.on ? "Für diesen Kunden aus." : ready ? "Noch keine Bewertung." : "Kein KI-Anbieter eingerichtet."}</p> : (
           <ul className="flex flex-col divide-y">
             {live.looks.map((l, i) => (
               <li key={l.id}>

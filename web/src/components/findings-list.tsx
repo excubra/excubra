@@ -32,14 +32,15 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
   if (items.length === 0) {
     return <Empty className="py-8"><EmptyHeader><EmptyMedia variant="icon"><ShieldCheck /></EmptyMedia><EmptyTitle>{emptyTitle}</EmptyTitle></EmptyHeader></Empty>
   }
-  // one verdict covers several signals of the same attack: it is told once, at the first
-  const told = new Map<string, string>()
-  for (const f of items) if (f.look && !told.has(f.look.id)) told.set(f.look.id, f.id)
+  const isOpen = (f: FindingView) => open[f.id] ?? (!byDevice && items.length <= 3)
+  // one verdict covers several signals of the same attack: it is told once, at the first that is open
+  const told = new Map<string, FindingView>()
+  for (const f of items) if (f.look && isOpen(f) && !told.has(f.look.id)) told.set(f.look.id, f)
   const can = items.filter((f) => !f.ack && !f.resolvedAt)
   const picked = can.filter((f) => ticked.includes(f.id))
   const tick = (ids: string[], on: boolean) => setTicked((t) => on ? [...new Set([...t, ...ids])] : t.filter((x) => !ids.includes(x)))
   const row = (f: FindingView) => {
-    const shown = open[f.id] ?? (!byDevice && items.length <= 3), kind = findingKind(f.rule), quiet = f.ack || f.resolvedAt
+    const shown = isOpen(f), kind = findingKind(f.rule), quiet = f.ack || f.resolvedAt
     return (
       <li key={f.id} className={f.ack || f.resolvedAt ? "opacity-70" : ""}>
         <div className="flex items-start gap-2 px-3 py-1.5 transition-colors hover:bg-muted/40">
@@ -62,7 +63,7 @@ export function FindingsList({ items, onChanged, byDevice = false, emptyTitle = 
         {shown && (
           <div className="flex flex-col gap-1.5 px-3 pb-3 text-sm sm:pl-[4.75rem]">
             <p className="max-w-[80ch] wrap-anywhere text-muted-foreground">{f.detail}</p>
-            {f.look && told.get(f.look.id) === f.id && <LookText l={f.look} />}
+            {f.look && (told.get(f.look.id) === f ? <LookText l={f.look} /> : <p className="text-muted-foreground">Bewertung der KI: siehe „{told.get(f.look.id)?.title}“.</p>)}
             {f.ackLapsed && <p>War quittiert von {f.ackLapsed.actor}{f.ackLapsed.note ? `: „${f.ackLapsed.note}“` : ""}. {f.ackLapsed.why}.</p>}
             {f.ack && <p>{f.ack.actor}{f.ack.note ? `: „${f.ack.note}“` : " hat quittiert"}</p>}
             <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">

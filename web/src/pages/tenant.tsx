@@ -80,7 +80,7 @@ export default function TenantPage() {
           ? <Switch checked disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" onCheckedChange={() => liveSet.mutate(false)} />
           : !aiOn ? <Switch checked={false} disabled aria-label="Angriffssignale sofort bewerten" />
           : <Confirm danger={false} title="Angriffssignale sofort bewerten?" action="Einschalten" onConfirm={() => liveSet.mutate(true)}
-              trigger={<Switch checked={false} disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" />}>Bei einem dringenden Signal gehen Angaben zu Geräten, Diensten und Ereignissen sofort an den KI-Anbieter, auch nachts. Die Zustimmung des Kunden muss das abdecken.</Confirm>}
+              trigger={<Switch checked={false} disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" />}>Bei einem dringenden Signal gehen Angaben zu Geräten, Diensten und Ereignissen und eure Notizen zu früheren Signalen sofort an den KI-Anbieter, auch nachts. Die Zustimmung des Kunden muss das abdecken.</Confirm>}
        </div>
       </section>
     </>

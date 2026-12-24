@@ -46,7 +46,10 @@ func viewLook(v store.AIVerdict) *lookView {
 	case store.VerdictDeclined:
 		l.Why, l.Error = "Das Modell hat die Antwort verweigert. Das kommt bei Angriffsdaten vor und sagt nichts über das Signal.", v.Error
 	case store.VerdictFailed:
-		l.Why, l.Error = "Die KI hat nicht geantwortet.", v.Error
+		l.Why, l.Error = "Die KI hat keine brauchbare Antwort gegeben.", v.Error
+		if v.Error == ai.OffMeanwhile {
+			l.Why, l.Error = "Die Sofort-Bewertung wurde währenddessen ausgeschaltet.", ""
+		}
 	default:
 		l.Error = v.Error
 	}
@@ -56,7 +59,7 @@ func viewLook(v store.AIVerdict) *lookView {
 var cappedWhy = map[string]string{
 	ai.CappedSite:  "Das Tageslimit für diesen Standort war erreicht.",
 	ai.CappedTotal: "Das Tageslimit für alle Standorte zusammen war erreicht.",
-	ai.CappedKind:  "Signale dieser Art hatte die KI an dem Tag schon bewertet. Der Rest des Tageslimits ist für neue Arten.",
+	ai.CappedKind:  "Signale dieser Art hatte die KI an dem Tag schon gesehen. Der Rest des Tageslimits ist für neue Arten.",
 }
 
 // looks returns what the AI says about each finding, nil where there is nothing to say.
@@ -71,6 +74,11 @@ func (s *Server) looks(ctx context.Context, fs []store.Finding) func(store.Findi
 		return none
 	}
 	coming := map[string]store.AIVerdict{} // by site: a look that has not begun covers what is there when it does
+	acks, err := s.Store.Acks(ctx)
+	if err != nil {
+		s.Log.Error("findings: acks", "err", err)
+		return none
+	}
 	if open, err := s.Store.OpenAIVerdicts(ctx); err == nil {
 		for _, v := range open {
 			if v.State == store.VerdictWaiting {
@@ -82,7 +90,8 @@ func (s *Server) looks(ctx context.Context, fs []store.Finding) func(store.Findi
 		if v, ok := said[store.Incident(f.ID, f.FirstSeen)]; ok {
 			return viewLook(v)
 		}
-		if v, ok := coming[f.SiteID]; ok && urgentSignal(f) {
+		_, acked := acks[store.AckFinding+"/"+f.ID]
+		if v, ok := coming[f.SiteID]; ok && urgentSignal(f) && !acked && ai.Fresh(f, v) {
 			return viewLook(v)
 		}
 		return nil

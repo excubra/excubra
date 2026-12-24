@@ -32,15 +32,21 @@ func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := r.PostForm
-	if f.Has("siteCap") { // first, because it can be refused
+	var live *ai.LiveSettings
+	var err error
+	if f.Has("siteCap") {
 		site, _ := strconv.Atoi(strings.TrimSpace(f.Get("siteCap")))
 		total, _ := strconv.Atoi(strings.TrimSpace(f.Get("totalCap")))
-		if err := s.AI.SaveLiveSettings(r.Context(), ai.LiveSettings{Model: f.Get("liveModel"), SiteCap: site, TotalCap: total}); err != nil {
-			s.flashErr(w, r, err.Error(), "/settings")
-			return
-		}
+		live = &ai.LiveSettings{Model: f.Get("liveModel"), SiteCap: site, TotalCap: total}
+		err = live.Check() // before anything is stored: one form is saved as a whole or not at all
 	}
-	if err := s.AI.SaveSettings(r.Context(), f.Get("provider"), f.Get("url"), f.Get("model"), f.Get("key")); err != nil {
+	if err == nil {
+		err = s.AI.SaveSettings(r.Context(), f.Get("provider"), f.Get("url"), f.Get("model"), f.Get("key"))
+	}
+	if err == nil && live != nil {
+		err = s.AI.SaveLiveSettings(r.Context(), *live)
+	}
+	if err != nil {
 		s.flashErr(w, r, err.Error(), "/settings")
 		return
 	}
@@ -94,7 +100,7 @@ func (s *Server) apiSiteAI(w http.ResponseWriter, r *http.Request) {
 	v := siteAIView{Scope: tenant.AIScope, History: []briefView{}, Labels: map[string]string{"hoch": "hoch", "mittel": "mittel", "niedrig": "niedrig"}}
 	if s.AI != nil {
 		set := s.AI.Settings(ctx)
-		v.Available = set.Provider != "off" && set.Provider != ""
+		v.Available = s.AI.Ready(ctx)
 		v.Provider, v.Model = set.Provider, set.Model
 		v.Busy = s.AI.Busy(siteID)
 	}

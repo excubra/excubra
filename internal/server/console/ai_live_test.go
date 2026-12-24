@@ -63,13 +63,29 @@ func TestTheVerdictStandsAtTheFinding(t *testing.T) {
 	if l := at(); l == nil || l.State != "waiting" {
 		t.Fatalf("a look is coming: %+v", l)
 	}
+	// it is not about what stopped long before it began, nor about what somebody has seen
+	late := v
+	late.ID, late.SeenAt = "vrd_l", now.Add(2*time.Hour)
+	must(t, f.st.DeleteAIVerdict(ctx, v.ID))
+	must(t, f.st.SaveAIVerdict(ctx, late))
+	if l := at(); l != nil {
+		t.Fatalf("announced for a signal it will not read: %+v", l)
+	}
+	must(t, f.st.DeleteAIVerdict(ctx, late.ID))
+	must(t, f.st.SaveAIVerdict(ctx, v))
+	must(t, f.st.SetAck(ctx, store.Ack{Kind: "finding", TargetID: "fnd_m", Since: now, Actor: "u", At: now}))
+	if l := at(); l != nil {
+		t.Fatalf("announced for a signal somebody acknowledged: %+v", l)
+	}
+	must(t, f.st.DeleteAck(ctx, "finding", "fnd_m"))
 	v.Findings = []store.VerdictFinding{{ID: fnd.ID, Since: now, Rule: fnd.Rule}}
 	v.Attempts = 1
 	body, _ := json.Marshal(ai.LiveVerdict{Verdict: "attack", Summary: "Sie sucht weiter.", Reasons: []ai.LVReason{{FindingID: "fnd_m", Text: "4 Versuche"}}})
 	for _, c := range []struct{ state, verdict, err, wantWhy string }{
 		{store.VerdictDone, "attack", "", ""},
 		{store.VerdictDeclined, "", "the model declined to answer (cyber)", "verweigert"},
-		{store.VerdictFailed, "", "HTTP 401: invalid x-api-key", "nicht geantwortet"},
+		{store.VerdictFailed, "", "HTTP 401: invalid x-api-key", "keine brauchbare"},
+		{store.VerdictFailed, "", ai.OffMeanwhile, "ausgeschaltet"},
 		{store.VerdictCapped, "", ai.CappedSite, "diesen Standort"},
 		{store.VerdictCapped, "", ai.CappedTotal, "alle Standorte"},
 		{store.VerdictCapped, "", ai.CappedKind, "neue Arten"},
@@ -139,5 +155,81 @@ func TestTheSwitchForUrgentSignals(t *testing.T) {
 	set.Set("provider", "off")
 	if code, body := post("/api/settings/ai", set); code == http.StatusOK || f.con.AI.Settings(ctx).Provider != "anthropic" {
 		t.Fatalf("a limit of none was taken, or half of the form: %d %s", code, body)
+	}
+	set.Set("siteCap", "5")
+	set.Set("url", "ftp://example.org")
+	if code, body := post("/api/settings/ai", set); code == http.StatusOK || f.con.AI.LiveSettings(ctx).SiteCap != 3 {
+		t.Fatalf("an address that is none was taken, or half of the form: %d %s", code, body)
+	}
+}
+
+// A provider without its key is nobody to ask, and the page says so.
+func TestAProviderWithoutAKeyIsNone(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := t.Context()
+	f.con.AI = ai.New(f.st, nil, time.UTC)
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_m", Name: "Muster GmbH", CreatedAt: time.Now()}))
+	must(t, f.st.CreateSite(ctx, store.Site{ID: "site_m", TenantID: "ten_m", Name: "Werk", CreatedAt: time.Now()}))
+	for key, want := range map[string]bool{"": false, "k": true} {
+		must(t, f.con.AI.SaveSettings(ctx, "anthropic", "", "", key))
+		var d struct{ Available bool }
+		_, _, body := f.getJSON("/api/sites/site_m/ai")
+		must(t, json.Unmarshal([]byte(body), &d))
+		if d.Available != want {
+			t.Fatalf("key %q: available %v", key, d.Available)
+		}
+		must(t, f.st.SetSetting(ctx, ai.SettingKey, ""))
+	}
+}
+
+// Only what a person types is a person's name for a device. Watching it takes over what it
+// calls itself, and saving the form unchanged makes no word of ours out of that.
+func TestWhoNamedTheDevice(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := t.Context()
+	now := time.Now()
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_m", Name: "Muster GmbH", CreatedAt: now}))
+	must(t, f.st.CreateSite(ctx, store.Site{ID: "site_m", TenantID: "ten_m", Name: "Werk", CreatedAt: now}))
+	must(t, f.st.CreateBox(ctx, store.Box{ID: "box_m", SiteID: "site_m", HWID: "hw-m", CertSerial: "7", CertNotAfter: now.Add(time.Hour), EnrolledAt: now, LastSeen: now}))
+	see := func(hostname string) store.Device {
+		t.Helper()
+		d, _, _, err := f.st.UpsertSighting(ctx, "ten_m", "site_m", wire.Sighting{MAC: "00:11:22:33:44:55", IP: "192.168.1.10", Hostname: hostname, LastSeen: now}, now)
+		must(t, err)
+		return d
+	}
+	dev := see("scanner-freigegeben")
+	if code, body := f.postJSON("/api/devices/"+dev.ID+"/watch", url.Values{}, f.csrf); code != http.StatusOK {
+		t.Fatalf("watch: %d %s", code, body)
+	}
+	host := func() store.Host {
+		t.Helper()
+		hs, err := f.st.Hosts(ctx, "ten_m", "")
+		must(t, err)
+		if len(hs) != 1 {
+			t.Fatalf("hosts: %+v", hs)
+		}
+		return hs[0]
+	}
+	if h := host(); h.Name != "scanner-freigegeben" || h.NameTyped {
+		t.Fatalf("watched: %+v", h)
+	}
+	for _, c := range []struct {
+		hostname, name string
+		typed          bool
+	}{
+		{"pc-7", "scanner-freigegeben", false}, // it calls itself something else now; the form is saved as it was
+		{"pc-7", "PC-7", false},                // its own name, typed or not
+		{"pc-7", "Lager 2", true},
+		{"lager 3", "Lager 2", true}, // saved again for another reason
+	} {
+		see(c.hostname)
+		if code, body := f.postJSON("/api/hosts/"+host().ID, url.Values{"name": {c.name}, "address": {"192.168.1.10"}, "icmp": {"1"}}, f.csrf); code != http.StatusOK {
+			t.Fatalf("save: %d %s", code, body)
+		}
+		if h := host(); h.Name != c.name || h.NameTyped != c.typed {
+			t.Fatalf("%+v: stored %q typed %v", c, h.Name, h.NameTyped)
+		}
 	}
 }

@@ -45,7 +45,8 @@ einstellt, Geräte-Logs 14. Bei Schwachstellenlisten fragt der Server nach Produ
 An einen KI-Anbieter geht nichts, bis der Betreiber es **für diesen Kunden** einschaltet. Dafür braucht
 er dessen Zustimmung ([ADR-0019](../adr/0019-ai-assessment.md)). Dann gehen einmal in der Nacht Geräte,
 Dienste, Befunde und Ereignisse an den Anbieter. Mit einem zweiten Schalter liest die KI auch bei einem
-dringenden Angriffssignal sofort mit. Den Namen des Kunden schickt EX0 dabei nicht mit, Gerätenamen schon
+dringenden Angriffssignal sofort mit. Den Namen des Kunden schickt EX0 dabei nicht mit, Gerätenamen und
+Notizen der Techniker schon
 ([ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)). Der Anbieter kann Anfragen aufbewahren; Anthropic
 verlangt für die voreingestellten Modelle 30 Tage. Zugangsdaten und Geräte-Logs gehen nie an eine KI.
 Richtet der Betreiber einen Alarm ein, geht die Nachricht über einen Mail- oder Push-Server; Namen von

@@ -45,7 +45,8 @@ else, device logs for 14. For lists of vulnerabilities the server asks about pro
 Nothing goes to an AI provider until the operator switches it on **for this customer**. That takes the
 customer's consent ([ADR-0019](../adr/0019-ai-assessment.md)). Then devices, services, findings and events go
 to the provider once a night. With a second switch the AI also reads along at once when there is an urgent
-attack signal; EX0 leaves out the customer's name then, but not the names of devices ([ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)). The
+attack signal; EX0 leaves out the customer's name then, but not the names of devices
+or the technicians' notes ([ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)). The
 provider may keep requests; Anthropic requires 30 days for the default models. Credentials and device logs
 never go to an AI. If the operator
 sets up alarms, the message passes through a mail or push server; it carries the names of customers and

@@ -412,6 +412,7 @@ func TestThePacketKnowsNamesStatesAndOutposts(t *testing.T) {
 func TestAnthropicAsksASecondModel(t *testing.T) {
 	const second = `{"model":"claude-second","content":[{"type":"fallback","from":{"model":"claude-first"},"to":{"model":"claude-second"},"trigger":{"type":"refusal","category":"cyber"}},{"type":"text","text":"OK"}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":4}}`
 	const refused = `{"model":"claude-second","content":[{"type":"fallback"}],"stop_reason":"refusal","stop_details":{"category":"cyber"},"usage":{"input_tokens":20,"output_tokens":0}}`
+	const busy = `{"model":"claude-first","content":[],"stop_reason":"refusal","stop_details":{"category":"cyber","recommended_model":"claude-second"},"usage":{"input_tokens":20,"output_tokens":0}}`
 	const unknown = `{"type":"error","error":{"type":"invalid_request_error","message":"fallbacks: Extra inputs are not permitted"}}`
 	for _, c := range []struct {
 		name     string
@@ -424,6 +425,8 @@ func TestAnthropicAsksASecondModel(t *testing.T) {
 	}{
 		{"it answers", true, []string{second}, 1, "claude-second", false, ""},
 		{"it declines too", true, []string{refused}, 1, "", true, "cyber"},
+		{"the second is busy", true, []string{busy}, 1, "", false, "claude-second"},
+		{"it declines without a second", false, []string{busy}, 1, "", true, "cyber"},
 		{"not offered here", true, []string{unknown, `{"model":"claude-first","content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}`}, 2, "claude-first", false, ""},
 		{"another server", false, []string{`{"content":[{"type":"text","text":"OK"}],"stop_reason":"end_turn"}`}, 1, "claude-first", false, ""},
 		{"another mistake", true, []string{`{"type":"error","error":{"message":"max_tokens: too large"}}`}, 1, "", false, "HTTP 400"},
@@ -454,6 +457,9 @@ func TestAnthropicAsksASecondModel(t *testing.T) {
 			}
 			if c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
 				t.Fatalf("want an error with %q, got %v", c.err, err)
+			}
+			if c.name == "the second is busy" && !temporary(err) {
+				t.Fatalf("not worth asking again: %v", err)
 			}
 		})
 	}

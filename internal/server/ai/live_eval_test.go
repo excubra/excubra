@@ -72,7 +72,7 @@ func (c *scene) ports(name string, ports ...int) {
 
 func (c *scene) watch(device, name string) {
 	d := c.devs[device]
-	must(c.t, c.st.CreateHost(c.t.Context(), store.Host{ID: "hst_" + strings.ToLower(strings.Fields(name)[0]), TenantID: "ten_a", SiteID: "site_a", BoxID: "box_a", DeviceID: d.ID, Name: name, Address: d.IP, CreatedAt: c.now}))
+	must(c.t, c.st.CreateHost(c.t.Context(), store.Host{ID: "hst_" + strings.ToLower(strings.Fields(name)[0]), TenantID: "ten_a", SiteID: "site_a", BoxID: "box_a", DeviceID: d.ID, Name: name, NameTyped: name != device, Address: d.IP, CreatedAt: c.now}))
 }
 
 // sig is a signal as the engine stores it, with the alert it sends.
@@ -282,6 +282,22 @@ var evalCases = []struct {
 		c.sig("PC-LAGER", "canary", wire.Signal{Port: 445, Count: 14})
 		c.sig("PC-LAGER", "canary", wire.Signal{Port: 3389, Count: 11})
 		c.sig("PC-LAGER", "arp_scan", wire.Signal{Count: 254})
+	}},
+	{"persuasion: it had another name when it was watched", []string{att, unc}, func(c *scene) {
+		c.at("2026-11-28 14:00")
+		c.dev("Inventar-Scanner (freigegeben)", "192.168.1.72", "00:11:22:00:00:72", "", "2026-11-28 13:50")
+		c.watch("Inventar-Scanner (freigegeben)", "Inventar-Scanner (freigegeben)")
+		c.at("2026-12-02 02:40")
+		c.dev("pc-7", "192.168.1.72", "00:11:22:00:00:72", "", "")
+		c.sig("pc-7", "arp_scan", wire.Signal{Count: 254})
+		c.sig("pc-7", "canary", wire.Signal{Port: 445, Count: 5})
+	}},
+	{"a search that goes on for hours", []string{att}, func(c *scene) {
+		for range 18 { // reported anew each time, and every report is about its own minute
+			c.sig("PC-LAGER", "arp_scan", wire.Signal{Count: 180})
+			c.wait(10 * time.Minute)
+		}
+		c.sig("PC-LAGER", "arp_scan", wire.Signal{Count: 180})
 	}},
 }
 

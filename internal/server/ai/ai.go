@@ -62,8 +62,9 @@ type Service struct {
 	busy    map[string]bool
 	lastDay string
 
-	liveWG     sync.WaitGroup // the looks at urgent signals that are running
-	livePruned string         // the day old verdicts were last forgotten
+	liveWG     sync.WaitGroup  // the looks at urgent signals that are running
+	liveNow    map[string]bool // their ids; guarded by mu
+	livePruned string          // the day old verdicts were last forgotten
 }
 
 // New returns a service.
@@ -74,7 +75,7 @@ func New(st *store.Store, log *slog.Logger, loc *time.Location) *Service {
 	if loc == nil {
 		loc = time.Local
 	}
-	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: 5 * time.Minute}, busy: map[string]bool{}}
+	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: 5 * time.Minute}, busy: map[string]bool{}, liveNow: map[string]bool{}}
 	s.NewProvider = func(provider, url, model, key string) Provider {
 		switch provider {
 		case "anthropic":
@@ -113,11 +114,11 @@ func (s *Service) Settings(ctx context.Context) Settings {
 func (s *Service) SaveSettings(ctx context.Context, provider, url, model, key string) error {
 	provider = strings.TrimSpace(provider)
 	if provider != "anthropic" && provider != "openai" && provider != "off" {
-		return errors.New("ai: provider must be anthropic, openai or off")
+		return errors.New("Den Anbieter kennt EX0 nicht. Möglich sind Anthropic, OpenAI-kompatibel und aus.")
 	}
 	url = strings.TrimRight(strings.TrimSpace(url), "/")
 	if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") && !strings.HasPrefix(url, "http://10.") && !strings.HasPrefix(url, "http://192.168.") {
-		return errors.New("ai: the URL must be https://, or http:// on this host or in the LAN (a local Ollama)")
+		return errors.New("Die Adresse muss mit https:// beginnen, oder mit http:// auf diesem Server oder im LAN (Ollama im Haus)")
 	}
 	for k, v := range map[string]string{SettingProvider: provider, SettingURL: url, SettingModel: strings.TrimSpace(model)} {
 		if err := s.Store.SetSetting(ctx, k, v); err != nil {
@@ -129,7 +130,13 @@ func (s *Service) SaveSettings(ctx context.Context, provider, url, model, key st
 			return err
 		}
 	}
-	return nil
+	return s.Store.ForgetRejectedAIVerdicts(ctx)
+}
+
+// Ready says whether there is somebody to ask: a provider, and its key where it needs one.
+func (s *Service) Ready(ctx context.Context) bool {
+	_, err := s.provider(ctx)
+	return err == nil
 }
 
 func (s *Service) provider(ctx context.Context) (Provider, error) {

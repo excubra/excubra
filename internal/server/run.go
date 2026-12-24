@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -315,7 +316,8 @@ func run(envFile string) error {
 	con.AI = aiSvc
 	con.Alarm = alarms
 	go aiSvc.Run(ctx)
-	go aiSvc.RunLive(ctx)
+	var looks sync.WaitGroup
+	looks.Go(func() { aiSvc.RunLive(ctx) })
 	rem := remote.New(st, log)
 	rem.SetLocalNets = eng.SetSiteLocalNets // a declared LAN reaches the rules at once (ADR-0024)
 	con.Remote = rem
@@ -427,6 +429,7 @@ func run(envFile string) error {
 	}
 	alarms.Drain() // an alarm on its way is noted as sent, or it goes out twice
 	eng.Drain()    // a tick in the middle of its writes ends before the store closes
+	looks.Wait()   // a look that is cut short still notes what was sent
 	return result
 }
 

@@ -94,16 +94,19 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 		StopDetails *struct {
 			Category    string `json:"category"`
 			Explanation string `json:"explanation"`
+			// the second model, where it would have been asked and was busy
+			Recommended string `json:"recommended_model"`
 		} `json:"stop_details"`
 		Error *struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	to := strings.TrimRight(a.URL, "/") + "/v1/messages"
+	to, second := strings.TrimRight(a.URL, "/")+"/v1/messages", a.Fallback
 	err := post(ctx, a.HTTP, to, headers, body, &out)
 	var st *StatusError
 	if a.Fallback && errors.As(err, &st) && st.Status == http.StatusBadRequest && strings.Contains(strings.ToLower(st.Text), "fallback") {
 		// not offered for this model or this account: better one model than none
+		second = false
 		delete(body, "fallbacks")
 		delete(headers, "anthropic-beta")
 		err = post(ctx, a.HTTP, to, headers, body, &out)
@@ -120,6 +123,9 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 		why := "no reason given"
 		if d := out.StopDetails; d != nil && (d.Category != "" || d.Explanation != "") {
 			why = strings.TrimSpace(d.Category + " " + d.Explanation)
+		}
+		if d := out.StopDetails; second && d != nil && d.Recommended != "" { // worth asking again later
+			return usage, fmt.Errorf("the model declined (%s), and the second one (%s) was busy", why, d.Recommended)
 		}
 		return usage, fmt.Errorf("%w (%s)", ErrDeclined, why)
 	case "max_tokens":
