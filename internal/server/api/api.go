@@ -146,7 +146,8 @@ func (s *Server) tenants(w http.ResponseWriter, r *http.Request) {
 }
 
 // aiScope is the tenant's AI switch as the CRM sees it (ADR-0019): "facts" only
-// when that is what is set, "off" for anything else. A CRM that lets an assistant
+// when that is what is set, "off" for anything else, a model in our house (ADR-0036)
+// included: the CRM's assistant is not that model. A CRM that lets an assistant
 // read EX0's data holds itself to this switch, so a value EX0 does not know must
 // never read as a yes.
 func aiScope(scope string) string {

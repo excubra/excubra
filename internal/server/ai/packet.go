@@ -30,6 +30,7 @@ type Packet struct {
 	Findings     []PFinding   `json:"findings"`
 	Events       []PEvent     `json:"events_24h"`
 	Connectors   []PConnector `json:"connectors,omitempty"`
+	NotListed    *PNotListed  `json:"not_listed,omitempty"`
 }
 
 type PBox struct {
@@ -187,6 +188,7 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 	n := 0
 	for _, sv := range svcs {
 		if n >= maxServices {
+			pk.notListed().Services = len(svcs) - n
 			break
 		}
 		n++
@@ -205,6 +207,7 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 	devs, _ := s.Store.Devices(ctx, tenant.ID, site.ID, now.Add(-30*24*time.Hour))
 	for i, d := range devs {
 		if i >= maxDevices {
+			pk.notListed().Devices = len(devs) - i
 			break
 		}
 		pd := PDevice{ID: d.ID, Name: firstNonEmpty(cleanHost(d.Hostname), d.Vendor, d.IP, d.MAC), IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, FirstSeen: rel(d.FirstSeen, now), LastSeen: rel(d.LastSeen, now), Ignored: d.Ignored, Services: byDevice[d.ID]}
@@ -227,7 +230,11 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 	acks, _ := s.Store.Acks(ctx)
 	if open, err := s.Store.OpenFindings(ctx, tenant.ID); err == nil {
 		for _, f := range open {
-			if f.SiteID != site.ID || len(pk.Findings) >= maxFindings {
+			if f.SiteID != site.ID {
+				continue
+			}
+			if len(pk.Findings) >= maxFindings {
+				pk.notListed().Findings++
 				continue
 			}
 			_, acked := acks["finding/"+f.ID]

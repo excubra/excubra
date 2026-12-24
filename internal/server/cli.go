@@ -394,10 +394,13 @@ func tenantCmd(args []string) error {
 		_ = st.Audit(ctx, time.Now(), "cli", "tenant.add", tid, rest[2])
 		fmt.Println(tid)
 		return nil
-	case len(rest) == 3 && rest[0] == "ai" && (rest[2] == store.AIScopeOff || rest[2] == store.AIScopeFacts):
-		// what the AI may see for this tenant (ADR-0019)
+	case len(rest) == 3 && rest[0] == "ai" && (rest[2] == store.AIScopeOff || rest[2] == store.AIScopeLocal || rest[2] == store.AIScopeFacts):
+		// whose model may read this tenant (ADR-0019, ADR-0036)
 		if _, err := st.Tenant(ctx, rest[1]); err != nil {
 			return err
+		}
+		if rest[2] == store.AIScopeLocal && !ai.New(st, nil, time.Local).House(ctx).Set() {
+			return errors.New("no local model is set up yet (console, settings)")
 		}
 		if err := st.SetTenantAI(ctx, rest[1], rest[2]); err != nil {
 			return err
@@ -415,7 +418,7 @@ func tenantCmd(args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("usage: excubra server tenant add <slug> <name> | list | ai <tenant_id> off|facts")
+	return fmt.Errorf("usage: excubra server tenant add <slug> <name> | list | ai <tenant_id> off|local|facts")
 }
 
 func siteCmd(args []string) error {
@@ -1207,6 +1210,15 @@ func aiCmd(args []string) error {
 		set := svc.Settings(ctx)
 		fmt.Printf("%s %s answers: %s\n", set.Provider, set.Model, reply)
 		return nil
+	case len(rest) == 2 && rest[0] == "test" && rest[1] == store.AIScopeLocal:
+		// the model in the house: does it read a long request to the end, and keep to the shape?
+		started := time.Now()
+		if err := svc.TryHouse(ctx); err != nil {
+			return err
+		}
+		h := svc.House(ctx)
+		fmt.Printf("%s at %s reads %d tokens and keeps to the shape, in %s\n", h.Model, h.URL, h.Context, time.Since(started).Round(time.Second))
+		return nil
 	case len(rest) == 2 && rest[0] == "packet":
 		// the situation as the model would see it, for a person or a session model
 		pk, err := svc.Packet(ctx, rest[1])
@@ -1251,7 +1263,7 @@ func aiCmd(args []string) error {
 		fmt.Printf("%d findings from the model\n", len(r.Findings))
 		return nil
 	}
-	return fmt.Errorf("usage: excubra server ai test | assess <site_id> | packet <site_id> | import <site_id> [--file f.json] [--by who] [--model label]")
+	return fmt.Errorf("usage: excubra server ai test [local] | assess <site_id> | packet <site_id> | import <site_id> [--file f.json] [--by who] [--model label]")
 }
 
 // mcpCmd is EX0 for an assistant, on stdin/stdout — started through SSH from a

@@ -383,6 +383,13 @@ Regeln:
 - steps: 1 bis 5, das Dringendste zuerst. Zuerst eindämmen, was sich zurücknehmen lässt (Gerät vom Netz nehmen, Quelle sperren), oder die Person fragen, die es wissen muss. Nichts löschen oder neu aufsetzen, bevor es untersucht ist. Bei "unclear" ist der erste Schritt die Prüfung, die es klärt. Keine Befehle zum Eintippen.
 - Du führst nichts aus und änderst nichts. Du ordnest ein.`
 
+// verdictSchema is the shape the instructions name, for a server that can be held to one.
+var verdictSchema = json.RawMessage(`{"type":"object","properties":{` +
+	`"verdict":{"type":"string","enum":["attack","unclear","tool"]},"summary":{"type":"string"},` +
+	`"reasons":{"type":"array","items":{"type":"object","properties":{"signal":{"type":"string"},"text":{"type":"string"}},"required":["signal","text"],"additionalProperties":false}},` +
+	`"devices":{"type":"array","items":{"type":"string"}},"steps":{"type":"array","items":{"type":"string"}}` +
+	`},"required":["verdict","summary","reasons","devices","steps"],"additionalProperties":false}`)
+
 // parseVerdict reads the answer. A reason without a signal of the packet is dropped, and a
 // verdict that is left without one is no verdict: it becomes "unclear".
 func parseVerdict(text string, refs liveRefs) (LiveVerdict, error) {

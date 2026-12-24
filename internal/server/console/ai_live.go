@@ -112,7 +112,7 @@ type liveView struct {
 }
 
 func (s *Server) siteLive(ctx context.Context, t store.Tenant, siteID string) liveView {
-	v := liveView{On: t.AILive && t.AIScope == store.AIScopeFacts, Looks: []*lookView{}}
+	v := liveView{On: t.AILive && t.AIOn(), Looks: []*lookView{}}
 	if s.AI == nil {
 		return v
 	}
@@ -142,7 +142,7 @@ func (s *Server) tenantAILiveSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	on := r.PostForm.Get("on") == "1"
-	if on && t.AIScope != store.AIScopeFacts {
+	if on && !t.AIOn() {
 		s.flashErr(w, r, "Zuerst die KI-Auswertung für diesen Kunden einschalten.", back)
 		return
 	}

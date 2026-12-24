@@ -61,7 +61,7 @@ func (s *Store) SetTenantAILive(ctx context.Context, tenantID string, on bool) e
 // have both switches on, oldest first. Whether somebody acknowledged one is not asked here.
 func (s *Store) UrgentSignals(ctx context.Context, since time.Time) ([]Finding, error) {
 	return s.findings(ctx, `SELECT `+findingCols+` FROM findings WHERE connector_id = 'signal' AND severity = 'high' AND resolved_at IS NULL AND last_seen >= ?
-		AND tenant_id IN (SELECT id FROM tenants WHERE ai_live = 1 AND ai_scope = ?) ORDER BY first_seen, id`, ts(since), AIScopeFacts)
+		AND tenant_id IN (SELECT id FROM tenants WHERE ai_live = 1 AND ai_scope IN (?, ?)) ORDER BY first_seen, id`, ts(since), AIScopeLocal, AIScopeFacts)
 }
 
 // SignalsOfSite are the signals of a site that were seen since the given time, open or

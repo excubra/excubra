@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -66,6 +67,7 @@ const OffMeanwhile = "off"
 var (
 	errShape = errors.New("the model did not answer in the agreed shape")
 	errLost  = errors.New("the server stopped during the look, or could not store the answer")
+	errMoved = errors.New("another model reads this customer now")
 )
 
 // LiveSettings is the configuration of the look at urgent signals.
@@ -206,12 +208,21 @@ func (s *Service) livePass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	wanted := map[string]bool{}
+	// who reads which customer: nobody, where it is off or there is no one to ask
+	readers := map[string]backend{}
+	outside, oerr := s.backendFor(ctx, store.AIScopeFacts, true)
+	house, herr := s.backendFor(ctx, store.AIScopeLocal, true)
 	for _, t := range tenants {
-		wanted[t.ID] = t.AILive && t.AIScope == store.AIScopeFacts
+		switch {
+		case !t.AILive:
+		case t.AIScope == store.AIScopeFacts && oerr == nil:
+			readers[t.ID] = outside
+		case t.AIScope == store.AIScopeLocal && herr == nil:
+			readers[t.ID] = house
+		}
 	}
-	p, perr := s.liveProvider(ctx)
 	waiting, running := map[string]store.AIVerdict{}, map[string]bool{}
+	busy := map[bool]int{}       // by whether it is the house's
 	since := now.Add(-liveFresh) // for a look that already waits, what was fresh when it began to
 	for _, v := range open {
 		if v.State == store.VerdictRunning && !reading[v.ID] { // nobody is waiting for it: it is asked again
@@ -224,7 +235,8 @@ func (s *Service) livePass(ctx context.Context) error {
 		case v.State == store.VerdictFailed:
 		case v.State == store.VerdictRunning:
 			running[v.SiteID] = true
-		case perr != nil || !wanted[v.TenantID]:
+			busy[v.Provider == HouseName]++
+		case readers[v.TenantID].Provider == nil:
 			if err := s.drop(ctx, v); err != nil {
 				return err
 			}
@@ -235,13 +247,14 @@ func (s *Service) livePass(ctx context.Context) error {
 			}
 		}
 	}
-	if perr != nil {
+	if len(readers) == 0 {
 		return nil // nobody to ask; the settings say so
 	}
 	batches, sites, err := s.unjudged(ctx, now, since, waiting)
 	if err != nil {
 		return err
 	}
+	sites = slices.DeleteFunc(sites, func(id string) bool { return readers[batches[id][0].TenantID].Provider == nil })
 	for _, siteID := range sites {
 		if _, ok := waiting[siteID]; ok || running[siteID] {
 			continue
@@ -267,10 +280,10 @@ func (s *Service) livePass(ctx context.Context) error {
 			return err
 		}
 	}
-	busy := len(running)
 	for _, siteID := range sites {
 		v, ok := waiting[siteID]
-		if !ok || busy >= liveParallel {
+		p := readers[v.TenantID]
+		if !ok || (p.house && busy[true] >= houseParallel) || (!p.house && busy[false] >= liveParallel) {
 			continue
 		}
 		due, err := s.due(ctx, v, now)
@@ -285,7 +298,7 @@ func (s *Service) livePass(ctx context.Context) error {
 			return err
 		}
 		if started {
-			busy++
+			busy[p.house]++
 		}
 	}
 	return s.pruneLive(ctx, now)
@@ -351,7 +364,7 @@ func (s *Service) due(ctx context.Context, v store.AIVerdict, now time.Time) (bo
 }
 
 // start asks the model, or notes that the day's limit is reached.
-func (s *Service) start(ctx context.Context, v store.AIVerdict, batch []store.Finding, p Provider, now time.Time) (bool, error) {
+func (s *Service) start(ctx context.Context, v store.AIVerdict, batch []store.Finding, p backend, now time.Time) (bool, error) {
 	day := s.day(now)
 	today, err := s.Store.AIVerdictsOfDay(ctx, day)
 	if err != nil {
@@ -422,10 +435,15 @@ func (s *Service) capped(ctx context.Context, v store.AIVerdict, covers []store.
 }
 
 // look asks the model about the signals and stores what it says.
-func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.Finding, p Provider) {
-	ctx, cancel := context.WithTimeout(parent, liveTimeout)
-	defer cancel()
-	err := s.ask(ctx, &v, batch, p)
+func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.Finding, p backend) {
+	done, err := s.turn(parent, p)
+	if err != nil {
+		return // the server stops
+	}
+	ctx, cancel := context.WithTimeout(parent, p.timeout(liveTimeout, houseLiveTimeout))
+	err = s.ask(ctx, &v, batch, p)
+	cancel()
+	done()
 	if parent.Err() != nil {
 		return // the server stops; the next start finds it running and asks again
 	}
@@ -438,6 +456,9 @@ func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.
 			s.Log.Error("ai: live: discard", "err", err)
 		}
 		return
+	case errors.Is(err, errMoved): // the next pass asks the one that reads the customer now
+		_ = s.Store.Audit(ctx, now, "live", "ai.discard", v.SiteID, "handed to another model during the look, the answer was thrown away")
+		v.State, v.RetryAt = store.VerdictWaiting, &now
 	case err == nil:
 		v.State, v.At = store.VerdictDone, &now
 	case errors.Is(err, ErrDeclined):
@@ -465,21 +486,21 @@ func (s *Service) look(parent context.Context, v store.AIVerdict, batch []store.
 }
 
 // ask sends the situation and reads the answer into v.
-func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Finding, p Provider) error {
+func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Finding, p backend) error {
 	site, err := s.Store.Site(ctx, v.SiteID)
 	if err != nil {
 		return err
 	}
-	if err := s.liveWanted(ctx, site.TenantID); err != nil {
+	if err := s.liveWanted(ctx, site.TenantID, p); err != nil {
 		return err
 	}
 	pk, refs := s.livePacket(ctx, site, batch)
-	user, err := json.Marshal(pk)
+	user, err := fitLive(&pk, p.room)
 	if err != nil {
 		return err
 	}
 	started := s.Now()
-	res, err := p.Complete(ctx, Request{System: livePrompt, User: string(user), MaxTokens: maxTokens})
+	res, err := p.Complete(ctx, Request{System: livePrompt, User: string(user), MaxTokens: maxTokens, Schema: verdictSchema})
 	took := s.Now().Sub(started)
 	v.Model = firstNonEmpty(res.Model, p.Model())
 	v.PromptBytes, v.DurationMS = len(user), int(took.Milliseconds())
@@ -489,7 +510,7 @@ func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Fin
 		return err
 	}
 	// the model takes its time: a switch may have been turned off meanwhile
-	if err := s.liveWanted(ctx, site.TenantID); err != nil {
+	if err := s.liveWanted(ctx, site.TenantID, p); err != nil {
 		return err
 	}
 	r, err := parseVerdict(res.Text, refs)
@@ -501,13 +522,17 @@ func (s *Service) ask(ctx context.Context, v *store.AIVerdict, batch []store.Fin
 	return err
 }
 
-func (s *Service) liveWanted(ctx context.Context, tenantID string) error {
+// liveWanted refuses when somebody switched it off, or to somebody else's model.
+func (s *Service) liveWanted(ctx context.Context, tenantID string, p backend) error {
 	t, err := s.Store.Tenant(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	if !t.AILive || t.AIScope != store.AIScopeFacts {
+	if !t.AILive || !t.AIOn() {
 		return ErrScopeOff
+	}
+	if !p.may(t) {
+		return errMoved
 	}
 	return nil
 }
@@ -519,7 +544,12 @@ func temporary(err error) bool {
 	if errors.As(err, &st) {
 		return st.Status == 408 || st.Status == 429 || st.Status >= 500
 	}
-	return !badAnswer(err) && !errors.Is(err, ErrDeclined)
+	for _, stays := range []error{ErrDeclined, ErrTruncated, errTooLong, ownnet.ErrOutside} {
+		if errors.Is(err, stays) {
+			return false
+		}
+	}
+	return !badAnswer(err)
 }
 
 // badAnswer is one that is no use as it is; a second try often is.

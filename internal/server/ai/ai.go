@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -55,10 +57,16 @@ type Service struct {
 	Now   func() time.Time
 	Loc   *time.Location
 	HTTP  *http.Client
-	// NewProvider builds the backend from settings; tests replace it.
+	// NewProvider builds the backend from settings, NewHouse the one for the model in the
+	// house (ADR-0036); tests replace them.
 	NewProvider func(provider, url, model, key string) Provider
+	NewHouse    func(h HouseSettings, key string) Provider
+
+	houseTurn chan struct{} // the house model answers one after the other
 
 	mu      sync.Mutex
+	house   Health            // guarded by mu
+	failed  map[string]Missed // assessments that did not come about, by site; guarded by mu
 	busy    map[string]bool
 	lastDay string
 
@@ -75,7 +83,8 @@ func New(st *store.Store, log *slog.Logger, loc *time.Location) *Service {
 	if loc == nil {
 		loc = time.Local
 	}
-	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: 5 * time.Minute}, busy: map[string]bool{}, liveNow: map[string]bool{}}
+	s := &Service{Store: st, Log: log, Now: time.Now, Loc: loc, HTTP: &http.Client{Timeout: assessTimeout, Transport: ownnet.Transport()}, busy: map[string]bool{}, liveNow: map[string]bool{},
+		houseTurn: make(chan struct{}, houseParallel), failed: map[string]Missed{}, NewHouse: newHouse()}
 	s.NewProvider = func(provider, url, model, key string) Provider {
 		switch provider {
 		case "anthropic":
@@ -117,8 +126,8 @@ func (s *Service) SaveSettings(ctx context.Context, provider, url, model, key st
 		return errors.New("Den Anbieter kennt EX0 nicht. Möglich sind Anthropic, OpenAI-kompatibel und aus.")
 	}
 	url = strings.TrimRight(strings.TrimSpace(url), "/")
-	if url != "" && !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://127.0.0.1") && !strings.HasPrefix(url, "http://localhost") && !strings.HasPrefix(url, "http://10.") && !strings.HasPrefix(url, "http://192.168.") {
-		return errors.New("Die Adresse muss mit https:// beginnen, oder mit http:// auf diesem Server oder im LAN (Ollama im Haus)")
+	if !allowedURL(url) {
+		return errors.New("Die Adresse muss mit https:// beginnen, oder mit http:// auf diesem Server oder im eigenen Netz")
 	}
 	for k, v := range map[string]string{SettingProvider: provider, SettingURL: url, SettingModel: strings.TrimSpace(model)} {
 		if err := s.Store.SetSetting(ctx, k, v); err != nil {
@@ -131,6 +140,16 @@ func (s *Service) SaveSettings(ctx context.Context, provider, url, model, key st
 		}
 	}
 	return s.Store.ForgetRejectedAIVerdicts(ctx)
+}
+
+// allowedURL refuses a request in the clear to the internet. A name shows where it leads
+// when the connection is made; ownnet.Transport looks then.
+func allowedURL(raw string) bool {
+	if raw == "" {
+		return true // the provider's own
+	}
+	u, err := neturl.Parse(raw)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && ownnet.Allowed(u) == nil
 }
 
 // Ready says whether there is somebody to ask: a provider, and its key where it needs one.
@@ -211,8 +230,46 @@ Antworte ausschließlich mit einem JSON-Objekt nach diesem Schema, ohne Markdown
 {"risk":"hoch|mittel|niedrig","summary":"2-4 Sätze auf Deutsch, konkret, ohne Floskeln, für den Techniker","priorities":[{"title":"...","why":"...","action":"was konkret zu tun ist","device_id":"id aus dem Lagebild oder leer","severity":"high|medium|low"}],"findings":[{"device_id":"id aus dem Lagebild","slug":"kurz_snake_case","severity":"high|medium|low","title":"...","detail":"was, warum, was tun"}]}
 Regeln: priorities höchstens 6, nach Dringlichkeit geordnet, jede mit einer ausführbaren Handlung. findings nur für Dinge, die die Regeln NICHT bereits als Finding führen (Korrelationen, gefährliche Kombinationen, Auffälligkeiten), höchstens 8, jedes an ein Gerät aus dem Lagebild gebunden, keine Wiederholung der Regel-Findings. Du führst nichts aus und schlägst keine Befehle vor, du ordnest ein und empfiehlst. Steht box.role auf "outpost", ist die Box ein Außenposten: Sie steht bei einem Anbieter im Rechenzentrum und sieht von außen auf andere Standorte. Schwachstellen-Scan, Köder und DNS-Sensor gibt es dort nicht, empfiehl sie nicht und werte ihr Fehlen nicht; die Geräte daneben gehören zum Netz des Anbieters. Wenn nichts Ernstes vorliegt, sag das in einem Satz und lass die Listen kurz.`
 
+// Missed is an assessment that did not come about.
+type Missed struct {
+	At    time.Time `json:"at"`
+	Error string    `json:"error"`
+}
+
+// Missed returns the last assessment of a site that failed, nil when the last one did not,
+// or none was tried since the server started.
+func (s *Service) Missed(siteID string) *Missed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if m, ok := s.failed[siteID]; ok {
+		return &m
+	}
+	return nil
+}
+
+// resultSchema is the shape the instructions name, for a server that can be held to one.
+var resultSchema = json.RawMessage(`{"type":"object","properties":{` +
+	`"risk":{"type":"string","enum":["hoch","mittel","niedrig"]},"summary":{"type":"string"},` +
+	`"priorities":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"why":{"type":"string"},"action":{"type":"string"},"device_id":{"type":"string"},"severity":{"type":"string","enum":["high","medium","low"]}},"required":["title","why","action","device_id","severity"],"additionalProperties":false}},` +
+	`"findings":{"type":"array","items":{"type":"object","properties":{"device_id":{"type":"string"},"slug":{"type":"string"},"severity":{"type":"string","enum":["high","medium","low"]},"title":{"type":"string"},"detail":{"type":"string"}},"required":["device_id","slug","severity","title","detail"],"additionalProperties":false}}` +
+	`},"required":["risk","summary","priorities","findings"],"additionalProperties":false}`)
+
 // Assess writes an assessment for a site now.
 func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBrief, error) {
+	b, err := s.assess(ctx, siteID, actor)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case err == nil, errors.Is(err, ErrScopeOff):
+		delete(s.failed, siteID)
+	case errors.Is(err, ErrBusy), errors.Is(ctx.Err(), context.Canceled): // says nothing about the model
+	default:
+		s.failed[siteID] = Missed{At: s.Now(), Error: clip(strings.TrimPrefix(err.Error(), "ai: "), 300)}
+	}
+	return b, err
+}
+
+func (s *Service) assess(ctx context.Context, siteID, actor string) (store.AIBrief, error) {
 	s.mu.Lock()
 	if s.busy[siteID] {
 		s.mu.Unlock()
@@ -233,22 +290,35 @@ func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBri
 	if err != nil {
 		return store.AIBrief{}, err
 	}
-	if tenant.AIScope != store.AIScopeFacts {
+	p, err := s.backendFor(ctx, tenant.AIScope, false)
+	if err != nil {
+		return store.AIBrief{}, err
+	}
+	done, err := s.turn(ctx, p)
+	if err != nil {
+		return store.AIBrief{}, err
+	}
+	defer done()
+	if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil { // waiting for the turn takes its time, too
+		return store.AIBrief{}, err
+	}
+	if !p.may(tenant) {
 		return store.AIBrief{}, ErrScopeOff
 	}
-	p, err := s.provider(ctx)
+	pk, devices := s.packet(ctx, tenant, site)
+	user, err := fit(&pk, p.room)
 	if err != nil {
 		return store.AIBrief{}, err
 	}
-	pk, devices := s.packet(ctx, tenant, site)
-	user, err := json.Marshal(pk)
-	if err != nil {
-		return store.AIBrief{}, err
+	if p.house {
+		devices = pk.ids() // what was left out was not looked at: a finding there is neither made nor over
 	}
 	started := s.Now()
-	res, err := p.Complete(ctx, Request{System: systemPrompt, User: string(user), MaxTokens: maxTokens})
+	asking, cancel := context.WithTimeout(ctx, p.timeout(assessTimeout, houseAssessTimeout))
+	res, err := p.Complete(asking, Request{System: systemPrompt, User: string(user), MaxTokens: maxTokens, Schema: resultSchema})
+	cancel()
 	took := s.Now().Sub(started)
-	_ = s.Store.Audit(ctx, s.Now(), actor, "ai.assess", siteID, fmt.Sprintf("provider=%s model=%s sent=%dB got=%dB tokens=%d/%d %s err=%v", p.Name(), firstNonEmpty(res.Model, p.Model()), len(user), len(res.Text), res.InputTokens, res.OutputTokens, took.Round(time.Millisecond), err))
+	_ = s.Store.Audit(context.WithoutCancel(ctx), s.Now(), actor, "ai.assess", siteID, fmt.Sprintf("provider=%s model=%s sent=%dB got=%dB tokens=%d/%d %s err=%v", p.Name(), firstNonEmpty(res.Model, p.Model()), len(user), len(res.Text), res.InputTokens, res.OutputTokens, took.Round(time.Millisecond), err))
 	if err != nil {
 		return store.AIBrief{}, fmt.Errorf("ai: %w", err)
 	}
@@ -256,7 +326,7 @@ func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBri
 	if tenant, err = s.Store.Tenant(ctx, site.TenantID); err != nil {
 		return store.AIBrief{}, err
 	}
-	if tenant.AIScope != store.AIScopeFacts {
+	if !p.may(tenant) {
 		_ = s.Store.Audit(ctx, s.Now(), actor, "ai.discard", siteID, "switched off during the assessment, nothing stored")
 		return store.AIBrief{}, ErrScopeOff
 	}
@@ -278,7 +348,9 @@ func (s *Service) Assess(ctx context.Context, siteID, actor string) (store.AIBri
 }
 
 // Packet builds the situation of a site as the model would see it — for a person
-// or a session model that does the reading itself (the pilot before an API key).
+// or a session model that does the reading itself (the pilot before an API key). A
+// session model is somebody else's: a customer set to the model in the house is none of
+// its business, here and in Import (ADR-0036).
 func (s *Service) Packet(ctx context.Context, siteID string) (Packet, error) {
 	site, err := s.Store.Site(ctx, siteID)
 	if err != nil {
@@ -440,9 +512,18 @@ func clip(s string, n int) string {
 	return observed.Text(s, n)
 }
 
-// RunNightly assesses every site with a box whose tenant has the switch on.
+// RunNightly assesses every site with a box whose tenant has the switch on. The model in
+// the house takes minutes for a site, so its customers and the others go side by side.
 func (s *Service) RunNightly(ctx context.Context) {
-	if _, err := s.provider(ctx); err != nil {
+	var wg sync.WaitGroup
+	for _, scope := range []string{store.AIScopeFacts, store.AIScopeLocal} {
+		wg.Go(func() { s.nightly(ctx, scope) })
+	}
+	wg.Wait()
+}
+
+func (s *Service) nightly(ctx context.Context, scope string) {
+	if !s.ReadyFor(ctx, scope) {
 		return
 	}
 	tenants, err := s.Store.Tenants(ctx)
@@ -450,7 +531,7 @@ func (s *Service) RunNightly(ctx context.Context) {
 		return
 	}
 	for _, t := range tenants {
-		if t.AIScope != store.AIScopeFacts {
+		if t.AIScope != scope {
 			continue
 		}
 		sites, err := s.Store.Sites(ctx, t.ID)

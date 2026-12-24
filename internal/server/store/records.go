@@ -18,18 +18,25 @@ type Tenant struct {
 	ID        string
 	Name      string
 	CreatedAt time.Time
-	AIScope   string // what the AI may see for this tenant: off | facts (ADR-0019)
+	AIScope   string // who may read this tenant: off | local | facts (ADR-0019, ADR-0036)
 	AILive    bool   // the AI looks at an urgent signal at once (ADR-0035); only with a scope
 	// How many days the devices' logs are kept, and how many megabytes of them a day (ADR-0030).
 	SyslogKeepDays int
 	SyslogCapMB    int
 }
 
-// AI scopes.
+// AI scopes. What a model gets is the same for local and facts: inventory, services,
+// findings, events, connector facts, no raw logs. The scope says whose model it is. Code
+// that lets data go to somebody else's asks for AIScopeFacts and nothing else, so a scope
+// it does not know stays shut.
 const (
 	AIScopeOff   = "off"
-	AIScopeFacts = "facts" // inventory, services, findings, events, connector facts — no raw logs
+	AIScopeLocal = "local" // only the model on our own hardware (ADR-0036)
+	AIScopeFacts = "facts" // the provider that is set up, and a session (ADR-0019)
 )
+
+// AIOn says whether any model reads this tenant.
+func (t Tenant) AIOn() bool { return t.AIScope == AIScopeLocal || t.AIScope == AIScopeFacts }
 
 // AIBrief is one assessment the AI wrote for a site.
 type AIBrief struct {

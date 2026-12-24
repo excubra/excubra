@@ -384,12 +384,16 @@ func (s *Server) gate(ctx context.Context, name string, args map[string]any) err
 	return aiOff(t)
 }
 
-// aiOff is the answer a session gets about a tenant with the AI switch off.
+// aiOff is the answer a session gets about a tenant it may not read: the AI switch is off,
+// or on for the model in the house only. A session is a model of somebody else's (ADR-0036).
 func aiOff(t store.Tenant) error {
-	if t.AIScope == store.AIScopeFacts {
+	switch t.AIScope {
+	case store.AIScopeFacts:
 		return nil
+	case store.AIScopeLocal:
+		return fmt.Errorf("%s: KI-Auswertung nur lokal — eine Sitzung ist eine KI außerhalb und sieht von diesem Kunden nichts (ADR-0036). Einrichtung und Betrieb in der Konsole", t.Name)
 	}
-	return fmt.Errorf("%s: KI-Auswertung ist aus — eine Sitzung ist eine KI und sieht von diesem Kunden nichts (ADR-0019). Einrichtung und Betrieb in der Konsole; mit schriftlicher Zustimmung des Kunden schaltet ein Mensch dort auf »Facts«", t.Name)
+	return fmt.Errorf("%s: KI-Auswertung ist aus — eine Sitzung ist eine KI und sieht von diesem Kunden nichts (ADR-0019). Einrichtung und Betrieb in der Konsole; mit schriftlicher Zustimmung des Kunden schaltet ein Mensch dort auf »Cloud«", t.Name)
 }
 
 func (s *Server) overview(ctx context.Context) (string, error) {
@@ -406,8 +410,11 @@ func (s *Server) overview(ctx context.Context) (string, error) {
 			for _, site := range sites {
 				names = append(names, map[string]any{"site_id": site.ID, "name": typed(site.Name)})
 			}
-			out = append(out, map[string]any{"tenant_id": t.ID, "name": typed(t.Name), "ai_scope": t.AIScope, "sites": names,
-				"hinweis": "KI-Auswertung aus: dieser Kunde ist nur in der Konsole zu sehen und einzurichten (ADR-0019)"})
+			why := "KI-Auswertung aus: dieser Kunde ist nur in der Konsole zu sehen und einzurichten (ADR-0019)"
+			if t.AIScope == store.AIScopeLocal {
+				why = "KI-Auswertung nur lokal: dieser Kunde ist nur in der Konsole zu sehen und einzurichten (ADR-0036)"
+			}
+			out = append(out, map[string]any{"tenant_id": t.ID, "name": typed(t.Name), "ai_scope": t.AIScope, "sites": names, "hinweis": why})
 			continue
 		}
 		open, _ := s.Store.OpenFindings(ctx, t.ID)

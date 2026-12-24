@@ -8,6 +8,7 @@ func TestAIScopeFailsClosed(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"facts", "facts"},
 		{"off", "off"},
+		{"local", "off"}, // our own model reads it, the CRM's assistant does not (ADR-0036)
 		{"", "off"},
 		{"Facts", "off"},
 		{"full", "off"},

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ type Request struct {
 	System    string
 	User      string
 	MaxTokens int
+	Schema    json.RawMessage // the shape of the answer, for a server that can be held to one
 }
 
 type Response struct {
@@ -144,23 +146,38 @@ func (a *Anthropic) Complete(ctx context.Context, req Request) (Response, error)
 // OpenAI speaks the chat completions API, which Ollama, OpenAI and most others
 // offer under /v1/chat/completions.
 type OpenAI struct {
-	URL  string
-	Key  string
-	Mdl  string
-	HTTP *http.Client
+	Label string // what it is called in what it wrote; empty: openai
+	URL   string
+	Key   string
+	Mdl   string
+	HTTP  *http.Client
+	// Structured holds the server to the shape of the answer, where the request has one.
+	Structured bool
+	// Effort is how long a thinking model thinks; empty leaves it to the server.
+	Effort string
+	// Whole refuses an answer to a request that was read in part only.
+	Whole bool
 }
 
-func (o *OpenAI) Name() string  { return "openai" }
+func (o *OpenAI) Name() string  { return firstNonEmpty(o.Label, "openai") }
 func (o *OpenAI) Model() string { return o.Mdl }
+
+// thoughts are what a model without a field of its own for them writes before the answer.
+var thoughts = regexp.MustCompile(`(?s)^\s*<think(?:ing)?>.*?</think(?:ing)?>`)
 
 func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	body := map[string]any{"model": o.Mdl, "max_tokens": req.MaxTokens, "temperature": 0.2,
 		"messages": []map[string]any{{"role": "system", "content": req.System}, {"role": "user", "content": req.User}}}
+	if o.Structured && len(req.Schema) > 0 {
+		body["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": req.Schema}}
+	}
 	var out struct {
 		Choices []struct {
 			Message struct {
 				Content string `json:"content"`
+				Refusal string `json:"refusal"`
 			} `json:"message"`
+			Finish string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			In  int `json:"prompt_tokens"`
@@ -174,7 +191,19 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if o.Key != "" {
 		headers["Authorization"] = "Bearer " + o.Key
 	}
-	if err := post(ctx, o.HTTP, strings.TrimRight(o.URL, "/")+"/v1/chat/completions", headers, body, &out); err != nil {
+	if o.Effort != "" {
+		body["reasoning_effort"] = o.Effort
+	}
+	to := strings.TrimRight(o.URL, "/") + "/v1/chat/completions"
+	err := post(ctx, o.HTTP, to, headers, body, &out)
+	for _, extra := range extras { // servers and models differ in what they know: better without it than not at all
+		var st *StatusError
+		if body[extra.field] != nil && errors.As(err, &st) && st.Status == http.StatusBadRequest && extra.names.MatchString(st.Text) {
+			delete(body, extra.field)
+			err = post(ctx, o.HTTP, to, headers, body, &out)
+		}
+	}
+	if err != nil {
 		return Response{}, err
 	}
 	if out.Error != nil {
@@ -183,8 +212,33 @@ func (o *OpenAI) Complete(ctx context.Context, req Request) (Response, error) {
 	if len(out.Choices) == 0 {
 		return Response{}, errors.New("empty answer")
 	}
-	return Response{Text: out.Choices[0].Message.Content, Model: o.Mdl, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}, nil
+	usage := Response{Model: o.Mdl, InputTokens: out.Usage.In, OutputTokens: out.Usage.Out}
+	c := out.Choices[0]
+	if o.Whole && out.Usage.In > 0 && out.Usage.In*mostBytesPerToken < len(req.System)+len(req.User) {
+		return usage, fmt.Errorf("%w: %d bytes sent, %d tokens read", ErrTruncated, len(req.System)+len(req.User), out.Usage.In)
+	}
+	switch {
+	case c.Finish == "length":
+		return usage, fmt.Errorf("%w after %d output tokens (max_tokens %d)", ErrCutOff, out.Usage.Out, req.MaxTokens)
+	case c.Finish == "content_filter", c.Message.Refusal != "":
+		return usage, fmt.Errorf("%w (%s)", ErrDeclined, firstNonEmpty(observed.Text(c.Message.Refusal, 200), "no reason given"))
+	}
+	usage.Text = thoughts.ReplaceAllString(c.Message.Content, "")
+	return usage, nil
 }
+
+// extras are what a request can do without, and how a server that does not know one says so.
+var extras = []struct {
+	field string
+	names *regexp.Regexp
+}{
+	{"reasoning_effort", regexp.MustCompile(`(?i)reasoning|think|effort`)},
+	{"response_format", regexp.MustCompile(`(?i)response_format|schema|grammar`)},
+}
+
+// mostBytesPerToken is more than any text here has: German prose is at four. A server that
+// counted fewer tokens than that makes of it did not read it all.
+const mostBytesPerToken = 5
 
 func post(ctx context.Context, hc *http.Client, url string, headers map[string]string, body any, out any) error {
 	if hc == nil {

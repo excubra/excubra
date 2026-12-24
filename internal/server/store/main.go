@@ -2478,11 +2478,12 @@ func (s *Store) OpenServices(ctx context.Context) ([]Service, error) {
 
 // SetTenantAI sets what the AI may see for a tenant.
 func (s *Store) SetTenantAI(ctx context.Context, tenantID, scope string) error {
-	if scope != AIScopeOff && scope != AIScopeFacts {
-		return errors.New("store: ai scope must be off or facts")
+	if scope != AIScopeOff && scope != AIScopeLocal && scope != AIScopeFacts {
+		return errors.New("store: ai scope must be off, local or facts")
 	}
-	// the look at urgent signals goes with the consent: giving it again is not asking for that
-	return s.exec1(ctx, "set tenant ai", `UPDATE tenants SET ai_scope = ?1, ai_live = CASE WHEN ?1 = 'off' THEN 0 ELSE ai_live END WHERE id = ?2`, scope, tenantID)
+	// The look at urgent signals goes with the consent: giving it again is not asking for
+	// that. Nor is a yes to a model in the house one to a provider outside.
+	return s.exec1(ctx, "set tenant ai", `UPDATE tenants SET ai_scope = ?1, ai_live = CASE WHEN ?1 = 'off' OR (?1 = 'facts' AND ai_scope = 'local') THEN 0 ELSE ai_live END WHERE id = ?2`, scope, tenantID)
 }
 
 // SetAIBrief stores an assessment.

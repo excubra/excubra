@@ -40,13 +40,26 @@ func Allowed(u *url.URL) error {
 // Transport sends https anywhere and http only to our own networks, whatever a name
 // says at that moment.
 func Transport() http.RoundTripper {
+	return byScheme{clear: guarded(ErrClear), tls: http.DefaultTransport}
+}
+
+// ErrOutside is what a request gets that must stay in the house and would leave it.
+var ErrOutside = errors.New("diese Adresse liegt nicht im eigenen Netz")
+
+// Only reaches our own networks and nothing else, encrypted or not: for what must not leave
+// the house (ADR-0036). It looks at the address a connection is made to, so a name that
+// points somewhere else tomorrow leads nowhere, and it uses no proxy.
+func Only() http.RoundTripper { return guarded(ErrOutside) }
+
+// guarded refuses, with why, every connection to an address that is not ours.
+func guarded(why error) *http.Transport {
 	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, addr string, _ syscall.RawConn) error {
 		if ap, err := netip.ParseAddrPort(addr); err != nil || !Is(ap.Addr()) {
-			return ErrClear
+			return why
 		}
 		return nil
 	}}
-	return byScheme{clear: &http.Transport{DialContext: dialer.DialContext, IdleConnTimeout: 90 * time.Second}, tls: http.DefaultTransport}
+	return &http.Transport{Proxy: nil, DialContext: dialer.DialContext, TLSHandshakeTimeout: 10 * time.Second, IdleConnTimeout: 90 * time.Second}
 }
 
 type byScheme struct{ clear, tls http.RoundTripper }

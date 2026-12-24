@@ -7,12 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/excubra/excubra/internal/server/ai"
+	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/server/vuln"
 )
@@ -23,7 +26,106 @@ func (s *Server) apiAISettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"available": true, "settings": s.AI.Settings(r.Context()), "live": s.AI.LiveSettings(r.Context()),
-		"models": map[string]string{"night": ai.DefaultAnthropicModel, "live": ai.DefaultLiveModel}})
+		"models": map[string]string{"night": ai.DefaultAnthropicModel, "live": ai.DefaultLiveModel},
+		"house":  s.AI.House(r.Context()), "health": s.houseHealth(), "scopes": s.scopes(r.Context())})
+}
+
+// houseHealth is how the model in the house has been answering, in words for a person.
+func (s *Server) houseHealth() ai.Health {
+	h := s.AI.HouseHealth()
+	h.Error = houseWords(h.Error)
+	return h
+}
+
+// houseWords says what to do about an error of the model in the house. What it does not
+// know it passes on as it is.
+func houseWords(err string) string {
+	low := strings.ToLower(err)
+	has := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) })
+	}
+	switch {
+	case err == "":
+		return ""
+	case has(ai.ErrTruncated.Error(), "context length", "context size", "context window", "maximum context", "exceed_context"):
+		return "Das Modell sieht nur einen Teil der Anfrage. Die Kontextlänge am KI-Server ist kleiner als hier eingetragen."
+	case has(ai.ErrCutOff.Error()):
+		return "Das Modell denkt so lange nach, dass die Antwort nicht mehr passt. Kontextlänge erhöhen oder ein anderes Modell nehmen."
+	case has(ownnet.ErrOutside.Error()):
+		return "Die Adresse führt ins Internet. Der KI-Server muss im eigenen Netz oder im VPN stehen."
+	case has("connection refused"):
+		return "Der KI-Server ist da, aber auf diesem Port antwortet nichts."
+	case has("no route to host", "i/o timeout", "network is unreachable", "host is down"):
+		return "Der KI-Server ist nicht erreichbar."
+	case has("no such host"):
+		return "Diesen Namen kennt der EX0-Server nicht."
+	case has("deadline exceeded"):
+		return "Das Modell hat zu lange gebraucht. Ist es zu groß für die Grafikkarte?"
+	case has("http 401", "http 403"):
+		return "Der KI-Server lehnt den Schlüssel ab."
+	case has("http 404"):
+		return "Dieses Modell gibt es auf dem KI-Server nicht."
+	case has("agreed shape"):
+		return "Das Modell hält sich nicht an die verlangte Form. Ein anderes Modell nehmen."
+	}
+	return err
+}
+
+// scopes is how many customers each kind of model reads.
+func (s *Server) scopes(ctx context.Context) map[string]int {
+	n := map[string]int{store.AIScopeLocal: 0, store.AIScopeFacts: 0}
+	tenants, err := s.Store.Tenants(ctx)
+	if err != nil {
+		return n
+	}
+	for _, t := range tenants {
+		if t.AIOn() {
+			n[t.AIScope]++
+		}
+	}
+	return n
+}
+
+// aiHouseSave stores or removes the model in the house (ADR-0036).
+func (s *Server) aiHouseSave(w http.ResponseWriter, r *http.Request) {
+	if s.AI == nil {
+		s.flashErr(w, r, "KI-Auswertung ist auf diesem Server nicht aktiv.", "/settings")
+		return
+	}
+	f := r.PostForm
+	if f.Get("clear") == "1" {
+		if err := s.AI.ForgetHouse(r.Context()); err != nil {
+			s.flashErr(w, r, err.Error(), "/settings")
+			return
+		}
+		_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai.local", "", "removed")
+		s.flash(w, r, "Lokaler KI-Server entfernt.", "/settings")
+		return
+	}
+	size, _ := strconv.Atoi(strings.TrimSpace(f.Get("context")))
+	h := ai.HouseSettings{URL: f.Get("url"), Model: f.Get("model"), Context: size, Effort: f.Get("effort")}
+	if err := s.AI.SaveHouse(r.Context(), h, f.Get("key")); err != nil {
+		s.flashErr(w, r, err.Error(), "/settings")
+		return
+	}
+	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai.local", h.URL, fmt.Sprintf("%s, %d tokens", h.Model, h.Context))
+	s.flash(w, r, "Lokaler KI-Server gespeichert.", "/settings")
+}
+
+// aiHouseTest tries it in the background: the card shows how it goes.
+func (s *Server) aiHouseTest(w http.ResponseWriter, r *http.Request) {
+	if s.AI == nil {
+		s.flashErr(w, r, "KI-Auswertung ist auf diesem Server nicht aktiv.", "/settings")
+		return
+	}
+	switch err := s.AI.TestHouse(context.WithoutCancel(r.Context())); {
+	case errors.Is(err, ai.ErrBusy):
+		s.flash(w, r, "Die Prüfung läuft schon.", "/settings")
+	case err != nil:
+		s.flashErr(w, r, "Es ist kein lokaler KI-Server eingetragen.", "/settings")
+	default:
+		s.flash(w, r, "Prüfung läuft. Beim ersten Mal dauert das ein paar Minuten.", "/settings")
+	}
 }
 
 func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -81,6 +183,7 @@ type siteAIView struct {
 	Model     string            `json:"model"`
 	Labels    map[string]string `json:"labels"`
 	Live      liveView          `json:"live"`
+	Missed    *ai.Missed        `json:"missed"` // the last attempt, where it failed
 }
 
 type briefView struct {
@@ -100,9 +203,17 @@ func (s *Server) apiSiteAI(w http.ResponseWriter, r *http.Request) {
 	v := siteAIView{Scope: tenant.AIScope, History: []briefView{}, Labels: map[string]string{"hoch": "hoch", "mittel": "mittel", "niedrig": "niedrig"}}
 	if s.AI != nil {
 		set := s.AI.Settings(ctx)
-		v.Available = s.AI.Ready(ctx)
 		v.Provider, v.Model = set.Provider, set.Model
+		scope := store.AIScopeFacts // for a customer who is off: is there anybody at all?
+		if tenant.AIScope == store.AIScopeLocal {
+			h := s.AI.House(ctx)
+			scope, v.Provider, v.Model = store.AIScopeLocal, ai.HouseName, h.Model
+		}
+		v.Available = s.AI.ReadyFor(ctx, scope) || (!tenant.AIOn() && s.AI.ReadyFor(ctx, store.AIScopeLocal))
 		v.Busy = s.AI.Busy(siteID)
+		if v.Missed = s.AI.Missed(siteID); v.Missed != nil && tenant.AIScope == store.AIScopeLocal {
+			v.Missed.Error = houseWords(v.Missed.Error)
+		}
 	}
 	if briefs, err := s.Store.AIBriefs(ctx, siteID, 10); err == nil {
 		for i, b := range briefs {
@@ -143,18 +254,21 @@ func (s *Server) siteAIAssess(w http.ResponseWriter, r *http.Request) {
 	who := actor(r)
 	base := context.WithoutCancel(r.Context()) // the request returns at once; the assessment keeps running
 	go func() {
-		ctx, cancel := context.WithTimeout(base, 5*time.Minute)
-		defer cancel()
-		if _, err := s.AI.Assess(ctx, siteID, who); err != nil {
+		// the service knows how long each kind of model may take, and when it is free
+		if _, err := s.AI.Assess(base, siteID, who); err != nil {
 			s.Log.Warn("ai: assess", "site", siteID, "err", err)
 		}
 	}()
-	s.flash(w, r, "Einschätzung läuft, etwa eine Minute.", back)
+	s.flash(w, r, "Einschätzung läuft.", back)
 }
 
 func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
 	tenantID := r.PathValue("id")
 	scope := r.PostForm.Get("scope")
+	if scope == store.AIScopeLocal && (s.AI == nil || !s.AI.House(r.Context()).Set()) {
+		s.flashErr(w, r, "Zuerst in den Einstellungen einen lokalen KI-Server eintragen.", "/tenants/"+tenantID)
+		return
+	}
 	if err := s.Store.SetTenantAI(r.Context(), tenantID, scope); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			s.fail(w, r, err, http.StatusNotFound)
@@ -164,11 +278,11 @@ func (s *Server) tenantAISet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "tenant.ai", tenantID, scope)
-	if scope == store.AIScopeFacts {
-		s.flash(w, r, "KI-Auswertung ist an.", "/tenants/"+tenantID)
-		return
-	}
-	s.flash(w, r, "KI-Auswertung ist aus.", "/tenants/"+tenantID)
+	s.flash(w, r, map[string]string{
+		store.AIScopeFacts: "Der KI-Anbieter wertet diesen Kunden jetzt aus.",
+		store.AIScopeLocal: "Nur der lokale KI-Server wertet diesen Kunden aus.",
+		store.AIScopeOff:   "KI-Auswertung ist aus.",
+	}[scope], "/tenants/"+tenantID)
 }
 
 // The vulnerability databases (ADR-0018 §8): only an optional NVD key to set,
