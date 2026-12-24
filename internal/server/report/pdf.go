@@ -9,7 +9,8 @@ import (
 )
 
 // Public is the report as the customer's portal gets it (ADR-0037): what ran and what did
-// not, and of what security found only the number. Addresses and versions stay here.
+// not, and of what security found only the number. Addresses, versions and the names we
+// have for things among ourselves stay here.
 func (r Monthly) Public() Monthly {
 	r.Extract = true
 	r.Sites = append([]Site{}, r.Sites...)
@@ -18,11 +19,11 @@ func (r Monthly) Public() Monthly {
 		s.Boxes = nil
 		s.Hosts = append([]Host{}, s.Hosts...)
 		for j := range s.Hosts {
-			s.Hosts[j].Address, s.Hosts[j].Name = "", publicName(s.Hosts[j].Name)
+			s.Hosts[j].ID, s.Hosts[j].Address, s.Hosts[j].Name = "", "", publicName(s.Hosts[j].Name)
 		}
 		s.Outages = append([]Outage{}, s.Outages...)
 		for j := range s.Outages {
-			s.Outages[j].Name = publicName(s.Outages[j].Name)
+			s.Outages[j].ID, s.Outages[j].Name = "", publicName(s.Outages[j].Name)
 		}
 		s.Silences = append([]Outage{}, s.Silences...)
 		for j := range s.Silences {
@@ -72,6 +73,9 @@ func (r Monthly) Total() (percent float64, measured bool) {
 	}
 	return uptime(watched, down), measured
 }
+
+// Uptime is the share of the watched time in which something was not down, in percent.
+func Uptime(watched, down time.Duration) float64 { return uptime(watched, down) }
 
 // Percent, Length and Until are how the report writes its figures, for whoever shows them elsewhere.
 func Percent(v float64, measured bool) string { return pct(v, measured) }

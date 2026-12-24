@@ -440,6 +440,24 @@ type HostView struct {
 	QuietUntil time.Time // outside its hours: when it is meant to run again
 }
 
+// Class is the state of a host in one word: up, down, quiet (outside its hours), maint, or
+// suppressed (nobody can tell: the box is silent or the uplink is out), or unknown.
+func (v HostView) Class() string {
+	switch {
+	case v.Suppressed == "maintenance":
+		return "maint"
+	case v.Suppressed == "box_silent", strings.HasPrefix(v.Suppressed, "uplink:"):
+		return "suppressed"
+	case v.State.Observed == state.Up:
+		return "up"
+	case v.State.Observed == state.Down && v.Suppressed == state.ByQuiet:
+		return "quiet"
+	case v.State.Observed == state.Down:
+		return "down"
+	}
+	return "unknown"
+}
+
 func (e *Engine) view(h store.Host) HostView {
 	v := HostView{Host: h}
 	if st, ok := e.m.Host(h.ID); ok {

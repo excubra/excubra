@@ -178,9 +178,15 @@ func (s *Store) day(tenantID string, day string) (*sql.DB, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// Whoever looks at a quarter of a year opens ninety of these. One nobody asks any more
+	// gives its files and memory back; the next question opens them again.
+	db.SetConnMaxIdleTime(dayIdle)
 	s.days[key] = db
 	return db, nil
 }
+
+// dayIdle is how long the database of a day stays open without a question.
+const dayIdle = 5 * time.Minute
 
 // dayIfExists returns the database for a day only if its file exists (reads never
 // create files).

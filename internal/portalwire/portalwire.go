@@ -1,0 +1,205 @@
+// Package portalwire is what the server tells the customer's portal, and how it proves that
+// it was the server (ADR-0037). The server sends, the portal answers with a few words about
+// its accounts, and nothing else passes between them.
+//
+// What is not in these types does not leave the server: no address, no MAC, no version, no
+// text of a finding.
+package portalwire
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// Version of the messages; both ends speak the same one.
+const Version = 1
+
+// Where and how a message travels.
+const (
+	Path            = "/in"
+	SignatureHeader = "X-Ex0-Signature"
+	MaxBody         = 4 << 20
+	context         = "ex0-portal-v1\n" // so that a signature made for this is good for nothing else
+)
+
+// Message carries one of its three parts.
+type Message struct {
+	V        int       `json:"v"`
+	To       string    `json:"to"`  // host[:port] of the portal it is meant for
+	Seq      int64     `json:"seq"` // grows with every message; the portal takes none twice
+	At       time.Time `json:"at"`
+	Roster   *Roster   `json:"roster,omitempty"`
+	Customer *Customer `json:"customer,omitempty"`
+	Report   *Report   `json:"report,omitempty"`
+}
+
+// Roster is everybody who is in the portal. Whoever is not in it is removed.
+type Roster struct {
+	Operator  string    `json:"operator"` // who runs EX0 for these customers, "" for nobody named
+	Phone     string    `json:"phone"`
+	Mail      string    `json:"mail"`
+	Customers []Named   `json:"customers"`
+	Accounts  []Account `json:"accounts"`
+}
+
+// Named is a customer.
+type Named struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Account is a person who may sign in. Invite is the hash of the code in their invitation;
+// another one than before means: start over.
+type Account struct {
+	ID       string    `json:"id"`
+	Customer string    `json:"customer"`
+	Name     string    `json:"name"`
+	Mail     string    `json:"mail"`
+	Invite   string    `json:"invite"`
+	Until    time.Time `json:"until"`
+	Open     bool      `json:"open"` // the invitation may still be taken up
+}
+
+// Customer is how things stand at one customer.
+type Customer struct {
+	ID      string   `json:"id"`
+	Shows   Shows    `json:"shows"`
+	Package *Package `json:"package,omitempty"`
+	Points  int      `json:"points"`  // open points of the prevention list
+	Signals int      `json:"signals"` // attack signals of the last 30 days
+	From    string   `json:"from"`    // the day System.Days begins with, YYYY-MM-DD
+	Sites   []Site   `json:"sites"`
+}
+
+// Shows is what of it the customer gets to see: what they booked.
+type Shows struct {
+	Devices bool `json:"devices"`
+	Reports bool `json:"reports"`
+	Points  bool `json:"points"`
+	Signals bool `json:"signals"`
+}
+
+// Package is what the customer booked.
+type Package struct {
+	Name      string     `json:"name"`
+	Functions []Function `json:"functions"`
+	Extras    []string   `json:"extras,omitempty"`
+}
+
+// Function is a part of the package. State is on, part, off or service (package booking).
+type Function struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	What  string `json:"what"`
+	State string `json:"state"`
+	Sites int    `json:"sites,omitempty"`
+	Of    int    `json:"of,omitempty"`
+}
+
+// States of a site.
+const (
+	SiteOK     = "ok"
+	SiteDown   = "down"   // something is out
+	SiteSilent = "silent" // EX0 cannot see the site
+	SiteQuiet  = "quiet"  // it cannot, and that is fine right now
+	SiteSetup  = "setup"  // there is no box yet
+)
+
+// Site is one location.
+type Site struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	State    string     `json:"state"`
+	Since    *time.Time `json:"since,omitempty"` // of silent
+	Systems  []System   `json:"systems"`
+	Outages  []Outage   `json:"outages"` // newest first
+	Silences []Outage   `json:"silences"`
+	Devices  []Device   `json:"devices"`
+	Mobile   int        `json:"mobile"` // phones and tablets: how many, not whose
+}
+
+// System is something that is watched. State is a class of core.HostView.
+type System struct {
+	Name  string     `json:"name"`
+	Kind  string     `json:"kind"`
+	State string     `json:"state"`
+	Since *time.Time `json:"since,omitempty"` // of down
+	Hours string     `json:"hours,omitempty"` // when it is meant to run
+	Up    float64    `json:"up"`              // percent of the time since From
+	Seen  bool       `json:"seen"`            // it was measured at all
+	Days  []int      `json:"days"`            // minutes down per day, -1 for a day without a measurement
+}
+
+// Outage is a stretch of time in which something was out.
+type Outage struct {
+	Name string    `json:"name"`
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	Open bool      `json:"open"`
+	Secs int64     `json:"secs"`
+}
+
+// Device is something in the network.
+type Device struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Vendor string `json:"vendor"`
+}
+
+// Report is one month, cut down by report.Monthly.Public.
+type Report struct {
+	Customer string          `json:"customer"`
+	Month    string          `json:"month"` // 2026-11
+	Body     json.RawMessage `json:"body"`
+}
+
+// Reply is the answer to a roster.
+type Reply struct {
+	Accounts []Seen `json:"accounts"`
+}
+
+// Seen is what the portal knows about an account.
+type Seen struct {
+	ID     string     `json:"id"`
+	Invite string     `json:"invite"` // the invitation it speaks of
+	Active bool       `json:"active"`
+	Last   *time.Time `json:"last,omitempty"`
+}
+
+// ErrKey is a key that is none.
+var ErrKey = errors.New("portalwire: not an Ed25519 key in base64")
+
+// Sign is the value of SignatureHeader for a body.
+func Sign(key ed25519.PrivateKey, body []byte) string {
+	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, append([]byte(context), body...)))
+}
+
+// Verify says whether the holder of the key signed the body.
+func Verify(key ed25519.PublicKey, body []byte, signature string) bool {
+	sig, err := base64.StdEncoding.DecodeString(signature)
+	return err == nil && len(sig) == ed25519.SignatureSize && len(key) == ed25519.PublicKeySize && ed25519.Verify(key, append([]byte(context), body...), sig)
+}
+
+// PublicKey reads the key as the console shows it.
+func PublicKey(s string) (ed25519.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, ErrKey
+	}
+	return raw, nil
+}
+
+// PrivateKey reads the key as the server stores it: its seed.
+func PrivateKey(s string) (ed25519.PrivateKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(raw) != ed25519.SeedSize {
+		return nil, ErrKey
+	}
+	return ed25519.NewKeyFromSeed(raw), nil
+}
+
+// Text is a key as it is stored or shown.
+func Text(raw []byte) string { return base64.StdEncoding.EncodeToString(raw) }

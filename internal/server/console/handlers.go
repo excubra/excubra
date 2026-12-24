@@ -226,22 +226,14 @@ func (s *Server) availability(ctx context.Context, tenantID, hostID string, now 
 }
 
 func classify(v core.HostView) (string, string) {
-	switch {
-	case v.Suppressed == "maintenance":
-		return "maint", "Wartung"
-	case v.Suppressed == "box_silent":
-		return "suppressed", "Box schweigt"
-	case strings.HasPrefix(v.Suppressed, "uplink:"):
-		return "suppressed", "Uplink ausgefallen"
-	case v.State.Observed == state.Up:
-		return "up", "erreichbar"
-	case v.State.Observed == state.Down && v.Suppressed == state.ByQuiet:
-		return "quiet", "Ruhezeit"
-	case v.State.Observed == state.Down:
-		return "down", "ausgefallen"
-	default:
-		return "unknown", "unbekannt"
+	c := v.Class()
+	if c == "suppressed" {
+		if v.Suppressed == "box_silent" {
+			return c, "Box schweigt"
+		}
+		return c, "Uplink ausgefallen"
 	}
+	return c, map[string]string{"up": "erreichbar", "down": "ausgefallen", "quiet": "Ruhezeit", "maint": "Wartung", "unknown": "unbekannt"}[c]
 }
 
 func checksSummary(v core.HostView) string {

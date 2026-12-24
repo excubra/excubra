@@ -14,7 +14,7 @@ CREATE TABLE portal_accounts (
   setup_expires_at TEXT NOT NULL,
   invited_at   TEXT NOT NULL,
   invited_by   TEXT NOT NULL DEFAULT '',
-  active       INTEGER NOT NULL DEFAULT 0,       -- the portal says: this invitation was taken up
+  state        TEXT NOT NULL DEFAULT 'invited',  -- invited | active | lost: the portal knew them and does not any more
   last_seen_at TEXT
 );
 CREATE UNIQUE INDEX portal_accounts_mail ON portal_accounts(mail);

@@ -53,7 +53,7 @@ func TestTheExtractNamesNoWeakness(t *testing.T) {
 			t.Errorf("the extract names a finding: %s", f.Title)
 		}
 	}
-	for _, s := range []string{"192.0.2.", "0.21.0", "muster-box", "box_"} {
+	for _, s := range []string{"192.0.2.", "0.21.0", "muster-box", "box_", "hst_"} {
 		if strings.Contains(out, s) {
 			t.Errorf("the extract holds %q", s)
 		}

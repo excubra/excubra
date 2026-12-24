@@ -72,8 +72,8 @@ var vendorNames = map[string]string{"lcfc": "Lenovo", "hewlett packard enterpris
 var vendorStop = map[string]bool{"inc": true, "inc.": true, "gmbh": true, "ltd": true, "ltd.": true, "ag": true, "co": true, "co.": true, "corp": true, "corp.": true, "corporation": true,
 	"communications": true, "industries": true, "technologies": true, "technology": true, "electronics": true, "server": true, "solutions": true, "audiovisuelles": true, "limited": true, "llc": true}
 
-// vendorShort turns an OUI registrant like "Brother Industries, LTD." into "Brother".
-func vendorShort(v string) string {
+// Vendor turns an OUI registrant like "Brother Industries, LTD." into "Brother".
+func Vendor(v string) string {
 	l := strings.ToLower(strings.TrimSpace(v))
 	for k, n := range vendorNames {
 		if strings.HasPrefix(l, k) {
@@ -103,7 +103,7 @@ func Name(dev store.Device) string {
 	if dev.External {
 		return "Internet-Adresse " + dev.IP
 	}
-	return first(Clean(dev.Hostname), dev.GuestName, vendorShort(dev.Vendor), dev.IP, "nur IPv6")
+	return first(Clean(dev.Hostname), dev.GuestName, Vendor(dev.Vendor), dev.IP, "nur IPv6")
 }
 
 // Clean turns "MUSTER-RDS.local" into "MUSTER-RDS".
@@ -120,4 +120,14 @@ func first(vs ...string) string {
 		}
 	}
 	return ""
+}
+
+// Index is where a kind stands in All.
+func Index(key string) int {
+	for i, k := range All {
+		if k.Key == key {
+			return i
+		}
+	}
+	return len(All)
 }

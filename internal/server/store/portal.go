@@ -29,14 +29,21 @@ type PortalAccount struct {
 	SetupExpires time.Time
 	InvitedAt    time.Time
 	InvitedBy    string
-	Active       bool // the portal says: the invitation was taken up
+	State        string // PortalInvited, PortalActive or PortalLost
 	LastSeen     *time.Time
 }
+
+// States of such an account, as far as the portal has said.
+const (
+	PortalInvited = "invited"
+	PortalActive  = "active" // the invitation was taken up
+	PortalLost    = "lost"   // it was, and the portal lost it: only a new invitation helps
+)
 
 // ErrMailTaken: somebody signs in with this address already.
 var ErrMailTaken = errors.New("store: mail address taken")
 
-const portalAccountCols = `id, tenant_id, name, mail, setup_hash, setup_expires_at, invited_at, invited_by, active, last_seen_at`
+const portalAccountCols = `id, tenant_id, name, mail, setup_hash, setup_expires_at, invited_at, invited_by, state, last_seen_at`
 
 // PortalAccounts lists the accounts of a customer, or all, by name.
 func (s *Store) PortalAccounts(ctx context.Context, tenantID string) ([]PortalAccount, error) {
@@ -54,7 +61,7 @@ func (s *Store) PortalAccounts(ctx context.Context, tenantID string) ([]PortalAc
 		var a PortalAccount
 		var expires, invited string
 		var seen sql.NullString
-		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Mail, &a.SetupHash, &expires, &invited, &a.InvitedBy, &a.Active, &seen); err != nil {
+		if err := rows.Scan(&a.ID, &a.TenantID, &a.Name, &a.Mail, &a.SetupHash, &expires, &invited, &a.InvitedBy, &a.State, &seen); err != nil {
 			return nil, wrap("portal accounts", err)
 		}
 		a.SetupExpires, a.InvitedAt = parseTS(expires), parseTS(invited)
@@ -84,7 +91,7 @@ func (s *Store) CreatePortalAccount(ctx context.Context, a PortalAccount) error 
 // InvitePortalAccount gives somebody a new invitation; the old one, and what was made of
 // it, ends with the next message to the portal.
 func (s *Store) InvitePortalAccount(ctx context.Context, tenantID, accountID, hash string, expires, now time.Time, by string) error {
-	return s.exec1(ctx, "invite portal account", `UPDATE portal_accounts SET setup_hash = ?, setup_expires_at = ?, invited_at = ?, invited_by = ?, active = 0, last_seen_at = NULL WHERE id = ? AND tenant_id = ?`,
+	return s.exec1(ctx, "invite portal account", `UPDATE portal_accounts SET setup_hash = ?, setup_expires_at = ?, invited_at = ?, invited_by = ?, state = 'invited', last_seen_at = NULL WHERE id = ? AND tenant_id = ?`,
 		hash, ts(expires), ts(now), by, accountID, tenantID)
 }
 
@@ -94,9 +101,10 @@ func (s *Store) DeletePortalAccount(ctx context.Context, tenantID, accountID str
 }
 
 // PortalAccountSeen stores what the portal says about an account, as long as it speaks of
-// the invitation that counts now.
+// the invitation that counts now. One that was active and is not any more is lost: its
+// invitation was used and must not count a second time.
 func (s *Store) PortalAccountSeen(ctx context.Context, accountID, hash string, active bool, last *time.Time) error {
-	_, err := s.main.ExecContext(ctx, `UPDATE portal_accounts SET active = ?, last_seen_at = ? WHERE id = ? AND setup_hash = ?`, active, tsp(last), accountID, hash)
+	_, err := s.main.ExecContext(ctx, `UPDATE portal_accounts SET last_seen_at = ?, state = CASE WHEN ? THEN 'active' WHEN state = 'active' THEN 'lost' ELSE state END WHERE id = ? AND setup_hash = ?`, tsp(last), active, accountID, hash)
 	return wrap("portal account seen", err)
 }
 
@@ -130,6 +138,18 @@ type SentItem struct {
 func (s *Store) SetPortalSent(ctx context.Context, tenantID, item, hash string, at time.Time) error {
 	_, err := s.main.ExecContext(ctx, `INSERT INTO portal_sent (tenant_id, item, hash, at) VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, item) DO UPDATE SET hash = excluded.hash, at = excluded.at`, tenantID, item, hash, ts(at))
 	return wrap("set portal sent", err)
+}
+
+// DeletePortalAccounts withdraws every account of a customer.
+func (s *Store) DeletePortalAccounts(ctx context.Context, tenantID string) error {
+	_, err := s.main.ExecContext(ctx, `DELETE FROM portal_accounts WHERE tenant_id = ?`, tenantID)
+	return wrap("delete portal accounts", err)
+}
+
+// ForgetPortalReports forgets which months of a customer were sent.
+func (s *Store) ForgetPortalReports(ctx context.Context, tenantID string) error {
+	_, err := s.main.ExecContext(ctx, `DELETE FROM portal_sent WHERE tenant_id = ? AND item <> 'now'`, tenantID)
+	return wrap("forget portal reports", err)
 }
 
 // ForgetPortalSent makes the server send everything again: of one customer, or of all.

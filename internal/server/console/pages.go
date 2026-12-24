@@ -85,6 +85,7 @@ var devKinds = devkind.All
 var (
 	classifyDevice = devkind.Classify
 	kindLabel      = devkind.Label
+	kindIndex      = devkind.Index
 	deviceName     = devkind.Name
 	cleanHostname  = devkind.Clean
 )
@@ -388,15 +389,6 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		d.Tab = "netz"
 	}
 	return d, nil
-}
-
-func kindIndex(key string) int {
-	for i, k := range devKinds {
-		if k.Key == key {
-			return i
-		}
-	}
-	return len(devKinds)
 }
 
 // ipLess orders dotted IPv4 numerically; anything else sorts after and by string.

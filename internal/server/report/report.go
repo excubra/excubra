@@ -151,11 +151,19 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 	if now.Before(end) {
 		to = now
 	}
+	r, err := Range(ctx, st, tenantID, from, to, loc, now)
+	r.Month, r.Partial = month, to.Before(end)
+	return r, err
+}
+
+// Range is the same over any stretch of time that has begun: from is its first moment, to
+// the first after it, not later than now.
+func Range(ctx context.Context, st *store.Store, tenantID string, from, to time.Time, loc *time.Location, now time.Time) (Monthly, error) {
 	tenant, err := st.Tenant(ctx, tenantID)
 	if err != nil {
 		return Monthly{}, err
 	}
-	r := Monthly{TenantID: tenantID, TenantName: tenant.Name, Month: month, From: from, To: to, Partial: to.Before(end), Generated: now, Security: Security{OpenCount: map[string]int{}}}
+	r := Monthly{TenantID: tenantID, TenantName: tenant.Name, From: from, To: to, Generated: now, Security: Security{OpenCount: map[string]int{}}}
 
 	sites, err := st.Sites(ctx, tenantID)
 	if err != nil {
@@ -170,7 +178,7 @@ func Build(ctx context.Context, st *store.Store, tenantID, month string, loc *ti
 		return r, err
 	}
 	if len(evs) >= maxEvents {
-		return r, fmt.Errorf("report: more than %d events in %s", maxEvents, month)
+		return r, fmt.Errorf("report: more than %d events since %s", maxEvents, from.Format(time.DateOnly))
 	}
 	bySite := map[string]*Site{}
 	for _, s := range sites {
