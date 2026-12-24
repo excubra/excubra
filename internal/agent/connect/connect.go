@@ -70,6 +70,7 @@ var readers = map[string]Reader{
 	wire.ConnectorStarface:  starface{},
 	wire.ConnectorProxmox:   proxmox{},
 	wire.ConnectorPBS:       pbs{},
+	wire.ConnectorVMware:    vmware{},
 }
 
 // Runner runs the configured connectors.

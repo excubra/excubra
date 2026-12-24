@@ -78,6 +78,8 @@ func Evaluate(in Input) []Finding {
 		out = append(out, proxmox(in)...)
 	case "pbs":
 		out = append(out, pbs(in)...)
+	case "vmware":
+		out = append(out, vmware(in)...)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if Rank(out[i].Severity) != Rank(out[j].Severity) {

@@ -568,10 +568,11 @@ const (
 	ConnectorStarface  = "starface"
 	ConnectorProxmox   = "proxmox" // Proxmox VE, one connector per cluster (ADR-0027)
 	ConnectorPBS       = "pbs"     // Proxmox Backup Server (ADR-0034)
+	ConnectorVMware    = "vmware"  // an ESXi host or a vCenter (ADR-0041)
 )
 
 // ConnectorKinds lists the kinds in display order.
-var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface, ConnectorProxmox, ConnectorPBS}
+var ConnectorKinds = []string{ConnectorFortiGate, ConnectorStarface, ConnectorProxmox, ConnectorPBS, ConnectorVMware}
 
 // ValidConnectorKind reports whether k is one of the closed list.
 func ValidConnectorKind(k string) bool {
