@@ -34,7 +34,11 @@ func (s *Service) Extract(ctx context.Context, t store.Tenant) (portalwire.Custo
 	if err != nil {
 		return c, err
 	}
-	c.Shows, c.Package = shows(booked), pack(booked)
+	running, err := booking.Running(ctx, s.Store, t)
+	if err != nil {
+		return c, err
+	}
+	c.Shows, c.Package = shows(booked, running), pack(booked)
 
 	h, err := s.history(ctx, t.ID, now)
 	if err != nil {
@@ -72,16 +76,18 @@ func (s *Service) Extract(ctx context.Context, t store.Tenant) (portalwire.Custo
 	return c, nil
 }
 
+// finders are the functions that put points on the prevention list.
+var finders = []string{"scan", "outside", "firewall", "servers", "backup", "patches"}
+
 // shows is what a customer sees: what they booked, and everything while nobody said what
-// that is.
-func shows(b *booking.Booked) portalwire.Shows {
-	if b == nil {
-		return portalwire.Shows{Devices: true, Reports: true, Points: true, Signals: true}
+// that is. A number is shown only where something runs that could find something: "nothing
+// open" and "no signals" from nobody looking would be a lie.
+func shows(b *booking.Booked, running map[string]bool) portalwire.Shows {
+	has := func(id string) bool {
+		return b == nil || slices.ContainsFunc(b.Functions, func(f booking.Status) bool { return f.ID == id })
 	}
-	has := func(ids ...string) bool {
-		return slices.ContainsFunc(b.Functions, func(f booking.Status) bool { return slices.Contains(ids, f.ID) })
-	}
-	return portalwire.Shows{Devices: has("devices"), Reports: has("report"), Points: has("scan", "outside", "firewall", "servers", "backup", "patches", "prevention"), Signals: has("signals")}
+	return portalwire.Shows{Devices: has("devices"), Reports: has("report"), Signals: has("signals") && running["signals"],
+		Points: slices.ContainsFunc(finders, func(id string) bool { return running[id] && (has(id) || has("prevention")) })}
 }
 
 func pack(b *booking.Booked) *portalwire.Package {

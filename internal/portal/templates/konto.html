@@ -3,7 +3,7 @@
 {{with .Done}}<p class="right" role="status">{{template "icon" "check"}}{{.}}</p>{{end}}
 {{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
 <div class="account">
-<details class="card"{{if .Error}} open{{end}}><summary><span class="name">{{template "icon" "key"}}<strong>Kennwort ändern</strong></span></summary>
+<details class="card"{{if .Error}} open{{end}}><summary><span class="name">{{template "icon" "key"}}<strong>Kennwort ändern</strong></span><span class="soft">{{template "chev"}}</span></summary>
 <form method="post" action="/konto/kennwort">
 <input type="hidden" name="csrf" value="{{$csrf}}">
 <input class="gone" type="email" name="mail" value="{{.Mail}}" autocomplete="username" readonly tabindex="-1" aria-hidden="true">

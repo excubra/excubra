@@ -229,6 +229,22 @@ func Of(ctx context.Context, st *store.Store, t store.Tenant) (*Booked, error) {
 	return out, nil
 }
 
+// Running says which functions do something at a customer, at one site at least, whatever
+// they booked.
+func Running(ctx context.Context, st *store.Store, t store.Tenant) (map[string]bool, error) {
+	f, err := look(ctx, st, t)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, fn := range Functions {
+		if s := f.status(fn); s.State == On || s.State == Part {
+			out[fn.ID] = true
+		}
+	}
+	return out, nil
+}
+
 // facts is what decides whether a function runs.
 type facts struct {
 	tenant  store.Tenant

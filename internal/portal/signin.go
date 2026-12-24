@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"html/template"
 	"net/http"
 	"strings"
 	"time"
@@ -351,7 +352,8 @@ type setupData struct {
 	Name   string
 	Mail   string
 	MinLen int
-	Secret string // in groups of four, to type
+	Secret string       // in groups of four, to type
+	App    template.URL // opens the app on this phone, where nobody can scan the screen
 	QR     string
 	QRSize int
 }
@@ -473,7 +475,9 @@ func (s *Server) renderApp(w http.ResponseWriter, r *http.Request, status int, p
 		d.Secret += p.Secret[i:min(i+4, len(p.Secret))] + " "
 	}
 	d.Secret = strings.TrimSpace(d.Secret)
-	if c, err := qr.Encode(auth.TOTPURI("EX0 "+s.Host, p.Mail, p.Secret)); err == nil { // else the key is there to type
+	uri := auth.TOTPURI("EX0 "+s.Host, p.Mail, p.Secret)
+	d.App = template.URL(uri)                 //nolint:gosec // ours, built and escaped a line above
+	if c, err := qr.Encode(uri); err == nil { // else the key is there to type
 		d.QR, d.QRSize = c.Path(), c.Size+2*qr.Quiet
 	}
 	s.renderSetup(w, r, status, d)

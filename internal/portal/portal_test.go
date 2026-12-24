@@ -246,7 +246,11 @@ func (b *browser) setUp(code string) string {
 	if a := b.send("/einladung/kennwort", "new", password, "again", password); a.to != "/einladung/app" {
 		b.f.t.Fatalf("the password leads to %d %q %s", a.status, a.to, a.body)
 	}
-	secret := strings.ReplaceAll(found(b.f.t, secretIn, b.get("/einladung/app").body), " ", "")
+	app := b.get("/einladung/app").body
+	secret := strings.ReplaceAll(found(b.f.t, secretIn, app), " ", "")
+	if !strings.Contains(app, `href="otpauth://totp/`) || !strings.Contains(app, "secret="+secret) {
+		b.f.t.Error("the phone in the hand cannot open its app")
+	}
 	if a := b.send("/einladung/app", "code", b.f.totp(secret)); a.to != "/" {
 		b.f.t.Fatalf("the first code leads to %d %q %s", a.status, a.to, a.body)
 	}
@@ -276,8 +280,8 @@ func TestACustomerLooks(t *testing.T) {
 
 	for path, want := range map[string][]string{
 		"/":                   {"1 System ausgefallen", "Zentrale", "99,60", "3 Punkte offen", "Angriffssignale", "November 2026", "Muster IT", "tel:&#43;492211234", "Muster GmbH"},
-		"/standort/sit_ten_a": {"Server Zentrale", "ausgefallen", "5 h ausgefallen", "Handys und Tablets", "Empfang", "nicht gemessen"},
-		"/berichte":           {"November 2026", "1 Ausfall, 1 h", "/berichte/2026-11.pdf"},
+		"/standort/sit_ten_a": {"Server Zentrale", "ausgefallen", "5\u00a0h ausgefallen", "Handys und Tablets", "Empfang", "nicht gemessen"},
+		"/berichte":           {"November 2026", "1 Ausfall, 1\u00a0h", "/berichte/2026-11.pdf"},
 		"/paket":              {"Prävention", "aktiv", "an 1 von 2 Standorten", "wird eingerichtet", "inklusive", "Vor-Ort-Termin im Quartal"},
 		"/konto":              {"Kim Muster", "kim@muster.example"},
 	} {

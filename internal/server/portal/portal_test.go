@@ -215,6 +215,7 @@ func TestWhatLeavesTheServer(t *testing.T) {
 	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
 	_, err := w.svc.Invite(ctx, "ten_m", "Kim Muster", "Kim@Muster.example", "test")
 	must(t, err)
+	must(t, w.st.SetSiteScan(ctx, "site_m", true))
 	ms, all := w.round()
 	for _, never := range []string{"192.0.2.", "198.51.100.", "02:00:00", "SMB", "Port 445", "Koeder", "pc-17", "Handy", "Kim-", "geheim", "Beispiel", "ten_x", "box_", "box-", "hst_", "dev_", "fnd_", "srv-daten.local"} {
 		if strings.Contains(all, never) {
@@ -287,6 +288,32 @@ func TestWhatLeavesTheServer(t *testing.T) {
 }
 
 // Sent is what changed, and now and then what did not, so that the portal knows it still holds.
+// "Nothing open" and "no signals" are not said where nobody looks.
+func TestNoNumberWithoutALook(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	extract := func() portalwire.Customer {
+		tn, err := w.st.Tenant(ctx, "ten_m")
+		must(t, err)
+		c, err := w.svc.Extract(ctx, tn)
+		must(t, err)
+		return c
+	}
+	if c := extract(); c.Shows.Points || c.Points != 0 || !c.Shows.Signals {
+		t.Errorf("no scan, decoys on: %+v, %d points", c.Shows, c.Points)
+	}
+	must(t, w.st.SetSiteScan(ctx, "site_m", true))
+	must(t, w.st.SetSiteCanary(ctx, "site_m", false))
+	if c := extract(); !c.Shows.Points || c.Points != 3 || c.Shows.Signals || c.Signals != 0 {
+		t.Errorf("a scan, no decoys: %+v, %d points, %d signals", c.Shows, c.Points, c.Signals)
+	}
+	basic, err := booking.Save(ctx, w.st, booking.Package{Name: "Basis", Functions: []string{"watch", "devices"}})
+	must(t, err)
+	must(t, w.st.SetTenantPackage(ctx, "ten_m", basic.ID))
+	if c := extract(); c.Shows != (portalwire.Shows{Devices: true}) || c.Points != 0 {
+		t.Errorf("not booked: %+v", c.Shows)
+	}
+}
+
 func TestOnlyWhatChanged(t *testing.T) {
 	w, ctx := newWorld(t), context.Background()
 	must(t, w.svc.SetCustomer(ctx, "ten_m", true))

@@ -22,6 +22,7 @@
 <p>Mit einer Authenticator-App scannen. Danach zeigt sie bei jeder Anmeldung einen Code.</p>
 {{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
 {{if .QR}}<svg class="qr" viewBox="0 0 {{.QRSize}} {{.QRSize}}" role="img" aria-label="QR-Code für die App"><path d="{{.QR}}"/></svg>{{end}}
+<a class="btn here" href="{{.App}}">{{template "icon" "mob"}}Auf diesem Handy öffnen</a>
 <details><summary>Kein Scannen möglich?</summary><p>Diesen Schlüssel in der App eintippen:</p><code>{{.Secret}}</code></details>
 <form method="post" action="/einladung/app">
 <label>Code aus der App<input class="code" type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" required></label>

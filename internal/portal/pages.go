@@ -30,7 +30,7 @@ var templates = func() map[string]*template.Template {
 	out := map[string]*template.Template{}
 	funcs := template.FuncMap{
 		"icon":  func(name string) template.HTML { return icons[name] },
-		"kind":  devkind.Label,
+		"kind":  kindName,
 		"pct":   func(v float64) string { return report.Percent(v, true) },
 		"many":  many,
 		"tel":   func(s string) template.URL { return template.URL("tel:" + strings.Map(dialled, s)) }, //nolint:gosec // digits and a plus, nothing else is left
@@ -42,6 +42,23 @@ var templates = func() map[string]*template.Template {
 	}
 	return out
 }()
+
+// kindName is what the customer calls a kind of device.
+func kindName(kind string) string {
+	switch kind {
+	case "lap":
+		return "Computer"
+	case "vm":
+		return "Virtuelle Server"
+	case "tel":
+		return "Telefone"
+	case "app":
+		return "Anwendungen"
+	case "q":
+		return "Andere"
+	}
+	return devkind.Label(kind)
+}
 
 func dialled(r rune) rune {
 	if r == '+' || (r >= '0' && r <= '9') {
@@ -246,7 +263,10 @@ func worst(systems []portalwire.System) []int {
 	return out
 }
 
-func length(secs int64) string { return report.Length(report.Duration(secs)) }
+// length is a duration that does not break in the middle.
+func length(secs int64) string {
+	return strings.ReplaceAll(report.Length(report.Duration(secs)), " ", "\u00a0")
+}
 
 type outage struct {
 	Name, Site string
@@ -325,7 +345,11 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 		d.Systems += len(site.Systems)
 		d.Devices += len(site.Devices) + site.Mobile
 		d.Sites = append(d.Sites, c)
-		d.Outages = append(d.Outages, s.outages(site.Name, site.Outages)...)
+		where := ""
+		if d.SeveralAt {
+			where = site.Name
+		}
+		d.Outages = append(d.Outages, s.outages(where, site.Outages)...)
 	}
 	if n > 0 {
 		d.Up, d.Measured = sum/float64(n), true
@@ -345,7 +369,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request, v visitor) {
 	case setup == len(x.C.Sites):
 		d.Sign, d.Lead = sign{"calm", "hourglass", "Wird eingerichtet"}, "Sobald die erste EX0-Box läuft, steht hier mehr."
 	default:
-		d.Sign, d.Lead = sign{"ok", "check", "Alles läuft"}, many(d.Systems, "System", "Systeme")+" im Blick, rund um die Uhr."
+		d.Sign, d.Lead = sign{"ok", "check", "Alles läuft"}, many(d.Systems, "System", "Systeme")+" im Blick."
 	}
 	if x.C.Shows.Reports {
 		rs, err := s.reportCards(r, v, 1)
@@ -470,7 +494,7 @@ func (s *Server) reportCards(r *http.Request, v visitor, most int) ([]reportCard
 			c.Outages += len(site.Outages)
 			down += site.DownTotal
 		}
-		c.Down = report.Length(down)
+		c.Down = length(int64(down))
 		out = append(out, c)
 	}
 	return out, nil

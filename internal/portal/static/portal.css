@@ -112,6 +112,7 @@ main > .aside:first-child { margin: 0 0 1rem; }
 .figures span { color: var(--ink-2); font-size: .85rem; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: .75rem; }
 .cards > li { min-width: 0; }
+.cards:not(.one) > li:only-child { grid-column: 1 / -1; }
 .cards.one { grid-template-columns: minmax(0, 640px); margin-top: 1.25rem; }
 .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 1.5rem; }
 .points, .report { display: flex; align-items: center; gap: .9rem; }
@@ -125,10 +126,13 @@ main > .aside:first-child { margin: 0 0 1rem; }
 .list.tight .name { flex-wrap: wrap; gap: 0 .6rem; }
 details summary { cursor: pointer; list-style: none; }
 details summary::-webkit-details-marker { display: none; }
+.soft:has(> .chev) { display: flex; align-items: center; gap: .4rem; }
+.chev { transition: transform .12s; }
+[open] > summary .chev { transform: rotate(90deg); }
 .more { margin-top: .5rem; }
 .more summary { padding: .5rem 0; color: var(--ink-2); font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: .75rem; align-items: start; }
-.kinds summary, .flat { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.kinds summary, .account summary, .flat { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .kinds details ul { margin-top: .75rem; border-top: 1px solid var(--line); }
 .kinds details li { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; font-size: .9rem; }
 .kinds details li + li { border-top: 1px solid var(--line); }
@@ -170,6 +174,8 @@ input.code { font-size: 1.4rem; letter-spacing: .3em; text-align: center; font-v
 .steps [aria-current] { border-color: var(--ink); color: var(--ink); font-weight: 500; }
 .qr { width: 208px; height: 208px; justify-self: center; background: #fff; border-radius: 10px; }
 .qr path { fill: #000; }
+.here { display: none; }
+@media (hover: none) and (pointer: coarse) { .here { display: inline-flex; min-height: 46px; } }
 .door details { font-size: .9rem; color: var(--ink-2); }
 .door details summary { text-decoration: underline; text-underline-offset: 3px; }
 .door details code { display: block; margin-top: .5rem; padding: .6rem .8rem; border-radius: 8px; background: var(--soft); color: var(--ink); font: .95rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
@@ -188,6 +194,7 @@ input.code { font-size: 1.4rem; letter-spacing: .3em; text-align: center; font-v
   .hero { padding: 1.25rem 1.1rem; gap: 1rem; }
   .hero .badge { width: 56px; height: 56px; font-size: 1.6rem; }
   .figures { grid-template-columns: 1fr 1fr; }
+  .figures li:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .legend .end { margin-left: 0; }
 }
 @media (prefers-reduced-motion: no-preference) { .btn, .card, .top nav a { transition: background-color .12s, border-color .12s, opacity .12s; } }
