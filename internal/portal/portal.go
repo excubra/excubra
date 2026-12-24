@@ -291,7 +291,7 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 	if cfg.Update == "on" {
 		if s.Updates, err = NewUpdates(ctx, cfg.DataDir, log); err != nil {
-			return err
+			log.Error("portal: runs without updates", "err", err) // customers can still read
 		}
 	}
 

@@ -126,6 +126,7 @@ func TestTheOldOneComesBack(t *testing.T) {
 	if got := m.installed(); got != "old" {
 		t.Fatalf("after three starts %q is installed", got)
 	}
+	m.lay("new", "0.23.0", "signed:new")
 	if err := m.start(); err == nil || m.installed() != "old" {
 		t.Errorf("the same program again at once: %v, %q", err, m.installed())
 	}
@@ -144,9 +145,72 @@ func TestTheOldOneComesBack(t *testing.T) {
 		must(t, m2.start())
 	}
 	m2.now = m2.now.Add(25 * time.Hour)
+	m2.lay("new", "0.23.0", "signed:new")
 	must(t, m2.start())
 	if got := m2.installed(); got != "new" {
 		t.Errorf("a day later it is not tried again: %q", got)
+	}
+}
+
+// What an intruder left lying there neither ends the trial of an update nor keeps the new
+// program from saying that it runs well: either would keep a version with a hole in place.
+func TestNothingSpeaksForTheNewOne(t *testing.T) {
+	t.Parallel()
+	for name, leave := range map[string]func(m *machine) error{
+		"a mark in advance": func(m *machine) error { m.well("0.23.0"); return nil },
+		"a directory in its place": func(m *machine) error {
+			return os.MkdirAll(filepath.Join(m.data, "update", fileWell, "full"), 0o700)
+		},
+		"a directory nobody can write to": func(m *machine) error { return os.Chmod(filepath.Join(m.data, "update"), 0o500) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMachine(t)
+			m.t = t
+			m.says["new"] = "0.23.0"
+			m.lay("new", "0.23.0", "signed:new")
+			must(t, leave(m))
+			must(t, m.start())
+			if m.installed() != "new" {
+				t.Fatalf("%q is installed", m.installed())
+			}
+			must(t, m.start())
+			if _, err := os.Stat(m.bin + trialSuffix); err != nil {
+				t.Errorf("the trial is over before it began: %v", err)
+			}
+			m.well("0.23.0")
+			must(t, m.start())
+			if _, err := os.Stat(m.bin + trialSuffix); !errors.Is(err, os.ErrNotExist) {
+				t.Error("still on trial")
+			}
+			u, err := NewUpdates(t.Context(), m.data, slog.New(slog.DiscardHandler))
+			must(t, err)
+			u.confirm()
+			if b, err := os.ReadFile(filepath.Join(m.data, "update", fileWell)); err != nil || string(b) != version.Version {
+				t.Errorf("the new program cannot say that it runs well: %q, %v", b, err)
+			}
+			for range 100 {
+				if aside, _ := filepath.Glob(filepath.Join(m.data, "update.*")); len(aside) == 0 {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Error("what was put aside stays")
+		})
+	}
+}
+
+// The power goes between the note about the trial and the new program: the old one runs on,
+// and the update is taken with the next start.
+func TestPowerGoes(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	m.says["new"] = "0.23.0"
+	must(t, writeJSON(m.bin+trialSuffix, trial{Pending: update.Pending{From: "0.22.0", To: "0.23.0", At: m.now}, Starts: 1}, 0o644))
+	m.lay("new", "0.23.0", "signed:new")
+	must(t, m.start())
+	if m.installed() != "new" {
+		t.Errorf("%q is installed", m.installed())
 	}
 }
 

@@ -2,6 +2,7 @@ package portal
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,6 +85,13 @@ func NewUpdates(ctx context.Context, dataDir string, log *slog.Logger) (*Updates
 	if err := os.MkdirAll(u.dir, 0o700); err != nil {
 		return nil, fmt.Errorf("portal: %w", err)
 	}
+	go func() { // what root's half put aside
+		aside, _ := filepath.Glob(u.dir + ".*")
+		for _, d := range aside {
+			_ = os.Chmod(d, 0o700) //nolint:gosec // a directory
+			_ = os.RemoveAll(d)
+		}
+	}()
 	up := &update.Updater{Dir: u.dir, Binary: filepath.Join(u.dir, fileNext), Client: &http.Client{Timeout: update.DownloadTime}, Log: log, Now: time.Now, Verify: sig.Verify,
 		Trial: func(context.Context, string) error { return nil }} // root's half tries it
 	u.fetch = up.Fetch
@@ -266,6 +274,9 @@ func (t *taker) onTrial(root *os.Root) (on bool, err error) {
 	if err != nil || json.Unmarshal(b, &tr) != nil {
 		return false, os.Remove(file)
 	}
+	if to, err := version.Parse(tr.To); err != nil || to != t.running {
+		return false, os.Remove(file) // the power went before it was in place
+	}
 	if well, err := read(root, fileWell, 64); err == nil && string(well) == tr.To {
 		t.log.Info("portal: the update runs well", "version", tr.To)
 		return false, os.Remove(file)
@@ -335,18 +346,48 @@ func (t *taker) install(ctx context.Context, root *os.Root) error {
 	if said, err := t.ask(ctx, next, t.check...); err != nil {
 		return fmt.Errorf("portal: %s cannot work with these settings: %w: %s", v[1], err, said)
 	}
+	// The old one keeps its place until the new one takes it in one step: there is a program
+	// at every moment, also when the power goes.
 	old := t.binary + oldSuffix
 	_ = os.Remove(old)
-	if err := os.Rename(t.binary, old); err != nil {
+	if err := os.Link(t.binary, old); err != nil {
 		return fmt.Errorf("portal: %w", err)
 	}
+	// Before the new one starts nothing may lie there that speaks for it or keeps it from
+	// saying that it runs well.
+	if err := fresh(root); err != nil {
+		return fmt.Errorf("portal: a clean update directory: %w", err)
+	}
+	if err := writeJSON(t.binary+trialSuffix, trial{Pending: update.Pending{From: t.running.String(), To: to.String(), At: t.now()}, Starts: 1}, 0o644); err != nil {
+		return err
+	}
 	if err := os.Rename(next, t.binary); err != nil {
-		_ = os.Rename(old, t.binary)
+		_ = os.Remove(t.binary + trialSuffix)
 		return fmt.Errorf("portal: %w", err)
 	}
 	durable.SyncDir(filepath.Dir(t.binary))
-	t.log.Info("portal: update in place", "from", t.running.String(), "to", v[1])
-	return writeJSON(t.binary+trialSuffix, trial{Pending: update.Pending{From: version.Version, To: v[1], At: t.now()}, Starts: 1}, 0o644)
+	t.log.Info("portal: update in place", "from", t.running.String(), "to", to.String())
+	return nil
+}
+
+// fresh puts the portal's update directory aside and makes an empty one that belongs to
+// whoever the data belongs to. The portal deletes the other: that may take long.
+func fresh(root *os.Root) error {
+	st, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	owner, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return errors.New("who owns the data is not known")
+	}
+	if err := root.Rename("update", "update."+rand.Text()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := root.Mkdir("update", 0o700); err != nil {
+		return err
+	}
+	return root.Lchown("update", int(owner.Uid), int(owner.Gid))
 }
 
 // read returns a file of the portal's update directory, if it is one and not too large.

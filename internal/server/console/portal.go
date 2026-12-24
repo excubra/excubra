@@ -250,6 +250,11 @@ func (s *Server) OpenPoints(ctx context.Context, tenantID string) (int, error) {
 // of its machine is none.
 const portalSilent = 15 * time.Minute
 
+// portalBehind is how long the portal may run another version than this server. It fetches a
+// new one within minutes; that it does not is either a fault or somebody who is in there and
+// wants to keep the old one.
+const portalBehind = 24 * time.Hour
+
 // portalTrouble is what the overview says about the customers' portal: it hears nothing, so
 // that customers read something old, or it could not take an update.
 func (s *Server) portalTrouble(ctx context.Context) []attention {
@@ -261,9 +266,29 @@ func (s *Server) portalTrouble(ctx context.Context) []attention {
 		a.Since, a.Detail = st.Since, st.Error
 		return []attention{a}
 	}
-	if p, ok := s.Portal.Runs(ctx); ok && p.Behind != "" && p.GaveUp == p.Behind {
-		a.ID, a.Since, a.Detail = "portal-"+p.Behind, p.At, "Update auf "+p.Behind+" ist gescheitert"
-		return []attention{a}
+	p, ok := s.Portal.Runs(ctx)
+	if !ok {
+		return nil
 	}
-	return nil
+	if a.Detail = programTrouble(p, s.Now()); a.Detail == "" {
+		return nil
+	}
+	a.ID, a.Since = "portal-"+p.Version+"-"+p.Behind, p.At
+	return []attention{a}
+}
+
+// programTrouble is what is wrong with the program the portal says it runs, "" for nothing.
+func programTrouble(p portal.Program, now time.Time) string {
+	late := now.Sub(p.At) >= portalBehind
+	switch {
+	case p.Behind != "" && p.GaveUp == p.Behind:
+		return "Update auf " + p.Behind + " ist gescheitert"
+	case p.Behind != "" && late && p.Build:
+		return "holt sich " + p.Behind + " nicht, läuft noch mit " + p.Version
+	case p.Behind != "" && late:
+		return p.Behind + " fehlt, läuft noch mit " + p.Version
+	case p.Ahead && late:
+		return "meldet Version " + p.Version + ", die dieser Server nicht hat"
+	}
+	return ""
 }

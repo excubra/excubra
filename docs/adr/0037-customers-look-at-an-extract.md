@@ -94,19 +94,27 @@ long, what do I have, what did I book.
     checks the signature itself, asks the new program for its version, since the signature
     says nothing about the name somebody gives an old release, asks it whether it can work
     with the settings, and puts it in place. A program that did not run for a minute in
-    three starts makes room for the one before, and waits a day. What root reads from the
-    portal's directory counts as written by whoever broke into the portal.
+    three starts makes room for the one before, and waits a day. The swap is one rename, so
+    there is a program at every moment. What root reads from the portal's directory counts
+    as written by whoever broke into the portal; before the new program starts, root puts
+    that directory aside and makes an empty one, so that nothing left there speaks for the
+    new program or keeps it from saying that it runs well.
     V, To, At and the release in the head keep their meaning in every version of the
     messages, so a portal too old to understand anything else still gets its update.
     Migrations of the portal's database only add, because the program before may come back.
     The console shows the portal's version; an update that failed is a problem on the
-    overview, and so is a portal that heard nothing for 15 minutes. `EXCUBRA_SELF_UPDATE=off`
+    overview, and so is a portal that heard nothing for 15 minutes, one that did not take an
+    update for a day, and one that claims a version the server does not have. `EXCUBRA_SELF_UPDATE=off`
     leaves it to the operator.
 
 ## Consequences
 
 - Whoever breaks into the portal reads the extracts and can show customers something false.
   They do not reach the server, a box or the console, and learn no weakness.
+- Somebody who is in the portal can keep an old version there: by lying about the version, or
+  by damaging the database so that no new program runs with it. Both show in the console
+  after a day at most, unless they claim exactly the version that should run. Whoever
+  suspects that installs the machine anew; everything on it comes from the server.
 - The operator processes personal data of customers' staff in one more place; the contract
   with the customer has to name it.
 - One more machine to keep up to date. EX0 on it follows the server (§10); its Debian is the

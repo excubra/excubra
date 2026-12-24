@@ -107,6 +107,7 @@ type Program struct {
 	At     time.Time // since when it says so
 	Behind string    // the version it should have, "" when it is up to date or nobody knows
 	Build  bool      // there is a release for its machine, and it is told so
+	Ahead  bool      // it claims a newer version than this server has, which it gets from here
 }
 
 // Runs says what runs on the portal, ok false before it spoke.
@@ -118,6 +119,9 @@ func (s *Service) Runs(ctx context.Context) (p Program, ok bool) {
 		return p, false
 	}
 	_, p.Behind, p.Build = s.newer(ctx, p.Program)
+	if has, err := version.Parse(p.Version); err == nil && s.mine != (version.Semver{}) {
+		p.Ahead = has.After(s.mine)
+	}
 	return p, true
 }
 
