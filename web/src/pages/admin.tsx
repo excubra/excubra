@@ -1,10 +1,11 @@
 // The small administration pages share one shape: a table, a create dialog, row actions.
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Ban, ChevronRight, Clock, MoonStar, MoreHorizontal, Pencil, Plus, RotateCcw, Send, ShieldCheck, Trash2, Unlock, UserRound, Wrench, X } from "lucide-react"
+import { Ban, ChevronRight, Clock, MoonStar, MoreHorizontal, Pencil, Plus, RotateCcw, Send, ShieldCheck, Trash2, Unlock, UserRound, Wrench } from "lucide-react"
 import { toast } from "sonner"
+import { OnceShown } from "@/components/once-shown"
 import { PageHeader } from "@/components/page-header"
 import { DataTable } from "@/components/data-table"
 import { StateBadge } from "@/components/status"
@@ -43,20 +44,6 @@ function useAct(keys: string[][]) {
     onSuccess: (r) => { toast.success(r.message); keys.forEach((k) => qc.invalidateQueries({ queryKey: k })) },
     onError: (e) => toast.error(e.message),
   })
-}
-
-// Shown exactly once, so it comes into view, says so, and goes only when it is told to.
-function OnceShown({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLElement>(null)
-  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), [])
-  return (
-    <section ref={ref} className="grid gap-4 rounded-xl bg-card p-4 ring-2 ring-primary/50">
-      <div className="flex items-center gap-2"><h2 className="font-medium">{title}</h2><Badge variant="outline" className="border-primary/40 text-primary">nur jetzt sichtbar</Badge>
-        <Confirm title="Schon kopiert?" action="Ja, schließen" danger={false} onConfirm={onClose} trigger={<Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Schließen"><X /></Button>}>Danach zeigt EX0 das nie wieder.</Confirm>
-      </div>
-      {children}
-    </section>
-  )
 }
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: ReactNode; children: ReactNode }) {

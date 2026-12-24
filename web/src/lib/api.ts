@@ -169,6 +169,11 @@ export interface BookFunction { id: string; label: string; what: string }
 /** What a customer booked, and whether each part runs: everywhere, at some sites, not at all, or done by people. */
 export interface Booked { id: string; name: string; functions: (BookFunction & { state: "on" | "part" | "off" | "service"; sites?: number; of?: number })[]; extras: string[] }
 export interface BookPackage { id: string; name: string; functions: string[]; extras?: string[]; customers: number }
+/** The customers' portal (ADR-0037): where it stands and whether it hears us. */
+export interface PortalData { available: boolean; url: string; key: string; phone: string; mail: string; customers: number; lastOk: string | null; error: string; errorAt: string | null }
+export interface PortalAccount { id: string; name: string; mail: string; state: "invited" | "expired" | "active" | "lost"; until: string; lastSeen: string | null }
+export interface TenantPortal { connected: boolean; on: boolean; accounts: PortalAccount[] }
+export interface PortalInvitation { message: string; link: string; until: string }
 export interface PackagesData { packages: BookPackage[]; functions: BookFunction[] }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean

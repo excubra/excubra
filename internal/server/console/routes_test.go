@@ -31,7 +31,7 @@ var technicianWrites = []string{
 var adminReads = []string{
 	"GET /api/users", "GET /api/tokens", "GET /api/webhooks", "GET /api/keys", "GET /api/patches",
 	"GET /api/settings/netbird", "GET /api/settings/ai", "GET /api/settings/vuln", "GET /api/settings/dns",
-	"GET /api/settings/operator", "GET /api/settings/outside", "GET /api/settings/alarm", "GET /api/settings/packages",
+	"GET /api/settings/operator", "GET /api/settings/outside", "GET /api/settings/alarm", "GET /api/settings/packages", "GET /api/settings/portal", "GET /api/tenants/{id}/portal",
 }
 
 // What is there without a session.

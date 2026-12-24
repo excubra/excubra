@@ -39,6 +39,7 @@ import (
 	"github.com/excubra/excubra/internal/server/mcp"
 	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/patches"
+	"github.com/excubra/excubra/internal/server/portal"
 	"github.com/excubra/excubra/internal/server/remote"
 	"github.com/excubra/excubra/internal/server/selfupdate"
 	"github.com/excubra/excubra/internal/server/store"
@@ -315,6 +316,11 @@ func run(envFile string) error {
 	aiSvc := ai.New(st, log, loc)
 	con.AI = aiSvc
 	con.Alarm = alarms
+	// the customers' portal (ADR-0037): told once a minute, as long as there is one
+	por := portal.New(st, eng, loc, log)
+	por.Points = con.OpenPoints
+	con.Portal = por
+	go por.Run(ctx)
 	go aiSvc.Run(ctx)
 	var looks sync.WaitGroup
 	looks.Go(func() { aiSvc.RunLive(ctx) })

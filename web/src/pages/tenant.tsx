@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Activity, Bot, FileText, MapPin, Plus, ShieldAlert, Zap } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
+import { CustomerPortalCard } from "@/components/portal-card"
 import { PinButton } from "@/components/pin-button"
 import { BookedCard } from "@/components/booked"
 import { PatchOrgCard } from "@/components/patch-org-card"
@@ -61,6 +62,7 @@ export default function TenantPage() {
         <EventList events={d.events ?? []} footer={<Link className="underline" to={`/events?tenant=${d.tenant.ID}`}>Alle Ereignisse</Link>} />
       </section>
       <BookedCard tenantId={d.tenant.ID} booked={d.booked} packages={d.packages} admin={admin} onSaved={() => { void qc.invalidateQueries({ queryKey: ["tenant", id] }) }} />
+      {admin && <CustomerPortalCard tenantId={d.tenant.ID} name={d.tenant.Name} />}
       {admin && <PatchOrgCard tenantId={d.tenant.ID} tenantName={d.tenant.Name} />}
       <PatchMachines tenantId={d.tenant.ID} />
       <section className="flex flex-col divide-y rounded-xl bg-card text-sm ring-1 ring-foreground/10">
