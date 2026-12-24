@@ -56,7 +56,7 @@ var Functions = []Function{
 	{"ai_live", "Sofort-Bewertung", "Bei einem dringenden Signal sieht die KI sofort hin."},
 	{"ai_house", "KI im eigenen Haus", "Die KI läuft bei uns. Ihre Daten gehen an keinen KI-Anbieter."},
 	{"firewall", "Firewall-Prüfung", "Einstellungen und Stand Ihrer Firewall werden mitgelesen."},
-	{"servers", "Server-Prüfung", "Zustand Ihrer virtuellen Server und ihrer Sicherungen."},
+	{"servers", "Server-Prüfung", "Zustand Ihrer virtuellen Server und der Maschinen, auf denen sie laufen."},
 	{"backup", "Backup-Prüfung", "Es fällt auf, wenn eine Sicherung ausbleibt oder fehlschlägt."},
 	{"logs", "Geräte-Protokolle", "Meldungen Ihrer Geräte werden gesammelt und aufbewahrt."},
 	{"patches", "Windows-Updates", "Fehlende Updates auf Ihren Windows-Rechnern fallen auf."},
@@ -242,7 +242,7 @@ func Looked(ctx context.Context, st *store.Store, t store.Tenant, now time.Time)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]bool{"firewall": f.reads[wire.ConnectorFortiGate], "servers": f.reads[wire.ConnectorProxmox], "backup": f.reads[wire.ConnectorPBS]}
+	out := map[string]bool{"firewall": f.reads[wire.ConnectorFortiGate], "servers": f.hypervisor(), "backup": f.reads[wire.ConnectorPBS]}
 	for _, s := range f.sites {
 		if s.CanaryEnabled && s.armed {
 			out["signals"] = true
@@ -353,6 +353,11 @@ func look(ctx context.Context, st *store.Store, t store.Tenant, now time.Time) (
 	return f, nil
 }
 
+// hypervisor says whether a connector reads the machines the customer's servers run on.
+func (f facts) hypervisor() bool {
+	return f.reads[wire.ConnectorProxmox] || f.reads[wire.ConnectorVMware]
+}
+
 func (f facts) status(fn Function) Status {
 	switch fn.ID {
 	case "watch":
@@ -378,7 +383,7 @@ func (f facts) status(fn Function) Status {
 	case "firewall":
 		return whole(fn, f.reads[wire.ConnectorFortiGate])
 	case "servers":
-		return whole(fn, f.reads[wire.ConnectorProxmox])
+		return whole(fn, f.hypervisor())
 	case "backup":
 		return whole(fn, f.reads[wire.ConnectorPBS])
 	case "patches":
