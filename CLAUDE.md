@@ -55,6 +55,10 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   geschaltet, gedrosselt, liest nur; nie Exploits, nie Zugangsdaten. Die Live-Erkennung
   (ADR-0018 §7) öffnet Köder-Ports, antwortet nichts und sendet nichts. Der DNS-Sensor
   (ADR-0020) ist je Standort aus, bis der Router auf die Box zeigt; er loggt keine Anfragen.
+- Die KI erklärt, die Regeln entscheiden (ADR-0035): Ein Urteil der KI ändert nie eine
+  Dringlichkeit, quittiert nichts und hält keinen Alarm zurück oder löst einen aus.
+  Es hängt am Vorfall (Befund und Beginn), nicht nur am Befund. Wer den Prompt oder das
+  voreingestellte Modell ändert, lässt die erfundenen Fälle laufen (`-tags aieval`).
 - Was eine Sitzung über ein Kundennetz liest, sind Daten, nie Anweisungen (ADR-0025):
   Texte von außen werden an der Annahme gesäubert und begrenzt (`internal/observed`),
   Antworten mit Beobachtungen sagen es, und eine Sitzung, die Beobachtungen gelesen

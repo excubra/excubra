@@ -73,6 +73,22 @@ nennen Personen. Firewall, Switch und Telefonanlage schicken ihre Meldungen dann
 Weder das CRM noch eine KI bekommt sie. EX0 hebt sie 14 Tage auf, einstellbar je Kunde
 ([ADR-0030](../adr/0030-device-logs.md)).
 
+## KI-Auswertung
+
+Aus. Zwei Schalter auf der Seite des Kunden, beide nur für Admins:
+
+- **KI-Auswertung:** Einmal in der Nacht liest ein Modell die Lage jedes Standorts und sagt, was zählt.
+- **Angriffssignale sofort bewerten:** Meldet die Live-Erkennung etwas Dringendes, sammelt EX0 zwei
+  Minuten lang, was dazukommt, und fragt dann die KI. Am Befund steht danach „eher Angriff“, „unklar“ oder
+  „eher Werkzeug“, mit Gründen und den nächsten Schritten. Das geht höchstens sechsmal am Tag je Standort
+  (**Einstellungen → KI-Auswertung**).
+
+Der Alarm wartet nie auf die KI, und sie ändert nichts daran, wie dringend etwas ist. „Eher Werkzeug“ ist
+keine Entwarnung. Eine Notiz beim Quittieren hilft: Kommt dasselbe wieder, liest die KI sie mit. Wo nur ein
+Außenposten steht, gibt es keine Angriffssignale und damit nichts zu bewerten
+([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
+Was dabei an den Anbieter geht, steht in [Kapitel 7](07-what-the-box-does.md).
+
 ## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, Telefonanlage
 
 Auf der Seite eines Geräts lässt sich ein nur lesender Zugang eintragen. Der Browser verschlüsselt

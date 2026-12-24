@@ -65,6 +65,14 @@ decided per tenant, and the model must never act.
   (200 devices, 800 services, 200 findings, 100 events).
 - The prompt lives in the code; changing it is a commit with a test.
 
+## Amendment, 24.12.2026: urgent signals are looked at when they happen
+
+ADR-0035 adds a look within minutes at what the live detection calls urgent, with a
+switch, a packet and a limit of its own. The nightly assessment stays; its prompt now reads
+those signals in context (pace, variety, persistence, spread), and the day's alerts carry
+their title. Its default model moves to Claude Fable 5.2, and a refusal is retried on a
+second model (ADR-0035 §8).
+
 ## Amendment, 10.11.2026: the switch binds the session too
 
 Section 6 made a session a provider; the code did not. `excubra server ai

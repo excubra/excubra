@@ -74,7 +74,7 @@ export default function TenantPage() {
        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className={cn("flex items-center gap-2 font-medium", !aiOn && "text-muted-foreground")}><Zap className="size-4" />Angriffssignale sofort bewerten<Hint>
           <p>Meldet EX0 ein dringendes Angriffssignal, liest die KI wenige Minuten später mit und sagt: eher Angriff, unklar oder eher Werkzeug. Der Alarm wartet nicht darauf.</p>
-          <p>Der Name des Kunden geht nicht mit.</p>
+          <p>Den Namen des Kunden schickt EX0 nicht mit, die Namen der Geräte schon.</p>
         </Hint></span>
         {!admin ? <OnOff on={liveOn} /> : liveOn
           ? <Switch checked disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" onCheckedChange={() => liveSet.mutate(false)} />
