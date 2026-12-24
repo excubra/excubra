@@ -80,9 +80,9 @@ func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
 		s.renderSetup(w, setupData{Step: "code", Error: setupFailedMsg})
 		return
 	}
-	s.tries.giveBack(clientIP(r))
+	s.tries.GiveBack(network(clientIP(r)))
 	raw, now := id.Secret(32), s.Now()
-	s.setups.put(hashToken(raw), pendingSetup{Link: link, Login: u.Name, Person: u.Person}, now, now.Add(setupPendingFor))
+	s.setups.Put(hashToken(raw), pendingSetup{Link: link, Login: u.Name, Person: u.Person}, now, now.Add(setupPendingFor))
 	s.setSetupCookie(w, raw, int(setupPendingFor/time.Second))
 	http.Redirect(w, r, "/setup/password", http.StatusSeeOther)
 }
@@ -101,12 +101,12 @@ func (s *Server) setupPending(w http.ResponseWriter, r *http.Request) (string, p
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
 		return "", pendingSetup{}, false
 	}
-	p, ok := s.setups.get(key, s.Now())
+	p, ok := s.setups.Get(key, s.Now())
 	if ok {
 		_, ok = s.setupUser(r, p.Link)
 	}
 	if !ok {
-		s.setups.drop(key)
+		s.setups.Drop(key)
 		s.setSetupCookie(w, "", -1)
 		s.renderSetup(w, setupData{Step: "code", Error: setupLateMsg})
 	}
@@ -135,7 +135,7 @@ func (s *Server) setupPasswordSubmit(w http.ResponseWriter, r *http.Request) {
 		p.Secret = auth.NewTOTPSecret()
 	}
 	now := s.Now()
-	s.setups.put(key, p, now, now.Add(setupPendingFor))
+	s.setups.Put(key, p, now, now.Add(setupPendingFor))
 	http.Redirect(w, r, "/setup/code", http.StatusSeeOther)
 }
 
@@ -198,7 +198,7 @@ func (s *Server) setupCodeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.Store.CompleteSetup(ctx, p.Link, p.Password, p.Secret, now)
 	if errors.Is(err, store.ErrNotFound) {
-		s.setups.drop(key)
+		s.setups.Drop(key)
 		s.renderSetup(w, setupData{Step: "code", Error: setupFailedMsg})
 		return
 	}
@@ -206,8 +206,8 @@ func (s *Server) setupCodeSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	s.tries.giveBack(clientIP(r))
-	s.setups.drop(key)
+	s.tries.GiveBack(network(clientIP(r)))
+	s.setups.Drop(key)
 	s.setSetupCookie(w, "", -1)
 	u, err := s.Store.UserByName(ctx, p.Login)
 	if err != nil {

@@ -283,7 +283,7 @@ func (s *Server) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 		s.renderPassword(w, r, "Das jetzige Passwort stimmt nicht.")
 		return
 	}
-	s.tries.giveBack(clientIP(r))
+	s.tries.GiveBack(network(clientIP(r)))
 	hash, msg := newPassword(r)
 	if msg != "" {
 		s.renderPassword(w, r, msg)

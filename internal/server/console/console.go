@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/excubra/excubra/internal/brake"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/ai"
 	"github.com/excubra/excubra/internal/server/alarm"
@@ -71,10 +72,10 @@ type Server struct {
 	flashMu sync.Mutex
 	flashes map[string]string // session hash → message
 
-	logins waiting[pendingLogin] // passed step one, step two pending
-	setups waiting[pendingSetup] // on the way through a set-up link
-	tries  tries
-	turns  turns
+	logins brake.Waiting[pendingLogin] // passed step one, step two pending
+	setups brake.Waiting[pendingSetup] // on the way through a set-up link
+	tries  brake.Tries
+	turns  brake.Turns
 
 	mapMu    sync.Mutex // the tile settings, held briefly: /api/me carries them
 	mapSet   maptiles.Settings

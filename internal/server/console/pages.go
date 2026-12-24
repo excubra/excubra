@@ -78,8 +78,6 @@ func (s *Server) navCounts(ctx context.Context) navCounts {
 
 // ---- device kinds --------------------------------------------------------------------
 
-type devKind = devkind.Kind
-
 var devKinds = devkind.All
 
 var (

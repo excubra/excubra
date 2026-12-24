@@ -203,7 +203,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, open func(
 // mayTry counts a try against the address it comes from. It is asked before the guess
 // is looked at; what it lets through and turns out right is given back.
 func (s *Server) mayTry(r *http.Request) bool {
-	n := s.tries.take(clientIP(r), s.Now())
+	n := s.tries.Take(network(clientIP(r)), s.Now())
 	if n == triesPerAddress+1 {
 		_ = s.Store.Audit(r.Context(), s.Now(), "console", "login.slowed", "", clientIP(r))
 	}
@@ -214,7 +214,7 @@ func (s *Server) mayTry(r *http.Request) bool {
 // account nobody has, one that is disabled, locked or not set up yet and a wrong
 // password all take the same time and get the same answer.
 func (s *Server) checkPassword(r *http.Request, login, password string) (store.User, bool) {
-	defer s.turns.wait(login)()
+	defer s.turns.Wait(login)()
 	ctx, now := r.Context(), s.Now()
 	u, err := s.Store.UserByName(ctx, login)
 	if err != nil || u.Disabled || !u.Ready() || locked(u, now) {
@@ -272,7 +272,7 @@ func (s *Server) renderPlain(w http.ResponseWriter, name, title string, data any
 
 // loginPage is step one; opening it starts over.
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.logins.drop(cookieHash(r, loginCookieName))
+	s.logins.Drop(cookieHash(r, loginCookieName))
 	s.setLoginCookie(w, "", -1)
 	s.renderLogin(w, r, loginData{Step: "credentials"})
 }
@@ -294,16 +294,16 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, r, loginData{Step: "credentials", Error: loginFailedMsg})
 		return
 	}
-	s.tries.giveBack(clientIP(r))
+	s.tries.GiveBack(network(clientIP(r)))
 	raw, now := id.Secret(32), s.Now()
-	s.logins.put(hashToken(raw), pendingLogin{UserID: u.ID, Login: u.Name, Password: u.PasswordHash}, now, now.Add(pendingFor))
+	s.logins.Put(hashToken(raw), pendingLogin{UserID: u.ID, Login: u.Name, Password: u.PasswordHash}, now, now.Add(pendingFor))
 	s.setLoginCookie(w, raw, int(pendingFor/time.Second))
 	http.Redirect(w, r, "/login/code", http.StatusSeeOther)
 }
 
 // loginCodePage is step two: the code from the authenticator app.
 func (s *Server) loginCodePage(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.logins.get(cookieHash(r, loginCookieName), s.Now())
+	p, ok := s.logins.Get(cookieHash(r, loginCookieName), s.Now())
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
@@ -314,14 +314,14 @@ func (s *Server) loginCodePage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx, now := r.Context(), s.Now()
 	key := cookieHash(r, loginCookieName)
-	p, ok := s.logins.get(key, now)
+	p, ok := s.logins.Get(key, now)
 	r.Body = http.MaxBytesReader(w, r.Body, formBytes)
 	if err := r.ParseForm(); err != nil || !ok {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
 	startOver := func(msg string) {
-		s.logins.drop(key)
+		s.logins.Drop(key)
 		s.setLoginCookie(w, "", -1)
 		s.renderLogin(w, r, loginData{Step: "credentials", Error: msg})
 	}
@@ -329,10 +329,10 @@ func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
 		startOver(tooManyMsg)
 		return
 	}
-	defer s.turns.wait(p.Login)()
+	defer s.turns.Wait(p.Login)()
 	u, err := s.Store.User(ctx, p.UserID)
 	if err != nil || u.Disabled || u.PasswordHash != p.Password || locked(u, now) {
-		s.logins.drop(key)
+		s.logins.Drop(key)
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
@@ -354,8 +354,8 @@ func (s *Server) loginCodeSubmit(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	s.tries.giveBack(clientIP(r))
-	s.logins.drop(key)
+	s.tries.GiveBack(network(clientIP(r)))
+	s.logins.Drop(key)
 	s.setLoginCookie(w, "", -1)
 	_ = s.Store.Audit(ctx, now, "console:"+u.Name, "login", u.ID, clientIP(r))
 	http.Redirect(w, r, "/", http.StatusSeeOther)

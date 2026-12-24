@@ -188,31 +188,3 @@ func TestAccessOfARoleNobodyKnows(t *testing.T) {
 		t.Error("what nobody declared is an admin's")
 	}
 }
-
-func TestTries(t *testing.T) {
-	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	var c tries
-	for i := 1; i <= 3; i++ {
-		if n := c.take("192.0.2.1", now); n != i {
-			t.Fatalf("try %d counts as %d", i, n)
-		}
-	}
-	c.giveBack("192.0.2.1")
-	if n := c.take("192.0.2.1", now.Add(triesFor-time.Second)); n != 3 {
-		t.Errorf("one given back: %d, want 3", n)
-	}
-	if n := c.take("192.0.2.2", now); n != 1 {
-		t.Errorf("another address: %d", n)
-	}
-	if n := c.take("192.0.2.1", now.Add(triesFor)); n != 1 {
-		t.Errorf("a quarter of an hour later: %d", n)
-	}
-	for a, b := range map[string]string{"2001:db8:1:2::1": "2001:db8:1:2:ffff::9", "192.0.2.9": "::ffff:192.0.2.9"} {
-		if network(a) != network(b) {
-			t.Errorf("%s and %s are one machine: %s, %s", a, b, network(a), network(b))
-		}
-	}
-	if network("2001:db8:1:2::1") == network("2001:db8:1:3::1") {
-		t.Error("two networks count as one")
-	}
-}
