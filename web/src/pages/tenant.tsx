@@ -63,7 +63,7 @@ export default function TenantPage() {
       <section className="flex flex-col divide-y rounded-xl bg-card text-sm ring-1 ring-foreground/10">
        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className="flex items-center gap-2 font-medium"><Bot className="size-4" />KI-Auswertung<Hint>
-          <p><span className="font-medium">An:</span> Das Modell sieht Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen. Nie Zugangsdaten oder Logs.</p>
+          <p><span className="font-medium">An:</span> Einmal in der Nacht sieht das Modell Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen, mit dem Namen von Kunde und Standort. Nie Zugangsdaten oder Logs.</p>
           <p><span className="font-medium">Aus:</span> Nichts verlässt den Server.</p>
         </Hint></span>
         {!admin ? <OnOff on={aiOn} /> : aiOn
@@ -74,7 +74,7 @@ export default function TenantPage() {
        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className={cn("flex items-center gap-2 font-medium", !aiOn && "text-muted-foreground")}><Zap className="size-4" />Angriffssignale sofort bewerten<Hint>
           <p>Meldet EX0 ein dringendes Angriffssignal, liest die KI wenige Minuten später mit und sagt: eher Angriff, unklar oder eher Werkzeug. Der Alarm wartet nicht darauf.</p>
-          <p>Den Namen des Kunden schickt EX0 nicht mit, die Namen der Geräte schon.</p>
+          <p>Bei dieser Bewertung bleiben die Namen von Kunde und Standort weg. Gerätenamen und eure Notizen gehen mit.</p>
         </Hint></span>
         {!admin ? <OnOff on={liveOn} /> : liveOn
           ? <Switch checked disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" onCheckedChange={() => liveSet.mutate(false)} />

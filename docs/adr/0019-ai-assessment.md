@@ -20,8 +20,8 @@ decided per tenant, and the model must never act.
    agreement are what the owner asked for first; a local Ollama is the road for a
    tenant whose data must stay in the house.
 2. **Per tenant a switch says what may leave** (`tenants.ai_scope`): `off`
-   (default: nothing) or `facts` — inventory, services with banners and
-   certificates, findings, the day's events, connector facts with anything that
+   (default: nothing) or `facts` — the names of the customer and the site,
+   inventory, services with banners and certificates, findings, the day's events, connector facts with anything that
    looks like a credential removed, box and remote-access state. No raw logs (there
    are none yet), never sealed credentials.
 3. **The situation of one site is one request.** A fixed German system prompt asks
