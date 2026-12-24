@@ -12,9 +12,15 @@ Type=simple
 User=excubra
 Group=excubra
 EnvironmentFile=/etc/excubra/portal.env
+# "+": as root and outside the sandbox below. It puts an update in place that the portal
+# fetched, after checking its signature (ADR-0037 §10). "-": if that fails, the portal starts
+# with the program that is there. The portal itself cannot write to /opt/excubra/bin.
+ExecStartPre=-+/opt/excubra/bin/excubra portal take
 ExecStart=/opt/excubra/bin/excubra portal run
 Restart=always
 RestartSec=5
+# 75: an update is fetched and waits
+SuccessExitStatus=75
 StateDirectory=excubra-portal
 StateDirectoryMode=0700
 LimitNOFILE=65536

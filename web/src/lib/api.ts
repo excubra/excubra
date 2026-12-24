@@ -170,7 +170,7 @@ export interface BookFunction { id: string; label: string; what: string }
 export interface Booked { id: string; name: string; functions: (BookFunction & { state: "on" | "part" | "off" | "service"; sites?: number; of?: number })[]; extras: string[] }
 export interface BookPackage { id: string; name: string; functions: string[]; extras?: string[]; customers: number }
 /** The customers' portal (ADR-0037): where it stands and whether it hears us. */
-export interface PortalData { available: boolean; url: string; key: string; phone: string; mail: string; customers: number; lastOk: string | null; error: string; errorAt: string | null }
+export interface PortalData { available: boolean; url: string; key: string; phone: string; mail: string; customers: number; lastOk: string | null; error: string; errorAt: string | null; version: string; behind: string; gaveUp: string; build: boolean }
 export interface PortalAccount { id: string; name: string; mail: string; state: "invited" | "expired" | "active" | "lost"; until: string; lastSeen: string | null }
 export interface TenantPortal { connected: boolean; on: boolean; accounts: PortalAccount[] }
 export interface PortalInvitation { message: string; link: string; until: string }

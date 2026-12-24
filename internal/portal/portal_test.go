@@ -23,6 +23,7 @@ import (
 	"github.com/excubra/excubra/internal/portalwire"
 	"github.com/excubra/excubra/internal/secretbox"
 	"github.com/excubra/excubra/internal/server/report"
+	"github.com/excubra/excubra/internal/wire"
 )
 
 // fixture is a portal, the EX0 server that fills it, and a clock both look at.
@@ -455,6 +456,20 @@ func TestIntake(t *testing.T) {
 	if status, _ := f.post(later, portalwire.Sign(f.key, later), body); status != http.StatusUpgradeRequired {
 		t.Errorf("another version: %d", status)
 	}
+	f.s.Updates = newUpdates(t, func(wire.UpdateInfo) error { return nil })
+	elsewhere := portalwire.Text([]byte(`{"v":2,"to":"portal.beispiel.example","at":"` + f.now.Format(time.RFC3339) + `","release":{"version":"99.0.0"}}`))
+	stale := portalwire.Text([]byte(`{"v":2,"to":"` + f.s.Host + `","at":"` + f.now.Add(-time.Hour).Format(time.RFC3339) + `","release":{"version":"99.0.0"}}`))
+	for _, head := range []string{elsewhere, stale} {
+		f.post(head, portalwire.Sign(f.key, head), nil)
+		if f.s.Updates.busy.Load() {
+			t.Error("took up an update that was not meant for it, or not now")
+		}
+	}
+	later = portalwire.Text([]byte(`{"v":2,"to":"` + f.s.Host + `","at":"` + f.now.Format(time.RFC3339) + `","seq":"ab","release":{"version":"99.0.0"}}`))
+	if status, _ := f.post(later, portalwire.Sign(f.key, later), nil); status != http.StatusUpgradeRequired || !f.s.Updates.wait(t) {
+		t.Errorf("a portal too old for the message does not get its update: %d", status)
+	}
+	f.s.Updates = nil
 	if _, reply := f.send(portalwire.Message{Roster: &r}, nil); len(reply.Accounts) != 2 {
 		t.Errorf("somebody changed the roster: %+v", reply)
 	}

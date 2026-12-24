@@ -86,14 +86,32 @@ long, what do I have, what did I book.
 9. **Pages without a script.** The portal is server-rendered; its policy allows no script,
    no inline style and nothing foreign.
 
+10. **It updates itself, and cannot replace itself** (added 2026-12-25). The server runs the
+    newer version first and names it in the signed head of its message: where the program
+    is, its hash and its release signature (ADR-0006). The portal fetches it, checks it and
+    ends. Before it starts again its service runs `excubra portal take` as root: the
+    installed program, which belongs to root and which the portal cannot write to. It
+    checks the signature itself, asks the new program for its version, since the signature
+    says nothing about the name somebody gives an old release, asks it whether it can work
+    with the settings, and puts it in place. A program that did not run for a minute in
+    three starts makes room for the one before, and waits a day. What root reads from the
+    portal's directory counts as written by whoever broke into the portal.
+    V, To, At and the release in the head keep their meaning in every version of the
+    messages, so a portal too old to understand anything else still gets its update.
+    Migrations of the portal's database only add, because the program before may come back.
+    The console shows the portal's version; an update that failed is a problem on the
+    overview, and so is a portal that heard nothing for 15 minutes. `EXCUBRA_SELF_UPDATE=off`
+    leaves it to the operator.
+
 ## Consequences
 
 - Whoever breaks into the portal reads the extracts and can show customers something false.
   They do not reach the server, a box or the console, and learn no weakness.
 - The operator processes personal data of customers' staff in one more place; the contract
   with the customer has to name it.
-- One more machine to keep up to date. It updates itself like the server does once its
-  service runs; the first version leaves that to the operator.
+- One more machine to keep up to date. EX0 on it follows the server (§10); its Debian is the
+  operator's, as on the server.
+- The server cannot make the portal run anything that is not a signed release of EX0.
 - A portal that lost its data gets everything again from the console ("alles neu senden").
   Passwords are gone then, and everybody has to be invited again.
 

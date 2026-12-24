@@ -29,6 +29,7 @@ import (
 	"github.com/excubra/excubra/internal/server/report"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/version"
 )
 
 // Settings of the portal. The key's name makes the store seal it.
@@ -86,6 +87,8 @@ type Service struct {
 
 	mu     sync.Mutex
 	state  State
+	runs   Program
+	mine   version.Semver     // this server's own, which the portal is to have too
 	cancel context.CancelFunc // of the round on its way
 	halts  int                // how many want none to be
 }
@@ -95,6 +98,42 @@ type State struct {
 	LastOK  time.Time // the last round that arrived as a whole
 	Error   string    // why the last one did not
 	ErrorAt time.Time
+	Since   time.Time // the first that did not since then
+}
+
+// Program is what runs on the portal, as far as it said so.
+type Program struct {
+	portalwire.Program
+	At     time.Time // since when it says so
+	Behind string    // the version it should have, "" when it is up to date or nobody knows
+	Build  bool      // there is a release for its machine, and it is told so
+}
+
+// Runs says what runs on the portal, ok false before it spoke.
+func (s *Service) Runs(ctx context.Context) (p Program, ok bool) {
+	s.mu.Lock()
+	p = s.runs
+	s.mu.Unlock()
+	if p.Version == "" {
+		return p, false
+	}
+	_, p.Behind, p.Build = s.newer(ctx, p.Program)
+	return p, true
+}
+
+// newer is the program the portal should fetch: the server's own version, and only if the
+// portal has an older one. Which of ours it is says the release key, which is not here.
+func (s *Service) newer(ctx context.Context, p portalwire.Program) (rel *portalwire.Release, want string, build bool) {
+	has, err := version.Parse(p.Version)
+	mine := s.mine
+	if err != nil || mine == (version.Semver{}) || !mine.After(has) {
+		return nil, "", false
+	}
+	r, err := s.Store.Release(ctx, mine.String(), p.OS, p.Arch)
+	if err != nil {
+		return nil, mine.String(), false
+	}
+	return &portalwire.Release{Version: r.Version, URL: r.URL, SHA256: r.SHA256, Signature: r.Signature}, mine.String(), true
 }
 
 // New wires the service; it sends once Run runs and an address is set.
@@ -102,7 +141,7 @@ func New(st *store.Store, eng Engine, loc *time.Location, log *slog.Logger) *Ser
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{Store: st, Engine: eng, Log: log, Loc: loc, Now: time.Now, past: map[string]ended{}, kick: make(chan struct{}, 1),
+	return &Service{mine: version.Current(), Store: st, Engine: eng, Log: log, Loc: loc, Now: time.Now, past: map[string]ended{}, kick: make(chan struct{}, 1),
 		client: &http.Client{Transport: ownnet.Transport(), Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
@@ -192,6 +231,7 @@ func (s *Service) Round(parent context.Context) {
 	if err != nil {
 		if st.Error == "" {
 			s.Log.Warn("portal: not told", "err", err)
+			st.Since = s.Now()
 		}
 		st.Error, st.ErrorAt = trouble(err), s.Now()
 	} else {
@@ -435,7 +475,14 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 	if len(body) > portalwire.MaxBody {
 		return nil, fmt.Errorf("portal: a message of %d bytes", len(body))
 	}
-	head, sig, err := portalwire.Seal(key, portalwire.Head{To: portalwire.Host(u), Seq: s.seq, At: now.UTC()}, body)
+	h := portalwire.Head{To: portalwire.Host(u), Seq: s.seq, At: now.UTC()}
+	if m.Roster != nil { // the first message of a round, and the one a portal of any age gets to see
+		s.mu.Lock()
+		runs := s.runs.Program
+		s.mu.Unlock()
+		h.Release, _, _ = s.newer(ctx, runs)
+	}
+	head, sig, err := portalwire.Seal(key, h, body)
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +499,13 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 		return nil, &refusal{reach(err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if p, ok := portalwire.ParseProgram(resp.Header.Get(portalwire.ProgramHeader)); ok {
+		s.mu.Lock()
+		if s.runs.Program != p {
+			s.runs = Program{Program: p, At: s.Now()}
+		}
+		s.mu.Unlock()
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
 	if err != nil {
 		return nil, &refusal{reach(err)}
@@ -466,6 +520,9 @@ func (s *Service) post(ctx context.Context, to string, key ed25519.PrivateKey, m
 	case http.StatusConflict:
 		return nil, &refusal{"Das Portal hat schon Neueres. Gehen die Uhren beider Server richtig?"}
 	case http.StatusUpgradeRequired:
+		if h.Release != nil {
+			return nil, &refusal{"Das Portal bekommt gerade Version " + h.Release.Version + "."}
+		}
 		return nil, &refusal{"Portal und Server haben verschiedene Versionen von EX0."}
 	case http.StatusBadRequest, http.StatusInternalServerError, http.StatusRequestEntityTooLarge:
 		return nil, errItem
@@ -602,6 +659,11 @@ func (s *Service) Disconnect(ctx context.Context) (told bool, err error) {
 // leave goes from one portal to the next, or to none. First this side lets go, then the
 // portal hears that nobody is in it any more. No round may be on its way.
 func (s *Service) leave(ctx context.Context, was, next string) (told bool, err error) {
+	defer func() { // another address is another program, and the old one says a last word
+		s.mu.Lock()
+		s.runs = Program{}
+		s.mu.Unlock()
+	}()
 	if err := s.Store.SetSetting(ctx, settingURL, next); err != nil {
 		return false, err
 	}

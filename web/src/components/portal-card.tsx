@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "react-router"
-import { AppWindow, ExternalLink, Mail, MoreHorizontal, Phone, RefreshCw, RotateCcw, Settings2, Trash2, TriangleAlert, Unplug, UserPlus, UserRound } from "lucide-react"
+import { AppWindow, ExternalLink, Mail, MoreHorizontal, Package, Phone, RefreshCw, RotateCcw, Settings2, Trash2, TriangleAlert, Unplug, UserPlus, UserRound } from "lucide-react"
 import { toast } from "sonner"
 import { CardHead } from "@/components/card-head"
 import { Ago } from "@/components/clock"
@@ -51,6 +51,11 @@ export function PortalCard({ d, onSaved }: { d: PortalData; onSaved: () => void 
           <a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 justify-self-start font-mono wrap-anywhere underline-offset-2 hover:underline">{d.url}<ExternalLink className="size-3.5 shrink-0" /></a>
           <span>{d.customers === 1 ? "1 Kunde" : `${d.customers} Kunden`}{d.lastOk && <> · zuletzt angekommen <Ago t={d.lastOk} /></>}</span>
           {(d.phone || d.mail) && <span className="flex flex-wrap gap-x-4 gap-y-1">{d.phone && <span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" />{d.phone}</span>}{d.mail && <span className="inline-flex items-center gap-1.5 wrap-anywhere"><Mail className="size-3.5 shrink-0" />{d.mail}</span>}</span>}
+          {d.version && <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><Package className="size-3.5" />Version {d.version}
+            {d.behind && (d.gaveUp === d.behind ? <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400"><TriangleAlert className="size-3.5" />Update auf {d.behind} ist gescheitert</span>
+              : d.build ? <span className="flex items-center gap-1"><RefreshCw className="size-3.5" />holt sich {d.behind}</span>
+              : <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400"><TriangleAlert className="size-3.5" />{d.behind} von Hand einspielen</span>)}
+          </span>}
           {d.error && <p className="text-destructive">{d.error}</p>}
         </CardContent>
       )}

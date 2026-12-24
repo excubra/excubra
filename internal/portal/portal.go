@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/update"
 	"github.com/excubra/excubra/internal/brake"
 	"github.com/excubra/excubra/internal/portalwire"
 	"github.com/excubra/excubra/internal/secretbox"
@@ -53,6 +54,7 @@ type Server struct {
 	hashing lane                 // where anybody's password is checked
 	known   lane                 // where it is for a browser that signed in before
 	silent  sync.Once            // the proxy does not say who asks
+	Updates *Updates             // nil: nobody updates this portal but its operator
 }
 
 // New wires a portal for customers who reach it at address.
@@ -201,16 +203,18 @@ func (s *Server) clientIP(r *http.Request) string {
 const usage = `excubra portal — the page EX0's customers look at (ADR-0037)
 
 usage:
-  excubra portal run [--env-file /etc/excubra/portal.env]
+  excubra portal run   [--env-file /etc/excubra/portal.env]
+  excubra portal check [--env-file /etc/excubra/portal.env]   says whether the settings are good
+  excubra portal take  [--env-file /etc/excubra/portal.env]   puts a fetched update in place; the service does it as root before it starts
 `
 
 // Main runs "excubra portal".
 func Main(args []string) error {
-	if len(args) == 0 || args[0] != "run" {
+	if len(args) == 0 || !slices.Contains([]string{"run", "check", "take"}, args[0]) {
 		fmt.Fprint(os.Stderr, usage)
-		return errors.New("portal: expected run")
+		return errors.New("portal: expected run, check or take")
 	}
-	fl := flag.NewFlagSet("portal run", flag.ContinueOnError)
+	fl := flag.NewFlagSet("portal "+args[0], flag.ContinueOnError)
 	env := fl.String("env-file", "", "settings file")
 	if err := fl.Parse(args[1:]); err != nil {
 		return err
@@ -221,7 +225,29 @@ func Main(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	switch args[0] {
+	case "check":
+		return check(cfg)
+	case "take":
+		return Take(ctx, cfg, *env, logger(cfg))
+	}
 	return run(ctx, cfg, logger(cfg))
+}
+
+// check says whether this program can work with the settings: what a new one is asked before
+// it takes the place of the old.
+func check(cfg Config) error {
+	if cfg.TLS == "files" {
+		if _, err := certfile.Load(cfg.Cert, cfg.CertKey, logger(cfg)); err != nil {
+			return fmt.Errorf("certificate: %w", err)
+		}
+	}
+	if cfg.SecretKeyFile != "" {
+		if _, err := secretbox.Load(cfg.SecretKeyFile); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func logger(cfg Config) *slog.Logger {
@@ -263,6 +289,11 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if s.Proxies, err = cfg.Proxies(); err != nil {
 		return err
 	}
+	if cfg.Update == "on" {
+		if s.Updates, err = NewUpdates(ctx, cfg.DataDir, log); err != nil {
+			return err
+		}
+	}
 
 	srv := &http.Server{
 		Handler:           s.Handler(),
@@ -297,6 +328,13 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}()
 	sweep := time.NewTicker(10 * time.Minute)
 	defer sweep.Stop()
+	well := time.NewTimer(wellAfter)
+	defer well.Stop()
+	var fetched chan struct{}
+	if s.Updates != nil {
+		fetched = s.Updates.ready
+	}
+	var result error
 	for {
 		if err := db.Sweep(ctx, s.Now().In(loc)); err != nil && ctx.Err() == nil {
 			log.Warn("portal: sweeping", "err", err)
@@ -304,12 +342,22 @@ func run(ctx context.Context, cfg Config, log *slog.Logger) error {
 		select {
 		case <-sweep.C:
 			continue
+		case <-well.C:
+			if s.Updates != nil {
+				s.Updates.confirm()
+			}
+			continue
+		case <-fetched:
+			result = update.ErrRestart
 		case err := <-errc:
 			return err
 		case <-ctx.Done():
 		}
 		end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(end)
+		if err := srv.Shutdown(end); err != nil && result == nil {
+			return err
+		}
+		return result
 	}
 }

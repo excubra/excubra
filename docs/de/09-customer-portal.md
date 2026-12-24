@@ -92,7 +92,7 @@ niemand hinein.
 | Das Portal kennt den Schlüssel dieses Servers nicht. | `EXCUBRA_PORTAL_KEY` ist ein anderer |
 | Das Portal heißt anders, als die Adresse hier sagt. | `EXCUBRA_PORTAL_URL` und die Adresse in der Konsole sind verschieden |
 | Das Portal hat schon Neueres. | Die Uhren gehen mehr als zehn Minuten auseinander |
-| Portal und Server haben verschiedene Versionen von EX0. | Auf beiden dieselbe Version einspielen |
+| Portal und Server haben verschiedene Versionen von EX0. | Das Portal holt sich die neue, sobald es sie für seinen Prozessor gibt. Sonst von Hand einspielen |
 | Das Portal nimmt die Daten von … nicht an. | `journalctl -u excubra-portal` auf dem Portal sagt, warum |
 | Das Portal antwortet zu langsam. | Server oder Leitung überlastet |
 
@@ -100,8 +100,9 @@ Kommt zehn Minuten nichts an, steht im Portal oben der alte Stand und nichts ist
 
 ## Betrieb
 
-- **Updates:** Das Portal aktualisiert sich noch nicht selbst. Nach jedem Update des EX0-Servers dasselbe
-  Programm dort einspielen und `systemctl restart excubra-portal`.
+- **Updates:** Das Portal folgt dem EX0-Server von selbst, wenige Minuten nach ihm. Es holt sich die
+  signierte Version bei GitHub und startet kurz neu. Läuft sie nicht, kommt die alte zurück, und die Konsole
+  sagt es. Die Updates von Debian macht das System: `apt install unattended-upgrades`.
 - **Sicherung:** Es braucht keine. Geht der Server verloren: neu einrichten, in der Konsole **Neu senden**,
   alle Personen neu einladen.
 - **Neuer Name:** erst auf dem Portal `EXCUBRA_PORTAL_URL` ändern und neu starten, dann in der Konsole die

@@ -3,9 +3,11 @@ package console_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/excubra/excubra/internal/server/portal"
 )
@@ -76,5 +78,36 @@ func TestPortalInTheConsole(t *testing.T) {
 	post("/api/tenants/ten_p/portal", url.Values{"on": {"0"}}, http.StatusOK)
 	if read("/api/tenants/ten_p/portal", &people); people.On || len(people.Accounts) != 0 {
 		t.Errorf("after leaving: %+v", people)
+	}
+}
+
+// A portal that hears nothing shows customers something old: after a while that is a problem
+// to act on, and so is an update it did not keep.
+func TestThePortalInTheOverview(t *testing.T) {
+	f := newFixture(t)
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer web.Close()
+	f.con.Portal = portal.New(f.st, f.eng, f.con.Loc, nil)
+	now := time.Now()
+	f.con.Now, f.con.Portal.Now = func() time.Time { return now }, func() time.Time { return now }
+	f.login(t)
+	says := func() string {
+		_, body := f.get("/api/overview")
+		return body
+	}
+	if strings.Contains(says(), "portal_failing") {
+		t.Error("a problem without a portal")
+	}
+	if _, _, err := f.con.Portal.Save(t.Context(), web.URL, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.con.Portal.Round(t.Context())
+	if strings.Contains(says(), "portal_failing") {
+		t.Error("a problem at once")
+	}
+	now = now.Add(16 * time.Minute)
+	f.con.Portal.Round(t.Context())
+	if body := says(); !strings.Contains(body, "portal_failing") || !strings.Contains(body, "Schlüssel") {
+		t.Errorf("customers look at something old, and nobody says so: %s", body)
 	}
 }

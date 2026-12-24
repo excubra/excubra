@@ -260,7 +260,8 @@ one. The agent's update cannot do that, by design.
 
 Rejected: giving the binary directory to root and letting a root helper swap the
 binary — the agent would then need a way to make root install a file, which is the
-same hole with more steps unless the helper checks the signature itself.
+same hole with more steps unless the helper checks the signature itself. *2026-12-25:* the
+customers' portal, which stands in the open, does it that way (ADR-0037 §10).
 
 *Amended 2026-12-23:* `/usr/local/bin/excubra` was a link to the agent's binary, so a
 person who typed `excubra` as root ran it as root. On a box it is a small script now that

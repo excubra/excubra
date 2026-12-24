@@ -23,6 +23,10 @@ type portalView struct {
 	LastOK    *time.Time `json:"lastOk"`
 	Error     string     `json:"error"`
 	ErrorAt   *time.Time `json:"errorAt"`
+	Version   string     `json:"version"` // of the program there, "" before it said so
+	Behind    string     `json:"behind"`  // the version it should have
+	GaveUp    string     `json:"gaveUp"`  // a version it tried and did not keep
+	Build     bool       `json:"build"`   // it gets that version by itself
 }
 
 type portalPeople struct {
@@ -75,6 +79,9 @@ func (s *Server) apiPortal(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.Portal.State()
 	v.LastOK, v.Error, v.ErrorAt = timeOrNil(st.LastOK), st.Error, timeOrNil(st.ErrorAt)
+	if p, ok := s.Portal.Runs(ctx); ok && v.URL != "" {
+		v.Version, v.Behind, v.GaveUp, v.Build = p.Version, p.Behind, p.GaveUp, p.Build
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -237,4 +244,26 @@ func (s *Server) OpenPoints(ctx context.Context, tenantID string) (int, error) {
 		n += len(l.Points)
 	}
 	return n, err
+}
+
+// portalSilent is how long the portal may miss its messages before it is a problem: a restart
+// of its machine is none.
+const portalSilent = 15 * time.Minute
+
+// portalTrouble is what the overview says about the customers' portal: it hears nothing, so
+// that customers read something old, or it could not take an update.
+func (s *Server) portalTrouble(ctx context.Context) []attention {
+	if s.Portal == nil {
+		return nil
+	}
+	a := attention{Kind: "portal_failing", ID: "portal", Name: "Kundenportal", Href: "/settings"}
+	if st := s.Portal.State(); st.Error != "" && s.Now().Sub(st.Since) >= portalSilent {
+		a.Since, a.Detail = st.Since, st.Error
+		return []attention{a}
+	}
+	if p, ok := s.Portal.Runs(ctx); ok && p.Behind != "" && p.GaveUp == p.Behind {
+		a.ID, a.Since, a.Detail = "portal-"+p.Behind, p.At, "Update auf "+p.Behind+" ist gescheitert"
+		return []attention{a}
+	}
+	return nil
 }

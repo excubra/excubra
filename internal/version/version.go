@@ -32,6 +32,17 @@ func (v Semver) String() string {
 	return fmt.Sprintf("%d.%d.%d", v.Major, v.Minor, v.Patch)
 }
 
+// After says whether v is a later version than o.
+func (v Semver) After(o Semver) bool {
+	if v.Major != o.Major {
+		return v.Major > o.Major
+	}
+	if v.Minor != o.Minor {
+		return v.Minor > o.Minor
+	}
+	return v.Patch > o.Patch
+}
+
 // Parse accepts "1.2.3", "v1.2.3", "1.2.3-rc1", "1.2.3+build".
 func Parse(s string) (Semver, error) {
 	orig := s

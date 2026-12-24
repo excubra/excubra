@@ -89,7 +89,7 @@ The person chooses a password and connects an authenticator app. Nobody gets in 
 | Das Portal kennt den Schlüssel dieses Servers nicht. | `EXCUBRA_PORTAL_KEY` is another one |
 | Das Portal heißt anders, als die Adresse hier sagt. | `EXCUBRA_PORTAL_URL` and the address in the console differ |
 | Das Portal hat schon Neueres. | the clocks are more than ten minutes apart |
-| Portal und Server haben verschiedene Versionen von EX0. | put the same version on both |
+| Portal und Server haben verschiedene Versionen von EX0. | The portal fetches the new one as soon as there is one for its processor. Otherwise install it by hand |
 | Das Portal nimmt die Daten von … nicht an. | `journalctl -u excubra-portal` on the portal says why |
 | Das Portal antwortet zu langsam. | the server or its line is overloaded |
 
@@ -97,8 +97,9 @@ When nothing arrives for ten minutes, the portal names the old moment first and 
 
 ## Running it
 
-- **Updates:** the portal does not update itself yet. After every update of the EX0 server put the same
-  program there and `systemctl restart excubra-portal`.
+- **Updates:** The portal follows the EX0 server by itself, a few minutes behind it. It fetches the signed
+  version from GitHub and restarts briefly. If that one does not run, the old one comes back, and the
+  console says so. Debian's own updates are the system's: `apt install unattended-upgrades`.
 - **Backup:** it needs none. If the server is lost: set it up again, **Neu senden** in the console, invite
   everybody again.
 - **Another name:** first change `EXCUBRA_PORTAL_URL` on the portal and restart it, then the address in the

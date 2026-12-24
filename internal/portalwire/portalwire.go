@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -25,8 +26,9 @@ const (
 	Path            = "/in"
 	HeadHeader      = "X-Ex0-Head"
 	SignatureHeader = "X-Ex0-Signature"
+	ProgramHeader   = "X-Ex0-Program" // of an answer: which program the portal runs, see Program
 	MaxBody         = 4 << 20
-	maxHead         = 1 << 10
+	maxHead         = 2 << 10
 	context         = "ex0-portal-v1\n" // so that a signature made for this is good for nothing else
 )
 
@@ -39,6 +41,42 @@ type Head struct {
 	At  time.Time `json:"at"`
 	Len int       `json:"len"`
 	Sum []byte    `json:"sum"` // SHA-256 of the body
+	// Release is a newer program for the portal, if the server knows one.
+	Release *Release `json:"release,omitempty"`
+}
+
+// Release is a program the portal may fetch. Whether it is one of ours says its own
+// signature, made with the release key, which the server does not have (ADR-0006).
+type Release struct {
+	Version   string `json:"version"`
+	URL       string `json:"url"`
+	SHA256    string `json:"sha256"`
+	Signature string `json:"signature"`
+}
+
+// Program is what the portal says about itself: "0.22.0 linux/amd64", and the version it
+// tried and gave up, if there is one: "0.22.0 linux/amd64 0.23.0".
+type Program struct {
+	Version string
+	OS      string
+	Arch    string
+	GaveUp  string
+}
+
+func (p Program) String() string {
+	return strings.TrimSpace(p.Version + " " + p.OS + "/" + p.Arch + " " + p.GaveUp)
+}
+
+var programRe = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+[-+.0-9A-Za-z]{0,40}) ([a-z0-9]{1,20})/([a-z0-9]{1,20})(?: ([0-9]+\.[0-9]+\.[0-9]+[-+.0-9A-Za-z]{0,40}))?$`)
+
+// ParseProgram reads what a portal said. It stands in the open, so what it says has to look
+// like a version and nothing else.
+func ParseProgram(s string) (Program, bool) {
+	m := programRe.FindStringSubmatch(s)
+	if m == nil {
+		return Program{}, false
+	}
+	return Program{Version: m[1], OS: m[2], Arch: m[3], GaveUp: m[4]}, true
 }
 
 // Message is the body: one of its three parts.
@@ -204,7 +242,8 @@ func Sign(key ed25519.PrivateKey, head string) string {
 }
 
 // Open reads a head, if the holder of the key signed it. Of a version this program does not
-// speak, only the version means something.
+// speak, only V, To, At and Release mean something: these stay what they are for good, so
+// that a portal that understands nothing else any more still gets its update.
 func Open(key ed25519.PublicKey, head, signature string) (Head, bool) {
 	var h Head
 	if head == "" || len(head) > maxHead || len(signature) != base64.StdEncoding.EncodedLen(ed25519.SignatureSize) || len(key) != ed25519.PublicKeySize {
@@ -223,7 +262,15 @@ func Open(key ed25519.PublicKey, head, signature string) (Head, bool) {
 		return h, false
 	}
 	if v.V != Version {
-		return Head{V: v.V}, true
+		var few struct {
+			To      string    `json:"to"`
+			At      time.Time `json:"at"`
+			Release *Release  `json:"release"`
+		}
+		if json.Unmarshal(raw, &few) != nil {
+			return Head{V: v.V}, true
+		}
+		return Head{V: v.V, To: few.To, At: few.At, Release: few.Release}, true
 	}
 	return h, json.Unmarshal(raw, &h) == nil
 }

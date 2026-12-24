@@ -23,6 +23,7 @@ import (
 	"github.com/excubra/excubra/internal/server/report"
 	"github.com/excubra/excubra/internal/server/state"
 	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/version"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -73,7 +74,9 @@ type door struct {
 	bodies []string
 	reply  portalwire.Reply
 	status int
-	refuse string // the customer it does not take
+	refuse string              // the customer it does not take
+	runs   string              // the program it says it runs
+	offer  *portalwire.Release // what the last roster offered
 }
 
 // newDoor opens a portal for this server and says where it is.
@@ -95,6 +98,10 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	if d.runs != "" {
+		w.Header().Set(portalwire.ProgramHeader, d.runs)
+	}
+	d.offer = head.Release
 	if d.status != 0 {
 		w.WriteHeader(d.status)
 		return
@@ -506,6 +513,59 @@ func TestWhatThePortalMaySay(t *testing.T) {
 	}
 	_, err = w.svc.Withdraw(ctx, "ten_m", inv.Account.ID)
 	must(t, err)
+}
+
+// The portal is told of the server's own version, for its machine, and of nothing older.
+func TestThePortalsProgram(t *testing.T) {
+	w, ctx := newWorld(t), context.Background()
+	w.svc.mine = version.Semver{Minor: 23}
+	for _, arch := range []string{"amd64", "arm64"} {
+		must(t, w.st.PutRelease(ctx, store.Release{Version: "0.23.0", OS: "linux", Arch: arch, URL: "https://example.com/" + arch, SHA256: "ab", Signature: "sig-" + arch, CreatedAt: w.now}))
+	}
+	offered := func() *portalwire.Release {
+		w.d.offer = nil
+		w.svc.Round(ctx) // it says what it runs
+		w.svc.Round(ctx)
+		return w.d.offer
+	}
+	if offered() != nil {
+		t.Error("offered something to a portal that said nothing")
+	}
+	if _, ok := w.svc.Runs(ctx); ok {
+		t.Error("knows a version nobody told")
+	}
+	for _, c := range []struct {
+		runs, offer, behind string
+		build               bool
+	}{
+		{"0.22.0 linux/amd64", "https://example.com/amd64", "0.23.0", true},
+		{"0.22.9 linux/arm64 0.23.0", "https://example.com/arm64", "0.23.0", true},
+		{"0.22.0 linux/riscv64", "", "0.23.0", false},
+		{"0.23.0 linux/amd64", "", "", false},
+		{"0.24.0 linux/amd64", "", "", false},
+		{"0.22.0 linux/amd64\u00e4", "", "", false}, // no version: what it said before stands
+	} {
+		w.d.runs = c.runs
+		got := ""
+		if r := offered(); r != nil {
+			got = r.URL
+		}
+		p, ok := w.svc.Runs(ctx)
+		if got != c.offer || !ok || p.Behind != c.behind || p.Build != c.build {
+			t.Errorf("%s: offered %q, says %+v", c.runs, got, p)
+		}
+	}
+	w.d.runs, w.d.status = "0.21.0 linux/amd64", http.StatusUpgradeRequired
+	if offered() == nil || !strings.Contains(w.svc.State().Error, "bekommt gerade Version 0.23.0") {
+		t.Errorf("a portal that understands nothing any more: %q", w.svc.State().Error)
+	}
+	w.d.status = 0
+	_, url := w.newDoor()
+	_, _, err := w.svc.Save(ctx, url, "", "")
+	must(t, err)
+	if p, ok := w.svc.Runs(ctx); ok {
+		t.Errorf("another portal is said to run %+v", p)
+	}
 }
 
 func TestTrouble(t *testing.T) {

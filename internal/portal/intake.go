@@ -33,8 +33,16 @@ func (s *Server) intake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// From here on it is the server that speaks. It gets to know what is wrong.
+	// From here on it is the server that speaks. It gets to know what is wrong, and which
+	// program this is. A newer one is taken up also from a server this one does not
+	// understand any more.
 	now := s.Now()
+	if s.Updates != nil {
+		w.Header().Set(portalwire.ProgramHeader, s.Updates.program().String())
+		if d := now.Sub(head.At); head.Release != nil && head.To == s.Host && d <= skew && d >= -skew {
+			s.Updates.offer(*head.Release)
+		}
+	}
 	switch d := now.Sub(head.At); {
 	case head.V != portalwire.Version:
 		refuse(http.StatusUpgradeRequired)

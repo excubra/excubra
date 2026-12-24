@@ -31,6 +31,7 @@ type Config struct {
 	DataDir       string
 	SecretKeyFile string // key that seals the second factors at rest; "" = plain
 	Timezone      string
+	Update        string // on | off: whether it fetches the newer program the server names
 	LogLevel      string
 	LogFormat     string
 }
@@ -52,6 +53,7 @@ func LoadConfig(path string, getenv func(string) string) (Config, error) {
 		DataDir:       get("EXCUBRA_DATA_DIR", "/var/lib/excubra-portal"),
 		SecretKeyFile: get("EXCUBRA_SECRET_KEY_FILE", ""),
 		Timezone:      get("EXCUBRA_TIMEZONE", "Europe/Berlin"),
+		Update:        get("EXCUBRA_SELF_UPDATE", "on"),
 		LogLevel:      get("EXCUBRA_LOG_LEVEL", "info"),
 		LogFormat:     get("EXCUBRA_LOG_FORMAT", "text"),
 	}
@@ -97,6 +99,9 @@ func (c Config) Validate() error {
 		}
 	default:
 		errs = append(errs, fmt.Errorf("EXCUBRA_PORTAL_TLS %q must be files or off", c.TLS))
+	}
+	if c.Update != "on" && c.Update != "off" {
+		errs = append(errs, fmt.Errorf("EXCUBRA_SELF_UPDATE %q must be on or off", c.Update))
 	}
 	switch c.LogLevel {
 	case "debug", "info", "warn", "error":
