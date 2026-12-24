@@ -48,6 +48,7 @@ func TestPreviewServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := seedPreview(t)
+	seedHouse(t, f)
 	u, _ := url.Parse(f.srv.URL)
 	raw, tech := sessionOf(f, u), sessionOf(seedAccounts(t, f), u)
 	if addr := os.Getenv("EX0_PREVIEW_ADDR"); addr != "" {
@@ -544,6 +545,21 @@ func seedFortiGate(t *testing.T, f *fixture, box store.Box, mac string, now time
 		return
 	}
 	t.Fatalf("no device with %s to hang the connector on", mac)
+}
+
+// seedHouse sets up a model in the house (ADR-0036) for the second customer: a stand-in
+// that knows one answer.
+func seedHouse(t *testing.T, f *fixture) {
+	t.Helper()
+	ctx := context.Background()
+	house := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(4 * time.Second)
+		answer, _ := json.Marshal(`{"risk":"mittel","summary":"Der Terminalserver ist aus dem LAN per RDP erreichbar und hat keine Sicherung. Sonst ist es ruhig.","priorities":[{"title":"Sicherung für den Terminalserver einrichten","why":"Fällt er aus, ist der Stand verloren.","action":"Sicherungsauftrag anlegen und eine Rücksicherung proben.","device_id":"","severity":"medium"}],"findings":[]}`)
+		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%s},"finish_reason":"stop"}],"usage":{"prompt_tokens":20000,"completion_tokens":180}}`, answer)
+	}))
+	t.Cleanup(house.Close)
+	must(t, f.con.AI.SaveHouse(ctx, ai.HouseSettings{URL: house.URL, Model: "qwen3.8:27b", Context: ai.DefaultHouseContext}, ""))
+	must(t, f.st.SetTenantAI(ctx, "ten_kanzlei", store.AIScopeLocal))
 }
 
 // seedAttack lets a camera walk through the network, and shows what the AI says about it

@@ -62,7 +62,7 @@ export function LiveCard({ live, ready, tenantId }: { live: SiteLive; ready: boo
         hint={<><p>Bei einem dringenden Signal sammelt EX0 zwei Minuten lang, was dazukommt. Dann sagt die KI, ob das nach einem Angriff aussieht. Der Alarm geht vorher raus.</p><p>Sie ändert nichts: keine Dringlichkeit, keine Quittierung.</p></>}
         action={!live.on && ready && admin && <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>} />
       <CardContent>
-        {!live.looks.length ? <p className="text-sm text-muted-foreground">{!live.on ? "Für diesen Kunden aus." : ready ? "Noch keine Bewertung." : "Kein KI-Anbieter eingerichtet."}</p> : (
+        {!live.looks.length ? <p className="text-sm text-muted-foreground">{!live.on ? "Für diesen Kunden aus." : ready ? "Noch keine Bewertung." : "Keine KI eingerichtet."}</p> : (
           <ul className="flex flex-col divide-y">
             {live.looks.map((l, i) => (
               <li key={l.id}>

@@ -1,6 +1,6 @@
 import { Link } from "react-router"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Sparkles } from "lucide-react"
+import { Sparkles, TriangleAlert } from "lucide-react"
 import { toast } from "sonner"
 import { CardHead } from "@/components/card-head"
 import { Card, CardContent } from "@/components/ui/card"
@@ -8,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Ago } from "@/components/clock"
+import { SCOPES, scopeOf } from "@/components/ai-scope"
 import { LiveCard } from "@/components/look"
 import { Level } from "@/components/sign"
 import { Waiting } from "@/components/waiting"
@@ -15,6 +16,11 @@ import { actorName } from "@/lib/audit"
 import { get, post, type SiteAI } from "@/lib/api"
 import { count } from "@/lib/format"
 import { useAdmin } from "@/lib/role"
+
+function ScopeMark({ scope }: { scope: keyof typeof SCOPES }) {
+  const { icon: Icon, label } = SCOPES[scope]
+  return <Badge variant="secondary" title={scope === "local" ? "Nur der eigene KI-Server liest mit" : "Der KI-Anbieter liest mit"}><Icon />{label}</Badge>
+}
 
 // The AI's assessment of a site (ADR-0019): it reads the situation and says what
 // matters; nothing here executes anything.
@@ -29,18 +35,19 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
   })
   const d = q.data
   if (!d) return <Waiting q={q} className="h-48" />
-  const b = d.latest
+  const b = d.latest, on = scopeOf(d.scope) !== "off"
   const riskCls = (r: string) => r === "hoch" ? "border-destructive/40 text-destructive" : r === "niedrig" ? "border-primary/40 text-primary" : "border-foreground/40"
   const level = (r: string) => <Level s={r === "hoch" ? "high" : r === "niedrig" ? "low" : "medium"} />
   const sevCls = (s: string) => s === "high" ? "text-destructive" : s === "low" ? "text-muted-foreground" : ""
   return (
     <div className="flex flex-col gap-4">
-      <LiveCard live={d.live} ready={d.available && d.scope === "facts"} tenantId={tenantId} />
+      <LiveCard live={d.live} ready={d.available && on} tenantId={tenantId} />
       <Card>
-        <CardHead icon={Sparkles} title="KI-Einschätzung" badge={b && <Badge variant="outline" className={"h-6 " + riskCls(b.Risk)}>{level(b.Risk)}Risiko {b.Risk}</Badge>} sub={b && <Ago t={b.At} />}
-          hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}
-          action={!admin && (!d.available || d.scope !== "facts") ? null : !d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">Anbieter einrichten</Link></Button> : d.scope !== "facts" ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
+        <CardHead icon={Sparkles} title="KI-Einschätzung" badge={<>{on && <ScopeMark scope={scopeOf(d.scope)} />}{b && <Badge variant="outline" className={"h-6 " + riskCls(b.Risk)}>{level(b.Risk)}Risiko {b.Risk}</Badge>}</>} sub={b && <Ago t={b.At} />}
+          hint={<><p>Das Modell liest jede Nacht um fünf, was EX0 über diesen Standort weiß, und sagt, was zählt. Es führt nichts aus.</p>{b && <p className="text-muted-foreground">{b.Provider === "local" ? "Lokal:" : b.Provider} {b.Model}, {Math.round(b.PromptBytes / 1024)} KB gesendet, {Math.round(b.DurationMS / 1000)} s, angefragt von {actorName(b.RequestedBy)}</p>}</>}
+          action={!admin && (!d.available || !on) ? null : !d.available ? <Button size="sm" variant="outline" asChild><Link to="/settings">KI einrichten</Link></Button> : !on ? <Button size="sm" variant="outline" asChild><Link to={`/tenants/${tenantId}`}>Beim Kunden einschalten</Link></Button>
             : <Button size="sm" onClick={() => m.mutate()} disabled={m.isPending || d.busy}>{d.busy && <Spinner />}{d.busy ? "liest …" : "Jetzt einschätzen"}</Button>} />
+        {on && d.missed && !d.busy && <CardContent className="flex items-start gap-2 text-sm"><TriangleAlert className="mt-0.5 size-4 shrink-0" /><p className="wrap-anywhere"><Ago t={d.missed.at} /> kam keine Einschätzung zustande. <span className="text-muted-foreground">{d.missed.error}</span></p></CardContent>}
         {b ? (
           <CardContent className="flex flex-col gap-4">
             <p className="max-w-[80ch] text-sm">{b.Summary}</p>
@@ -57,7 +64,7 @@ export function AICard({ siteId, tenantId }: { siteId: string; tenantId: string 
             {d.findings > 0 && <Button size="sm" variant="outline" className="self-start" asChild><Link to={`/findings?site=${siteId}&regel=ki.`}>{count(d.findings, "Befund der KI", "Befunde der KI")}</Link></Button>}
           </CardContent>
         ) : (
-          <CardContent className="text-sm text-muted-foreground">{!d.available ? "Kein KI-Anbieter eingerichtet." : d.scope !== "facts" ? "Für diesen Kunden aus." : "Noch keine Einschätzung."}</CardContent>
+          <CardContent className="text-sm text-muted-foreground">{!d.available ? "Keine KI eingerichtet." : !on ? "Für diesen Kunden aus." : "Noch keine Einschätzung."}</CardContent>
         )}
       </Card>
       {d.history.length > 1 && (

@@ -14,6 +14,7 @@ import { Confirm } from "@/components/confirm"
 import { CopyId } from "@/components/copy"
 import { CreateSite } from "@/components/create"
 import { Hint } from "@/components/hint"
+import { ScopeChoice, scopeOf } from "@/components/ai-scope"
 import { siteColumns } from "@/components/site-state"
 import { Waiting } from "@/components/waiting"
 import { OnOff } from "@/components/status"
@@ -39,7 +40,7 @@ export default function TenantPage() {
   })
   const d = q.data
   if (!d) return <Waiting q={q} className="h-64" />
-  const aiOn = d.tenant.AIScope === "facts", liveOn = aiOn && !!d.tenant.AILive
+  const scope = scopeOf(d.tenant.AIScope), aiOn = scope !== "off", liveOn = aiOn && !!d.tenant.AILive
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.tenant.Name }]} title={d.tenant.Name} extra={<CopyId id={d.tenant.ID} label="Kundenkennung" />}
@@ -63,13 +64,11 @@ export default function TenantPage() {
       <section className="flex flex-col divide-y rounded-xl bg-card text-sm ring-1 ring-foreground/10">
        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className="flex items-center gap-2 font-medium"><Bot className="size-4" />KI-Auswertung<Hint>
-          <p><span className="font-medium">An:</span> Einmal in der Nacht sieht das Modell Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen, mit dem Namen von Kunde und Standort. Nie Zugangsdaten oder Logs.</p>
-          <p><span className="font-medium">Aus:</span> Nichts verlässt den Server.</p>
+          <p>Einmal in der Nacht sieht das Modell Geräte, Dienste, Befunde, Ereignisse und was Konnektoren lesen, mit dem Namen von Kunde und Standort. Nie Zugangsdaten oder Logs.</p>
+          <p><span className="font-medium">Lokal:</span> Nur der eigene KI-Server liest mit.</p>
+          <p><span className="font-medium">Cloud:</span> Die Daten gehen an den KI-Anbieter.</p>
         </Hint></span>
-        {!admin ? <OnOff on={aiOn} /> : aiOn
-          ? <Switch checked disabled={aiSet.isPending} aria-label="KI-Auswertung" onCheckedChange={() => aiSet.mutate("off")} />
-          : <Confirm danger={false} title={`KI-Auswertung für ${d.tenant.Name} einschalten?`} action="Zustimmung liegt vor, einschalten" onConfirm={() => aiSet.mutate("facts")}
-              trigger={<Switch checked={false} disabled={aiSet.isPending} aria-label="KI-Auswertung" />}>Dafür braucht es die Zustimmung des Kunden und einen Vertrag zur Auftragsverarbeitung mit dem KI-Anbieter.</Confirm>}
+        <ScopeChoice scope={scope} name={d.tenant.Name} models={d.models} admin={admin} pending={aiSet.isPending} onSet={(x) => aiSet.mutate(x)} />
        </div>
        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <span className={cn("flex items-center gap-2 font-medium", !aiOn && "text-muted-foreground")}><Zap className="size-4" />Angriffssignale sofort bewerten<Hint>
@@ -80,7 +79,7 @@ export default function TenantPage() {
           ? <Switch checked disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" onCheckedChange={() => liveSet.mutate(false)} />
           : !aiOn ? <Switch checked={false} disabled aria-label="Angriffssignale sofort bewerten" />
           : <Confirm danger={false} title="Angriffssignale sofort bewerten?" action="Einschalten" onConfirm={() => liveSet.mutate(true)}
-              trigger={<Switch checked={false} disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" />}>Bei einem dringenden Signal gehen Angaben zu Geräten, Diensten und Ereignissen und eure Notizen zu früheren Signalen sofort an den KI-Anbieter, auch nachts. Die Zustimmung des Kunden muss das abdecken.</Confirm>}
+              trigger={<Switch checked={false} disabled={liveSet.isPending} aria-label="Angriffssignale sofort bewerten" />}>Bei einem dringenden Signal gehen Angaben zu Geräten, Diensten und Ereignissen und eure Notizen zu früheren Signalen sofort an {scope === "local" ? "den lokalen KI-Server" : "den KI-Anbieter"}, auch nachts. Die Zustimmung des Kunden muss das abdecken.</Confirm>}
        </div>
       </section>
     </>

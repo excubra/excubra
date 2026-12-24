@@ -233,3 +233,78 @@ func TestWhoNamedTheDevice(t *testing.T) {
 		}
 	}
 }
+
+// The model in the house (ADR-0036): set up in the settings, chosen per customer, and never
+// anybody else's in its place.
+func TestTheModelInTheHouse(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	ctx := t.Context()
+	f.con.AI = ai.New(f.st, nil, time.UTC)
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_m", Name: "Muster GmbH", CreatedAt: time.Now()}))
+	must(t, f.st.CreateSite(ctx, store.Site{ID: "site_m", TenantID: "ten_m", Name: "Werk", CreatedAt: time.Now()}))
+	post := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		return f.postJSON(path, form, f.csrf)
+	}
+	get := func(path string) string {
+		t.Helper()
+		code, body := f.get(path)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		return body
+	}
+	must(t, f.con.AI.SaveSettings(ctx, "anthropic", "", "", "k")) // a provider is there, and does not count
+
+	if code, body := post("/api/tenants/ten_m/ai", url.Values{"scope": {"local"}}); code == http.StatusOK || !strings.Contains(body, "lokalen KI-Server") {
+		t.Fatalf("local without a server: %d %s", code, body)
+	}
+	if code, body := post("/api/settings/ai/local/test", nil); code == http.StatusOK {
+		t.Fatalf("tested what is not there: %d %s", code, body)
+	}
+	if body := get("/api/tenants/ten_m"); !strings.Contains(body, `"models":{"facts":true,"local":false}`) {
+		t.Fatalf("who could read the customer: %s", body)
+	}
+	house := url.Values{"url": {"https://198.51.100.7"}, "model": {"muster:27b"}, "context": {"32768"}, "effort": {"low"}, "key": {"geheim-123"}}
+	if code, body := post("/api/settings/ai/local", house); code == http.StatusOK || !strings.Contains(body, "Internet") {
+		t.Fatalf("a server on the internet: %d %s", code, body)
+	}
+	house.Set("url", "http://10.0.0.5:11434/")
+	if code, body := post("/api/settings/ai/local", house); code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	if h := f.con.AI.House(ctx); h != (ai.HouseSettings{URL: "http://10.0.0.5:11434", Model: "muster:27b", Context: 32768, Effort: "low", HasKey: true}) {
+		t.Fatalf("%+v", h)
+	}
+	if code, _ := post("/api/tenants/ten_m/ai", url.Values{"scope": {"local"}}); code != http.StatusOK {
+		t.Fatal("local")
+	}
+	if code, _ := post("/api/tenants/ten_m/ai/live", url.Values{"on": {"1"}}); code != http.StatusOK {
+		t.Fatal("the look at urgent signals goes with it")
+	}
+	body := get("/api/settings/ai")
+	if strings.Contains(body, "geheim-123") || !strings.Contains(body, `"scopes":{"facts":0,"local":1}`) || !strings.Contains(body, `"hasKey":true`) {
+		t.Fatalf("%s", body)
+	}
+	if body := get("/api/sites/site_m/ai"); !strings.Contains(body, `"scope":"local"`) || !strings.Contains(body, `"available":true`) || !strings.Contains(body, `"model":"muster:27b"`) || !strings.Contains(body, `"on":true`) {
+		t.Fatalf("%s", body)
+	}
+	if code, _ := post("/api/settings/ai/local", url.Values{"clear": {"1"}}); code != http.StatusOK || f.con.AI.House(ctx).Set() || f.con.AI.House(ctx).HasKey {
+		t.Fatalf("removed: %+v", f.con.AI.House(ctx))
+	}
+	if body := get("/api/sites/site_m/ai"); !strings.Contains(body, `"available":false`) {
+		t.Fatalf("the provider stands in for the house: %s", body)
+	}
+
+	// the day's limits are one setting for both
+	if code, body := post("/api/settings/ai/limits", url.Values{"siteCap": {"4"}, "totalCap": {"20"}}); code != http.StatusOK || f.con.AI.LiveSettings(ctx).SiteCap != 4 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, _ := post("/api/settings/ai/limits", url.Values{"siteCap": {"0"}, "totalCap": {"20"}}); code == http.StatusOK {
+		t.Fatal("a limit of none")
+	}
+	if code, _ := post("/api/settings/ai", url.Values{"provider": {"anthropic"}, "liveModel": {"claude-y"}}); code != http.StatusOK || f.con.AI.LiveSettings(ctx) != (ai.LiveSettings{Model: "claude-y", SiteCap: 4, TotalCap: 20}) {
+		t.Fatalf("%+v", f.con.AI.LiveSettings(ctx))
+	}
+}

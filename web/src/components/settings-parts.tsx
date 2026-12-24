@@ -1,6 +1,6 @@
 import { type ReactNode } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { Settings2, Trash2 } from "lucide-react"
+import { PlugZap, Settings2, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Confirm } from "@/components/confirm"
 import { Hint } from "@/components/hint"
@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Spinner } from "@/components/ui/spinner"
 import { post } from "@/lib/api"
 
 // What the cards of the settings share.
@@ -28,6 +29,9 @@ export function useRun(onSaved: () => void) {
     onError: (e) => toast.error(e.message),
   })
 }
+
+export const TestButton = ({ run, path, disabled, busy }: { run: ReturnType<typeof useRun>; path: string; disabled?: boolean; busy?: boolean }) =>
+  <Button size="sm" variant="outline" onClick={() => run.mutate({ path })} disabled={run.isPending || busy || disabled}>{run.isPending || busy ? <Spinner /> : <PlugZap />}Prüfen</Button>
 
 /** The button that opens a setting; `optional` for one nothing is waiting for. */
 export const setup = (done: boolean, optional = false) => <Button size="sm" variant={done || optional ? "outline" : "default"}><Settings2 />{done ? "Ändern" : "Einrichten"}</Button>

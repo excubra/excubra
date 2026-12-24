@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,7 +43,7 @@ func (s *Server) houseHealth() ai.Health {
 func houseWords(err string) string {
 	low := strings.ToLower(err)
 	has := func(words ...string) bool {
-		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, w) })
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(low, strings.ToLower(w)) })
 	}
 	switch {
 	case err == "":
@@ -69,6 +70,11 @@ func houseWords(err string) string {
 		return "Das Modell hält sich nicht an die verlangte Form. Ein anderes Modell nehmen."
 	}
 	return err
+}
+
+// models says which kind of model is there to be chosen for a customer.
+func (s *Server) models(ctx context.Context) map[string]bool {
+	return map[string]bool{store.AIScopeLocal: s.AI != nil && s.AI.ReadyFor(ctx, store.AIScopeLocal), store.AIScopeFacts: s.AI != nil && s.AI.ReadyFor(ctx, store.AIScopeFacts)}
 }
 
 // scopes is how many customers each kind of model reads.
@@ -102,8 +108,7 @@ func (s *Server) aiHouseSave(w http.ResponseWriter, r *http.Request) {
 		s.flash(w, r, "Lokaler KI-Server entfernt.", "/settings")
 		return
 	}
-	size, _ := strconv.Atoi(strings.TrimSpace(f.Get("context")))
-	h := ai.HouseSettings{URL: f.Get("url"), Model: f.Get("model"), Context: size, Effort: f.Get("effort")}
+	h := ai.HouseSettings{URL: f.Get("url"), Model: f.Get("model"), Context: formNumber(f, "context"), Effort: f.Get("effort")}
 	if err := s.AI.SaveHouse(r.Context(), h, f.Get("key")); err != nil {
 		s.flashErr(w, r, err.Error(), "/settings")
 		return
@@ -136,10 +141,12 @@ func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	var live *ai.LiveSettings
 	var err error
-	if f.Has("siteCap") {
-		site, _ := strconv.Atoi(strings.TrimSpace(f.Get("siteCap")))
-		total, _ := strconv.Atoi(strings.TrimSpace(f.Get("totalCap")))
-		live = &ai.LiveSettings{Model: f.Get("liveModel"), SiteCap: site, TotalCap: total}
+	if f.Has("liveModel") {
+		l := s.AI.LiveSettings(r.Context())
+		live, l.Model = &l, f.Get("liveModel")
+		if f.Has("siteCap") {
+			live.SiteCap, live.TotalCap = formNumber(f, "siteCap"), formNumber(f, "totalCap")
+		}
 		err = live.Check() // before anything is stored: one form is saved as a whole or not at all
 	}
 	if err == nil {
@@ -154,6 +161,27 @@ func (s *Server) aiSettingsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai", f.Get("provider"), f.Get("model"))
 	s.flash(w, r, "KI-Einstellungen gespeichert.", "/settings")
+}
+
+func formNumber(f url.Values, key string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(f.Get(key)))
+	return n
+}
+
+// aiLimitsSave stores how often the AI looks at urgent signals in a day, whoever's model it is.
+func (s *Server) aiLimitsSave(w http.ResponseWriter, r *http.Request) {
+	if s.AI == nil {
+		s.flashErr(w, r, "KI-Auswertung ist auf diesem Server nicht aktiv.", "/settings")
+		return
+	}
+	l := s.AI.LiveSettings(r.Context())
+	l.SiteCap, l.TotalCap = formNumber(r.PostForm, "siteCap"), formNumber(r.PostForm, "totalCap")
+	if err := s.AI.SaveLiveSettings(r.Context(), l); err != nil {
+		s.flashErr(w, r, err.Error(), "/settings")
+		return
+	}
+	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "settings.ai", "limits", fmt.Sprintf("%d per site, %d in all", l.SiteCap, l.TotalCap))
+	s.flash(w, r, "Grenzen gespeichert.", "/settings")
 }
 
 func (s *Server) aiSettingsTest(w http.ResponseWriter, r *http.Request) {

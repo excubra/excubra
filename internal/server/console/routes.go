@@ -153,6 +153,7 @@ func (s *Server) routes() []route {
 		{"GET /api/settings/ai", admin, s.apiAISettings},
 		{"POST /api/settings/ai", admin, s.aiSettingsSave},
 		{"POST /api/settings/ai/test", admin, s.aiSettingsTest},
+		{"POST /api/settings/ai/limits", admin, s.aiLimitsSave},
 		{"POST /api/settings/ai/local", admin, s.aiHouseSave},
 		{"POST /api/settings/ai/local/test", admin, s.aiHouseTest},
 		{"GET /api/settings/operator", admin, s.apiOperatorSettings},

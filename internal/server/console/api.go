@@ -239,9 +239,10 @@ func (s *Server) apiTenants(w http.ResponseWriter, r *http.Request) {
 }
 
 type tenantDetail struct {
-	Tenant store.Tenant  `json:"tenant"`
-	Sites  []siteCard    `json:"sites"`
-	Events []recentEvent `json:"events"`
+	Models map[string]bool `json:"models"` // by AI scope: is there a model to choose (ADR-0036)
+	Tenant store.Tenant    `json:"tenant"`
+	Sites  []siteCard      `json:"sites"`
+	Events []recentEvent   `json:"events"`
 }
 
 func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
@@ -256,7 +257,7 @@ func (s *Server) apiTenant(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	out := tenantDetail{Tenant: t}
+	out := tenantDetail{Tenant: t, Models: s.models(ctx)}
 	for _, c := range d.Cards {
 		if c.Tenant.ID == t.ID {
 			out.Sites = append(out.Sites, c)

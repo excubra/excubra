@@ -49,6 +49,20 @@ func TestVerdictsBelongToTheIncident(t *testing.T) {
 	if n := urgent(t0); n != 0 {
 		t.Fatal("the consent was taken back and given again, and the switch came back by itself")
 	}
+	// a model in the house (ADR-0036): the same switch, but a yes to it is none to a provider
+	must(t, s.SetTenantAILive(ctx, "ten_a", true))
+	for _, c := range []struct {
+		scope string
+		want  int
+	}{{AIScopeLocal, 1}, {AIScopeLocal, 1}, {AIScopeFacts, 0}} {
+		must(t, s.SetTenantAI(ctx, "ten_a", c.scope))
+		if n := urgent(t0); n != c.want {
+			t.Fatalf("%s: got %d signals, want %d", c.scope, n, c.want)
+		}
+	}
+	if s.SetTenantAI(ctx, "ten_a", "cloud") == nil {
+		t.Fatal("a scope that is none was taken")
+	}
 
 	judged := func(day string, f Finding) bool {
 		t.Helper()

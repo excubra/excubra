@@ -161,7 +161,9 @@ export interface Overview {
 export interface AckView { actor: string; at: string; note: string }
 export interface Attention { kind: string; since: string; tenant: string; tenantId: string; site: string; siteId: string; name: string; address: string; id: string; href: string; detail: string; ack?: AckView }
 export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; boxesHeld: number; hosts: number; up: number; down: number; quiet: number; devices: number; attention: number }
-export interface TenantDetail { tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null }
+/** Who reads a customer: nobody, the model on our own hardware, or the provider (ADR-0036). */
+export type AIScope = "off" | "local" | "facts"
+export interface TenantDetail { models: Record<"local" | "facts", boolean>; tenant: Tenant; sites: SiteCard[] | null; events: EventRow[] | null }
 export interface DeviceCard {
   ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean
   Kind: string; KindLabel: string; Name: string; Monitored: boolean; HostID: string; IsUplink: boolean; StateClass: string; StateLabel: string; IsBox: boolean; Text: string
@@ -324,7 +326,9 @@ export interface SiteRemote { configured: boolean; access: RemoteAccessRow | nul
 export interface NetbirdSettings { url: string; hasToken: boolean; techGroup: string; lanGroup: string; boxGroup: string }
 export interface AISettings { provider: string; url: string; model: string; hasKey: boolean }
 export interface AILiveSettings { model: string; siteCap: number; totalCap: number }
-export type AIData = { available: false } | { available: true; settings: AISettings; live: AILiveSettings; models: { night: string; live: string } }
+export interface AIHouse { url: string; model: string; context: number; effort: string; hasKey: boolean }
+export interface AIHealth { testing: boolean; okAt: string | null; tookMs: number; failAt: string | null; error: string }
+export type AIData = { available: false } | { available: true; settings: AISettings; live: AILiveSettings; models: { night: string; live: string }; house: AIHouse; health: AIHealth; scopes: Record<"local" | "facts", number> }
 /** Direct alarms (ADR-0029). Of a secret only that one is stored. */
 export interface AlarmRecipient { id: string; name: string; channel: "mail" | "ntfy"; address: string; enabled: boolean; hours: Week | null; hasToken: boolean; lastOk: string | null; failingSince: string | null; error: string; errorAt: string | null; gaveUpAt: string | null }
 export interface AlarmSettings { box: boolean; host: boolean; security: boolean; source: boolean; delay: number; names: boolean }
@@ -334,7 +338,7 @@ export type AlarmData = { available: false } | { available: true; settings: Alar
 export interface AIPriority { title: string; why: string; action: string; device_id?: string; severity: string }
 export interface AIResult { risk: string; summary: string; priorities: AIPriority[] | null; findings: { device_id: string; slug: string; severity: string; title: string; detail: string }[] | null }
 export interface AIBriefView { ID: string; SiteID: string; TenantID: string; At: string; Provider: string; Model: string; Risk: string; Summary: string; PromptBytes: number; ResponseBytes: number; DurationMS: number; RequestedBy: string; Result: AIResult }
-export interface SiteAI { available: boolean; scope: string; latest: AIBriefView | null; history: AIBriefView[]; busy: boolean; findings: number; provider: string; model: string; live: SiteLive }
+export interface SiteAI { available: boolean; scope: string; latest: AIBriefView | null; history: AIBriefView[]; busy: boolean; findings: number; provider: string; model: string; live: SiteLive; missed: { at: string; error: string } | null }
 
 // The monthly report of a customer (GET /api/tenants/{id}/report?month=YYYY-MM); durations in seconds.
 export interface ReportOutage { id: string; name: string; from: string; to: string; open: boolean; duration: number }
