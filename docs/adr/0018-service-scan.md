@@ -262,6 +262,22 @@ wants. The tool is now the product: open, announced, with the customer's consent
    a finding appeared only with the daily refresh, and none ever closed after the port
    had been shut.
 
+9. **What is normal at a device is learned, and a new way in is news** (2026-12-25).
+   The rules above judge a port by its number: remote desktop on a server is a low
+   hint on the first day and in the third year. What they cannot say is that it was
+   never there before, and opening a way back in is what an intruder does early.
+   `scan_known` keeps since when the scan has asked a device without a gap of 30
+   days. After two weeks and more than seven rounds, SSH, Windows shares, remote
+   desktop or WinRM over TLS that opens there is `scan.new_access`, medium. It stays
+   until the port is shut or somebody acknowledges it: a finding that went by itself
+   because time passed would count as mended in the monthly report. A port that was
+   open within the last 90 days is not new. Devices known by address only are left
+   out, because tomorrow the address may be somebody else's. Telnet, FTP, VNC, the
+   Docker API and plain WinRM have a rule that is loud enough from the first day,
+   and outside every open port is a finding anyway.
+   Not done: learning hours, traffic or logins. A box that hears no traffic would
+   only be guessing.
+
 ## Rejected
 
 - **Syslog as the first step**: needs a receiver port and device settings per

@@ -1979,17 +1979,17 @@ func (s *Store) PruneFindings(ctx context.Context, before time.Time) error {
 
 // ---- services and scan rounds (ADR-0018) ------------------------------------------------
 
-const serviceCols = `device_id, port, proto, name, product, version, banner, title, tls, first_seen, last_seen, gone_at`
+const serviceCols = `device_id, port, proto, name, product, version, banner, title, tls, first_seen, last_seen, gone_at, new_at`
 
 func scanService(sc interface{ Scan(...any) error }) (Service, error) {
 	var v Service
 	var tlsJSON, first, last string
-	var gone sql.NullString
-	err := sc.Scan(&v.DeviceID, &v.Port, &v.Proto, &v.Name, &v.Product, &v.Version, &v.Banner, &v.Title, &tlsJSON, &first, &last, &gone)
+	var gone, news sql.NullString
+	err := sc.Scan(&v.DeviceID, &v.Port, &v.Proto, &v.Name, &v.Product, &v.Version, &v.Banner, &v.Title, &tlsJSON, &first, &last, &gone, &news)
 	if tlsJSON != "" {
 		v.TLS = json.RawMessage(tlsJSON)
 	}
-	v.FirstSeen, v.LastSeen, v.GoneAt = parseTS(first), parseTS(last), parseTSP(gone)
+	v.FirstSeen, v.LastSeen, v.GoneAt, v.NewAt = parseTS(first), parseTS(last), parseTSP(gone), parseTSP(news)
 	return v, err
 }
 
@@ -2053,13 +2053,16 @@ func (s *Store) UpsertServicesAsked(ctx context.Context, deviceID string, svcs [
 		if !had || old.GoneAt != nil {
 			added = append(added, v)
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO services (`+serviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+		if had && (old.GoneAt == nil || now.Sub(*old.GoneAt) < longGone) {
+			v.NewAt = old.NewAt
+		}
+		_, err := tx.ExecContext(ctx, `INSERT INTO services (`+serviceCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 			ON CONFLICT (device_id, port, proto) DO UPDATE SET
 				name = excluded.name, product = excluded.product, version = excluded.version, banner = excluded.banner, title = excluded.title, tls = excluded.tls,
 				last_seen = excluded.last_seen,
 				first_seen = CASE WHEN services.gone_at IS NULL THEN services.first_seen ELSE excluded.first_seen END,
-				gone_at = NULL`,
-			deviceID, v.Port, v.Proto, v.Name, v.Product, v.Version, v.Banner, v.Title, tlsJSON, ts(now), ts(now))
+				gone_at = NULL, new_at = excluded.new_at`,
+			deviceID, v.Port, v.Proto, v.Name, v.Product, v.Version, v.Banner, v.Title, tlsJSON, ts(now), ts(now), tsp(v.NewAt))
 		if err != nil {
 			return nil, nil, wrap("upsert services", err)
 		}

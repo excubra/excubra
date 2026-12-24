@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -56,5 +57,24 @@ func TestScanRulesSpeakUpAboutTheRightServices(t *testing.T) {
 	}
 	if len(EvaluateScan(ScanInput{Now: now})) != 0 {
 		t.Fatal("findings without services")
+	}
+}
+
+// A way in that opened at a device the scan had long known is a finding of its own, and
+// the standing one about the same port keeps quiet. What was always open is none.
+func TestANewWayIn(t *testing.T) {
+	now := time.Date(2026, 12, 25, 23, 30, 0, 0, time.UTC)
+	loc := time.FixedZone("CET", 3600)
+	got := map[string]Finding{}
+	for _, f := range EvaluateScan(ScanInput{Now: now, Loc: loc, Services: []Service{
+		{Port: 3389, NewAt: &now}, {Port: 22, NewAt: &now}, {Port: 445}, {Port: 443, NewAt: &now}, {Port: 23, NewAt: &now},
+	}}) {
+		got[f.Rule+" "+f.Key] = f
+	}
+	if len(got) != 3 || got["scan.new_access tcp/3389"].Severity != Medium || got["scan.telnet tcp/23"].Severity != High {
+		t.Errorf("%+v", got)
+	}
+	if f := got["scan.new_access tcp/22"]; f.Title != "Neuer Zugang: SSH" || !strings.Contains(f.Detail, "26.12.2026") {
+		t.Errorf("%+v", f)
 	}
 }

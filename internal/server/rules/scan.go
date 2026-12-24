@@ -12,6 +12,14 @@ import (
 type ScanInput struct {
 	Services []Service
 	Now      time.Time
+	Loc      *time.Location // for the dates in the text; UTC without one
+}
+
+func (in ScanInput) loc() *time.Location {
+	if in.Loc == nil {
+		return time.UTC
+	}
+	return in.Loc
 }
 
 // Service mirrors wire.ScanService without the dependency.
@@ -24,7 +32,12 @@ type Service struct {
 	Banner  string
 	Title   string
 	TLS     *TLS
+	NewAt   *time.Time // when it opened at a device that had long been asked without it
 }
+
+// WayIn names what lets somebody work on a device from elsewhere, for the ports where opening
+// one says something and nothing else in here speaks up about it already.
+var WayIn = map[int]string{22: "SSH", 445: "Windows-Freigabe", 3389: "Remotedesktop", 5986: "Windows-Fernverwaltung"}
 
 // TLS mirrors wire.TLSInfo.
 type TLS struct {
@@ -49,6 +62,13 @@ func EvaluateScan(in ScanInput) []Finding {
 			key = fmt.Sprintf("tcp/%d", svc.Port)
 		}
 		where := fmt.Sprintf("Port %d", svc.Port)
+		news := svc.NewAt != nil && WayIn[svc.Port] != ""
+		if news {
+			ev := evidence(svc)
+			ev["new_at"] = svc.NewAt.UTC().Format(time.RFC3339)
+			out = append(out, Finding{Rule: "scan.new_access", Key: key, Severity: Medium, Title: "Neuer Zugang: " + WayIn[svc.Port],
+				Detail: fmt.Sprintf("Port %d ist seit dem %s offen. Bei den Prüfungen davor war er an diesem Gerät zu. Oft war es ein Techniker oder ein Update; Angreifer öffnen solche Zugänge, um wiederzukommen. Klären, wer das war. War es gewollt: quittieren.", svc.Port, svc.NewAt.In(in.loc()).Format("02.01.2006")), Evidence: ev})
+		}
 		switch svc.Port {
 		case 23:
 			out = append(out, Finding{Rule: "scan.telnet", Key: key, Severity: High, Title: "Telnet erreichbar",
@@ -71,6 +91,9 @@ func EvaluateScan(in ScanInput) []Finding {
 			out = append(out, Finding{Rule: "scan.db_open", Key: key, Severity: Low, Title: name + " im Netz erreichbar",
 				Detail: name + " ist aus dem ganzen Netz erreichbar. Wenn nur eine Anwendung auf demselben Server zugreift, auf localhost binden.", Evidence: evidence(svc)})
 		case 3389:
+			if news {
+				break // said above, and louder
+			}
 			out = append(out, Finding{Rule: "scan.rdp", Key: key, Severity: Low, Title: "Remotedesktop erreichbar",
 				Detail: "RDP ist im Netz erreichbar. Im LAN üblich für Server; nie aus dem Internet, und Netzwerk-Authentifizierung (NLA) muss an sein.", Evidence: evidence(svc)})
 		case 5985:

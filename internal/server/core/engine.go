@@ -1501,8 +1501,21 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 			continue
 		}
 		svcs, facts := scanServices(dev.ID, withoutDecoys(h.Services, decoys[h.IP]), wire.MaxScanServices)
+		if known, err := e.Store.Scanned(ctx, dev.ID, rep.Round, now); err != nil {
+			e.Log.Error("scan: known", "device", dev.ID, "err", err)
+		} else if dev.MAC != "" && known.Rounds > knownRounds && now.Sub(known.Since) >= knownAfter { // an address alone is somebody else tomorrow
+			for i := range svcs {
+				if rules.WayIn[svcs[i].Port] != "" {
+					svcs[i].NewAt = &now
+				}
+			}
+		}
 		added, gone, err := e.Store.UpsertServices(ctx, dev.ID, svcs, now)
 		if err != nil {
+			e.Log.Error("scan: services", "device", dev.ID, "err", err)
+			continue
+		}
+		if err := e.markNew(ctx, dev.ID, facts); err != nil {
 			e.Log.Error("scan: services", "device", dev.ID, "err", err)
 			continue
 		}
@@ -1511,7 +1524,7 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		}
 		round.Hosts++
 		round.Services += len(svcs)
-		found := rules.EvaluateScan(rules.ScanInput{Services: facts, Now: now})
+		found := rules.EvaluateScan(rules.ScanInput{Services: facts, Now: now, Loc: e.loc()})
 		current := make([]store.Finding, 0, len(found))
 		for _, f := range found {
 			ev, _ := json.Marshal(f.Evidence)
@@ -1538,6 +1551,30 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 	if err := e.Store.SetScanRound(ctx, round); err != nil {
 		e.Log.Error("scan: round", "round", rep.Round, "err", err)
 	}
+}
+
+// How well the scan has to know a device before a way in that opens there is news: two
+// weeks and a week's rounds, so that a PC that is on at weekends only is not the reason.
+const (
+	knownAfter  = 14 * 24 * time.Hour
+	knownRounds = 7
+)
+
+// markNew tells the rules which of a device's services are new there. The store decides,
+// because it remembers what was open before.
+func (e *Engine) markNew(ctx context.Context, deviceID string, facts []rules.Service) error {
+	all, err := e.Store.ServicesForDevice(ctx, deviceID)
+	if err != nil {
+		return err
+	}
+	for i := range facts {
+		for _, sv := range all {
+			if sv.Port == facts[i].Port && sv.GoneAt == nil {
+				facts[i].NewAt = sv.NewAt
+			}
+		}
+	}
+	return nil
 }
 
 // How long before a scan round a device may have been seen last and still count as

@@ -33,6 +33,10 @@ was ein Dienst jedem sagt: keine Anmeldung, kein Ausprobieren von Lücken, gedro
 ([ADR-0018](../adr/0018-service-scan.md)). Der Kunde sollte es vorher schriftlich haben; andere
 Sicherheitssoftware im Netz kann den Scan bemerken.
 
+Nach zwei Wochen weiß EX0, was an einem Gerät üblich ist. Steht dort danach zum ersten Mal SSH,
+Remotedesktop, eine Windows-Freigabe oder die Windows-Fernverwaltung offen, ist das ein Befund „Neuer
+Zugang“. Meist war es ein Techniker; dann quittieren.
+
 ## Außenansicht
 
 Wie sieht der Anschluss des Kunden aus dem Internet aus? Dafür braucht es einen **Außenposten**: eine

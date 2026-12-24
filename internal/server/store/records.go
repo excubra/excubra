@@ -303,6 +303,9 @@ type Service struct {
 	FirstSeen time.Time
 	LastSeen  time.Time
 	GoneAt    *time.Time
+	// NewAt is when it opened at a device that had long been asked without it. Set on the way
+	// in, it says "this would be news"; the store keeps it only where it is.
+	NewAt *time.Time
 }
 
 // ScanRound is one round a box ran over its site.

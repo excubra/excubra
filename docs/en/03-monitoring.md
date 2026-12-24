@@ -32,6 +32,10 @@ then asks known devices in its own network which services they offer. It only re
 anybody: no login, no trying of vulnerabilities, throttled ([ADR-0018](../adr/0018-service-scan.md)). The
 customer should have it in writing beforehand; other security software in the network may notice the scan.
 
+After two weeks EX0 knows what is usual at a device. When SSH, remote desktop, a Windows share or Windows
+remote management is open there for the first time after that, it is a finding, *Neuer Zugang* (new way in).
+Mostly it was a technician; acknowledge it then.
+
 ## Outside view
 
 What does the customer's line look like from the internet? That takes an **outpost**: a box outside the
