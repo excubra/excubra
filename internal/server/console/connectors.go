@@ -21,7 +21,7 @@ import (
 )
 
 // connectorLabels are the German names of the closed connector list.
-var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server"}
+var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server", wire.ConnectorVMware: "VMware"}
 
 // ConnectorLabel names a kind for people.
 func ConnectorLabel(kind string) string {
@@ -178,6 +178,20 @@ var kindOptions = []kindOption{
 				"proxmox-backup-manager acl update /remote RemoteAudit --auth-id 'ex0@pbs!ex0'",
 			},
 			Fields: []string{"token_id", "secret"}},
+	}},
+	// VMware: an account, because the API knows no token. The box refuses one that may
+	// do more than read, and stops after two wrong passwords (ADR-0041 §2, §3).
+	{Kind: wire.ConnectorVMware, Label: "VMware", Fields: []string{"user", "password"}, Modes: []kindMode{
+		{ID: "esxi", Label: "Einzelner ESXi-Host", Hint: "Auf dem Host als root ausführen (SSH). Der erste Befehl fragt nach dem neuen Passwort.",
+			Why: "Die Rolle »Read-only« sieht Host, Datastores und virtuelle Maschinen und kann nichts starten, ändern oder löschen. Ein Konto, das mehr darf, lehnt EX0 ab, root immer. Ohne SSH geht es im Host Client: Manage → Security & users → Users, danach Rechtsklick auf Host → Permissions, Rolle »Read-only«.",
+			Commands: []string{
+				"esxcli system account add -i ex0 -p -c",
+				"esxcli system permission set --id ex0 -r ReadOnly",
+			},
+			Fields: []string{"user", "password"}},
+		{ID: "vcenter", Label: "vCenter", Hint: "Im vSphere Client unter Administration → Users and Groups den Benutzer »ex0« in der Domäne vsphere.local anlegen. Dann unter Global Permissions hinzufügen: Rolle »Read-only«, »Propagate to children« an. Der Benutzer heißt hier ex0@vsphere.local.",
+			Why:    "Ein Konnektor am vCenter liest alle Hosts, die daran hängen; sie brauchen keinen eigenen. Die Rolle »Read-only« kann nichts starten, ändern oder löschen. Ein Konto, das mehr darf, lehnt EX0 ab.",
+			Fields: []string{"user", "password"}},
 	}},
 }
 

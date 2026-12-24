@@ -123,8 +123,8 @@ export default function DevicePage() {
             <CardHead title="Gerät" badge={<CopyId id={dev.ID} label="Kennung des Geräts" />} />
             <CardContent className="flex flex-col gap-3">
               {dev.Hostname && dev.Hostname !== dev.Name && <Fact k="Nennt sich">{dev.Hostname}</Fact>}
-              {dev.GuestRef?.startsWith("node/") && <Fact k="Proxmox-Knoten">{dev.GuestName}</Fact>}
-              {dev.GuestRef && !dev.GuestRef.startsWith("node/") && <Fact k="Gast">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Fact>}
+              {nodeOf(dev.GuestRef) && <Fact k={nodeOf(dev.GuestRef)!}>{dev.GuestName}</Fact>}
+              {dev.GuestRef && !nodeOf(dev.GuestRef) && <Fact k="Gast">{guestOf(dev.GuestRef)}{dev.GuestName && dev.GuestName !== dev.Name ? <span className="text-muted-foreground"> · {dev.GuestName}</span> : ""}{dev.GuestHost && <> · <Link className="underline underline-offset-2" to={`/devices/${dev.GuestHost}?tab=konnektor`}>{dev.GuestHostName || "Hypervisor"}</Link></>}</Fact>}
               <Fact k="Adresse" mono>{dev.IP || "–"}</Fact>
               {doors.length > 0 && <Fact k={doors.some((x) => x.reach === "internet") ? "Aus dem Internet erreichbar über" : "Von außen erreichbar über"}><ExposedBy doors={doors} /></Fact>}
               {!src && <Fact k="MAC" mono>{dev.MAC || "–"}</Fact>}
@@ -186,9 +186,15 @@ function Guard({ s }: { s: ServiceRow }) {
   return <span className="size-4 shrink-0" />
 }
 
-// guestOf reads "qemu/100@pve1" as a person says it: VM 100 on pve1.
+/** What to call the device a hypervisor's connector hangs on; nothing for a guest. */
+function nodeOf(ref?: string): string | undefined {
+  return ref?.startsWith("node/") ? "Proxmox-Knoten" : ref?.startsWith("esxi/") ? "ESXi-Host" : undefined
+}
+
+// guestOf reads "qemu/100@pve1" as a person says it: VM 100 on pve1. The number of a
+// VMware machine is one nobody ever sees there.
 function guestOf(ref: string): string {
-  const m = /^(qemu|lxc)\/(\d+)@(.*)$/.exec(ref)
+  const m = /^(qemu|lxc|vmware)\/(\d+)@(.*)$/.exec(ref)
   if (!m) return ref
-  return `${m[1] === "lxc" ? "Container" : "VM"} ${m[2]}${m[3] ? ` auf ${m[3]}` : ""}`
+  return `${m[1] === "lxc" ? "Container" : "VM"}${m[1] === "vmware" ? "" : ` ${m[2]}`}${m[3] ? ` auf ${m[3]}` : ""}`
 }

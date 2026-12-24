@@ -21,6 +21,7 @@ import { MetricChart } from "@/components/metric-chart"
 import { ProxmoxFacts } from "@/components/proxmox-facts"
 import { Forwards } from "@/components/forwards"
 import { PbsFacts } from "@/components/pbs-facts"
+import { VMwareFacts } from "@/components/vmware-facts"
 import { CopyBlock } from "@/components/copy"
 import { Waiting } from "@/components/waiting"
 import { get, post, type ConnectorView, type DeviceConnectors, type KindOption } from "@/lib/api"
@@ -95,7 +96,7 @@ function ConnectorCard({ c, d, deviceId, pending, onAct, onDone }: { c: Connecto
         {metrics.length > 0 && <div className="flex flex-wrap gap-2">{metrics.map(([k, v]) => <Badge key={k} variant="secondary" className="font-mono text-xs">{METRIC_LABEL[k](v)}</Badge>)}</div>}
         {metrics.length > 0 && <MetricChart connectorId={c.id} metrics={c.metrics} />}
         {c.forwards && <Forwards fw={c.forwards} />}
-        {c.kind === "proxmox" ? <ProxmoxFacts facts={c.facts} /> : c.kind === "pbs" ? <PbsFacts facts={c.facts} backups={c.backups} /> : <FactsView facts={c.facts} />}
+        {c.kind === "proxmox" ? <ProxmoxFacts facts={c.facts} /> : c.kind === "pbs" ? <PbsFacts facts={c.facts} backups={c.backups} /> : c.kind === "vmware" ? <VMwareFacts facts={c.facts} metrics={c.metrics} /> : <FactsView facts={c.facts} />}
         <Fold title="Zugang"><Fact k="Versiegelt">{c.sealedBy || "–"}, {fmtDateTime(c.sealedAt)}</Fact><Fact k="Zertifikat">{c.tlsFingerprint ? "bestätigt" : c.seenFingerprint ? "nicht bestätigt" : "–"}</Fact><Fact k="Siegelschlüssel"><SealFingerprint sealKey={d.sealKey} /></Fact></Fold>
       </CardContent>
     </Card>
@@ -183,8 +184,8 @@ function Cell({ v, k }: { v: unknown; k?: string }) {
 }
 
 const FIELD: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID", secret: "Geheimnis des Tokens" }
-const FIELD_HINT: Record<string, Record<string, string>> = { proxmox: { token_id: "benutzer@pve!name" }, pbs: { token_id: "ex0@pbs!ex0" } }
-const URL_HINT: Record<string, string> = { starface: "https://starface.kunde.example", proxmox: "https://192.168.1.10:8006", pbs: "https://192.168.1.20:8007" }
+const FIELD_HINT: Record<string, Record<string, string>> = { proxmox: { token_id: "benutzer@pve!name" }, pbs: { token_id: "ex0@pbs!ex0" }, vmware: { user: "ex0" } }
+const URL_HINT: Record<string, string> = { starface: "https://starface.kunde.example", proxmox: "https://192.168.1.10:8006", pbs: "https://192.168.1.20:8007", vmware: "https://192.168.1.30" }
 const EVERY = [["60", "1 min"], ["300", "5 min"], ["900", "15 min"], ["3600", "1 h"]]
 
 // ConnectDialog seals the credential in the browser and posts only the ciphertext.
@@ -198,6 +199,7 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
   const opt: KindOption | undefined = d.kinds.find((k) => k.kind === kind)
   const modes = opt?.modes ?? []
   const activeMode = modes.find((x) => x.id === mode) ?? modes[0]
+  const thing = opt?.fields.includes("password") ? "Konto" : "Token"
   const credFields = activeMode ? activeMode.fields : (opt?.fields ?? [])
   const filled = credFields.filter((f) => (fields[f] ?? "").trim() !== "")
   const complete = filled.length === credFields.length || (!!existing && filled.length === 0)
@@ -215,9 +217,9 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
         return r
       }}>
       {!existing && <div className="grid gap-2"><Label>Art</Label><ToggleGroup type="single" variant="outline" size="sm" className="flex-wrap" value={kind} onValueChange={(v) => { if (v) { setKind(v); setFields({}); setMode("") } }}>{d.kinds.map((k) => <ToggleGroupItem key={k.kind} value={k.kind}>{k.label}</ToggleGroupItem>)}</ToggleGroup></div>}
-      {modes.length > 1 && <div className="grid gap-2"><Label htmlFor="c-mode">Zugang</Label><Select value={activeMode?.id ?? ""} onValueChange={(v) => { setMode(v); setFields({}) }}><SelectTrigger id="c-mode" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{modes.map((x) => <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>)}</SelectContent></Select></div>}
-      {(activeMode?.hint || kind === "starface") && !existing && <p className="text-sm text-muted-foreground">{activeMode?.hint || "Ein Benutzer mit Administratorrecht."}{activeMode?.why && <Hint label="Was darf das Token?" className="ml-1.5 align-text-bottom">{activeMode.why}</Hint>}</p>}
-      {activeMode?.commands && !existing && <CopyBlock label="Token anlegen" value={activeMode.commands.join("\n")} />}
+      {modes.length > 1 && !existing && <div className="grid gap-2"><Label htmlFor="c-mode">Zugang</Label><Select value={activeMode?.id ?? ""} onValueChange={(v) => { setMode(v); setFields({}) }}><SelectTrigger id="c-mode" className="w-full"><SelectValue /></SelectTrigger><SelectContent>{modes.map((x) => <SelectItem key={x.id} value={x.id}>{x.label}</SelectItem>)}</SelectContent></Select></div>}
+      {(activeMode?.hint || kind === "starface") && !existing && <p className="text-sm text-muted-foreground">{activeMode?.hint || "Ein Benutzer mit Administratorrecht."}{activeMode?.why && <Hint label={`Was darf das ${thing}?`} className="ml-1.5 align-text-bottom">{activeMode.why}</Hint>}</p>}
+      {activeMode?.commands && !existing && <CopyBlock label={`${thing} anlegen`} value={activeMode.commands.join("\n")} />}
       {activeMode?.extra && !existing && <Fold title={activeMode.optional}><CopyBlock label="Zweite Rolle, für die Sync-Aufträge" value={activeMode.extra.join("\n")} /></Fold>}
       <div className="grid gap-2"><Label htmlFor="c-url">Adresse im Netz des Kunden</Label><Input id="c-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder={URL_HINT[kind] ?? "https://192.168.1.1"} className="font-mono" /></div>
       {credFields.map((f) => (
