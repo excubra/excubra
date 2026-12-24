@@ -1,0 +1,44 @@
+{{define "icon"}}<svg class="i" viewBox="0 0 24 24" aria-hidden="true">{{icon .}}</svg>{{end -}}
+{{define "sign"}}<span class="sign {{.Tone}}">{{template "icon" .Icon}}{{.Text}}</span>{{end -}}
+{{define "bars"}}<svg class="bars" viewBox="0 0 {{.Width}} 28" preserveAspectRatio="none" role="img" aria-label="{{.Label}}">{{range .Bars}}<rect class="{{.Class}}" x="{{.X}}" width="3" height="28"><title>{{.Title}}</title></rect>{{end}}</svg>{{end -}}
+{{define "contact"}}{{if or .Phone .Mail}}<div class="contact">{{if .Phone}}<a class="btn" href="{{tel .Phone}}">{{template "icon" "tel"}}{{.Phone}}</a>{{end}}{{if .Mail}}<a class="btn" href="mailto:{{.Mail}}">{{template "icon" "mail"}}{{.Mail}}</a>{{end}}</div>{{end}}{{end -}}
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>{{.Title}} · EX0</title>
+<link rel="stylesheet" href="/static/portal.css">
+<link rel="icon" type="image/svg+xml" href="/static/mark.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+</head>
+{{if .In}}<body>
+<a class="skip" href="#inhalt">Zum Inhalt</a>
+<header class="top">
+<a class="brand" href="/" aria-label="EX0, zur Übersicht">{{template "wordmark"}}</a>
+<span class="who">{{.Customer}}</span>
+<nav aria-label="Seiten">
+<a href="/"{{if or (eq .Nav "uebersicht") (eq .Nav "standort")}} aria-current="page"{{end}}>{{template "icon" "home"}}Übersicht</a>
+{{if .Reports}}<a href="/berichte"{{if eq .Nav "berichte"}} aria-current="page"{{end}}>{{template "icon" "report"}}Berichte</a>{{end}}
+<a href="/paket"{{if eq .Nav "paket"}} aria-current="page"{{end}}>{{template "icon" "package"}}Paket</a>
+<a href="/konto"{{if eq .Nav "konto"}} aria-current="page"{{end}}>{{template "icon" "user"}}Zugang</a>
+</nav>
+</header>
+<main id="inhalt">
+{{template "main" .}}
+</main>
+<footer>
+{{if .AsOf}}<span class="asof{{if .Stale}} old{{end}}">{{template "icon" "clock"}}Stand {{.AsOf}}<a href="">{{template "icon" "refresh"}}Aktualisieren</a></span>{{end}}
+{{with .Operator}}{{if .Name}}<span>{{.Name}}</span>{{end}}{{template "contact" .}}{{end}}
+</footer>
+</body>{{else}}<body class="door">
+<main id="inhalt">
+<div class="logo">{{template "wordmark"}}{{with .Operator.Name}}<span>{{.}}</span>{{end}}</div>
+{{template "main" .}}
+</main>
+</body>{{end}}
+</html>
+
+{{define "wordmark"}}<svg class="wordmark" viewBox="0 0 222 100" role="img" aria-label="EX0"><path class="ink" d="M0 0h56v17h-56zM0 41.5h56v17h-56zM0 83h56v17h-56z"/><path class="ink" d="M65 0h19.52L141 100h-19.52zM121.48 0h19.52L84.52 100h-19.52z"/><path class="zero" fill-rule="evenodd" d="M162 0h48a12 12 0 0 1 12 12v76a12 12 0 0 1 -12 12h-48a12 12 0 0 1 -12 -12v-76a12 12 0 0 1 12 -12zM190.61 24L164.61 76h16.77L207.39 24z"/></svg>{{end}}

@@ -1,0 +1,37 @@
+{{define "main"}}{{with .Data}}
+{{if ne .Step "gone"}}<ol class="steps" aria-label="Schritte">
+<li{{if eq .Step "start"}} aria-current="step"{{else}} class="done"{{end}}>{{template "icon" "mail"}}<span>Einladung</span></li>
+<li{{if eq .Step "password"}} aria-current="step"{{else if eq .Step "app"}} class="done"{{end}}>{{template "icon" "key"}}<span>Kennwort</span></li>
+<li{{if eq .Step "app"}} aria-current="step"{{end}}>{{template "icon" "mob"}}<span>Handy</span></li>
+</ol>{{end}}
+{{if eq .Step "start"}}
+<h1>Willkommen</h1>
+<p>Ihr Netz auf einen Blick. In zwei Schritten ist Ihr Zugang fertig.</p>
+<form method="post" action="/einladung"><input type="hidden" name="code" value="{{.Code}}"><button class="btn main">Zugang einrichten{{template "icon" "right"}}</button></form>
+{{else if eq .Step "password"}}
+<h1>Hallo {{.Name}}</h1>
+{{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
+<form method="post" action="/einladung/kennwort">
+<label>Mailadresse<input type="email" name="mail" value="{{.Mail}}" autocomplete="username" readonly></label>
+<label>Kennwort <small>mindestens {{.MinLen}} Zeichen</small><input type="password" name="new" minlength="{{.MinLen}}" autocomplete="new-password" required autofocus></label>
+<label>Noch einmal<input type="password" name="again" minlength="{{.MinLen}}" autocomplete="new-password" required></label>
+<button class="btn main">Weiter{{template "icon" "right"}}</button>
+</form>
+{{else if eq .Step "app"}}
+<h1>Mit dem Handy verbinden</h1>
+<p>Mit einer Authenticator-App scannen. Danach zeigt sie bei jeder Anmeldung einen Code.</p>
+{{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
+{{if .QR}}<svg class="qr" viewBox="0 0 {{.QRSize}} {{.QRSize}}" role="img" aria-label="QR-Code für die App"><path d="{{.QR}}"/></svg>{{end}}
+<details><summary>Kein Scannen möglich?</summary><p>Diesen Schlüssel in der App eintippen:</p><code>{{.Secret}}</code></details>
+<form method="post" action="/einladung/app">
+<label>Code aus der App<input class="code" type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" required></label>
+<button class="btn main">{{template "icon" "check"}}Fertig</button>
+</form>
+{{else}}
+<h1>Das ging nicht</h1>
+<p class="wrong" role="alert">{{template "icon" "alert"}}{{.Error}}</p>
+<p class="aside"><a href="/anmelden">Schon eingerichtet? Zur Anmeldung{{template "icon" "right"}}</a></p>
+{{end}}
+{{end}}
+{{if eq .Data.Step "gone"}}{{template "contact" .Operator}}{{end}}
+{{end}}

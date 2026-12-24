@@ -1,0 +1,21 @@
+{{define "main"}}{{with .Data}}
+{{if eq .Step "password"}}
+<h1>Anmelden</h1>
+{{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
+<form method="post" action="/anmelden">
+<label>Mailadresse<input type="email" name="mail" value="{{.Mail}}" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required{{if not .Mail}} autofocus{{end}}></label>
+<label>Kennwort<input type="password" name="password" autocomplete="current-password" required{{if .Mail}} autofocus{{end}}></label>
+<button class="btn main">Weiter{{template "icon" "right"}}</button>
+</form>
+{{else}}
+<h1>Code aus der App</h1>
+{{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
+<form method="post" action="/anmelden/code">
+<label>Sechs Ziffern<input class="code" type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" required autofocus></label>
+<button class="btn main">{{template "icon" "check"}}Anmelden</button>
+</form>
+<p class="aside"><a href="/anmelden">{{template "icon" "left"}}Zurück</a></p>
+{{end}}
+{{end}}
+{{if or .Operator.Phone .Operator.Mail}}<div class="help"><p>Kennwort vergessen oder neues Handy?</p>{{template "contact" .Operator}}</div>{{end}}
+{{end}}

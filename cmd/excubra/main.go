@@ -1,5 +1,6 @@
 // Command excubra is the single binary of EX0: `excubra agent` runs on the box,
-// `excubra server` in the centre. Subcommand dispatch only — no logic lives here.
+// `excubra server` in the centre, `excubra portal` where customers look. Subcommand
+// dispatch only — no logic lives here.
 package main
 
 import (
@@ -8,6 +9,7 @@ import (
 	"os"
 
 	"github.com/excubra/excubra/internal/agent"
+	"github.com/excubra/excubra/internal/portal"
 	"github.com/excubra/excubra/internal/server"
 	"github.com/excubra/excubra/internal/version"
 )
@@ -17,6 +19,7 @@ const usage = `excubra — EX0 (Excubra Zero)
 usage:
   excubra agent  [enroll|run|selftest|forward] [flags]   the box-side agent
   excubra server [run|user|key|backup|prune]     the central server
+  excubra portal [run]                            the page the customers look at
   excubra version
 `
 
@@ -31,6 +34,8 @@ func main() {
 		err = agent.Main(os.Args[2:])
 	case "server":
 		err = server.Main(os.Args[2:])
+	case "portal":
+		err = portal.Main(os.Args[2:])
 	case "version", "-v", "--version":
 		fmt.Println(version.String())
 	case "help", "-h", "--help":

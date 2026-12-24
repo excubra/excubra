@@ -1,0 +1,5 @@
+{{define "main"}}
+<h1>Berichte</h1>
+{{if .Data}}<ul class="cards one">{{range .Data}}<li>{{template "report" .}}</li>{{end}}</ul>
+{{else}}<p class="empty">{{template "icon" "hourglass"}}Der erste Bericht kommt nach dem ersten vollen Monat.</p>{{end}}
+{{end}}

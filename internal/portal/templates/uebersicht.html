@@ -1,0 +1,39 @@
+{{define "main"}}{{with .Data}}
+<section class="hero {{.Sign.Tone}}">
+<span class="badge">{{template "icon" .Sign.Icon}}</span>
+<div><h1>{{.Sign.Text}}</h1><p>{{.Lead}}</p></div>
+</section>
+{{if .Sites}}
+<ul class="figures">
+<li><b>{{if .Measured}}{{pct .Up}}{{else}}–{{end}}</b><span>erreichbar in 90 Tagen</span></li>
+<li><b>{{.Systems}}</b><span>Systeme überwacht</span></li>
+{{if .Devices}}<li><b>{{.Devices}}</b><span>Geräte im Netz</span></li>{{end}}
+{{if .Signals.Shown}}<li><b>{{.Signals.N}}</b><span>Angriffssignale in 30 Tagen</span></li>{{end}}
+</ul>
+<h2>{{if .SeveralAt}}Standorte{{else}}Standort{{end}}</h2>
+<ul class="cards">
+{{range .Sites}}<li><a class="card" href="/standort/{{.ID}}">
+<div class="row"><strong>{{.Name}}</strong>{{template "sign" .Sign}}</div>
+{{if .Systems}}{{template "bars" .Bars}}
+<div class="row small"><span>{{many .Systems "System" "Systeme"}}{{with .Detail}} · {{.}}{{end}}</span><span>{{if .Measured}}{{pct .Up}}{{end}}</span></div>
+{{else}}<div class="row small"><span>Noch keine Systeme überwacht{{with .Detail}} · {{.}}{{end}}</span></div>{{end}}
+</a></li>{{end}}
+</ul>
+<div class="two">
+<section>
+<h2>Letzte Ausfälle</h2>
+{{template "outages" .Outages}}
+</section>
+<div>
+{{if .Points.Shown}}<section>
+<h2>Vorsorge</h2>
+<div class="card points">{{if .Points.N}}<span class="badge calm">{{template "icon" "points"}}</span><div><strong>{{many .Points.N "Punkt offen" "Punkte offen"}}</strong><p>Wir gehen sie mit Ihnen durch.</p></div>{{else}}<span class="badge ok">{{template "icon" "check"}}</span><div><strong>Nichts offen</strong></div>{{end}}</div>
+</section>{{end}}
+{{with .Report}}<section>
+<h2>Bericht</h2>
+{{template "report" .}}
+</section>{{end}}
+</div>
+</div>
+{{end}}
+{{end}}{{end}}

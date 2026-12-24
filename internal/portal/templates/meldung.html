@@ -1,0 +1,5 @@
+{{define "main"}}{{with .Data}}
+<h1>{{.Title}}</h1>
+<p>{{.Text}}</p>
+<p class="aside"><a href="/">Zur Übersicht{{template "icon" "right"}}</a></p>
+{{end}}{{end}}

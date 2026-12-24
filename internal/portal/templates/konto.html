@@ -1,0 +1,19 @@
+{{define "main"}}{{$csrf := .CSRF}}{{with .Data}}
+<div class="head"><h1>{{.Name}}</h1><span class="soft">{{.Mail}}</span></div>
+{{with .Done}}<p class="right" role="status">{{template "icon" "check"}}{{.}}</p>{{end}}
+{{with .Error}}<p class="wrong" role="alert">{{template "icon" "alert"}}{{.}}</p>{{end}}
+<div class="account">
+<details class="card"{{if .Error}} open{{end}}><summary><span class="name">{{template "icon" "key"}}<strong>Kennwort ändern</strong></span></summary>
+<form method="post" action="/konto/kennwort">
+<input type="hidden" name="csrf" value="{{$csrf}}">
+<input class="gone" type="email" name="mail" value="{{.Mail}}" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+<label>Bisheriges Kennwort<input type="password" name="old" autocomplete="current-password" required></label>
+<label>Neues Kennwort <small>mindestens {{.MinLen}} Zeichen</small><input type="password" name="new" minlength="{{.MinLen}}" autocomplete="new-password" required></label>
+<label>Noch einmal<input type="password" name="again" minlength="{{.MinLen}}" autocomplete="new-password" required></label>
+<label>Code aus der App<input class="code" type="text" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" required></label>
+<button class="btn main">Speichern</button>
+</form></details>
+<form class="card flat" method="post" action="/konto/andere-geraete"><input type="hidden" name="csrf" value="{{$csrf}}"><span class="name">{{template "icon" "mob"}}<strong>Andere Geräte</strong></span><button class="btn">Abmelden</button></form>
+<form class="card flat" method="post" action="/abmelden"><input type="hidden" name="csrf" value="{{$csrf}}"><span class="name">{{template "icon" "out"}}<strong>Dieses Gerät</strong></span><button class="btn">Abmelden</button></form>
+</div>
+{{end}}{{end}}

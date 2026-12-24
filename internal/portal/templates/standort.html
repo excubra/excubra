@@ -1,0 +1,32 @@
+{{define "main"}}{{with .Data}}
+<p class="aside"><a href="/">{{template "icon" "left"}}Übersicht</a></p>
+<div class="head"><h1>{{.Name}}</h1>{{template "sign" .Sign}}{{with .Detail}}<span class="soft">{{.}}</span>{{end}}</div>
+<section>
+<h2>Systeme</h2>
+{{if .List}}<ul class="list">
+{{range .List}}<li>
+<div class="row"><span class="name">{{template "icon" .Kind}}<strong>{{.Name}}</strong></span>{{template "sign" .Sign}}</div>
+{{template "bars" .Bars}}
+<div class="row small"><span>{{if .Since}}{{.Since}}{{else}}{{.Bars.Label}}{{end}}{{with .Hours}} · {{.}}{{end}}</span><span>{{if .Seen}}{{pct .Up}}{{end}}</span></div>
+</li>{{end}}
+</ul>
+<p class="legend"><span class="ok">lief</span><span class="short">kurz weg</span><span class="long">länger als 1 Stunde</span><span class="none">nicht gemessen</span><span class="end">90 Tage bis heute</span></p>
+{{else}}<p class="empty">{{template "icon" "hourglass"}}Hier wird noch nichts überwacht.</p>{{end}}
+</section>
+<section>
+<h2>Ausfälle</h2>
+{{template "outages" .Outages}}
+</section>
+{{if .Silences}}<section>
+<h2>Verbindung zu EX0 unterbrochen</h2>
+{{template "outages" .Silences}}
+</section>{{end}}
+{{if .Devices}}<section>
+<h2>Geräte <small>{{.Devices}}</small></h2>
+<div class="kinds">
+{{range .Kinds}}<details class="card"><summary><span class="name">{{template "icon" .Kind}}<strong>{{kind .Kind}}</strong></span><span class="soft">{{len .Devices}}</span></summary>
+<ul>{{range .Devices}}<li><span>{{.Name}}</span>{{if and .Vendor (ne .Vendor .Name)}}<span class="soft">{{.Vendor}}</span>{{end}}</li>{{end}}</ul></details>{{end}}
+{{if .Mobile}}<div class="card flat"><span class="name">{{template "icon" "mob"}}<strong>Handys und Tablets</strong></span><span class="soft">{{.Mobile}}</span></div>{{end}}
+</div>
+</section>{{end}}
+{{end}}{{end}}

@@ -29,7 +29,8 @@ long, what do I have, what did I book.
 3. **What is in the extract** is decided in one place, `internal/server/portal`:
    - the customer's name, the package they booked and which of its functions run;
    - per site: whether it runs, watched systems with their state and the last 90 days, by
-     day; outages with begin and end; the devices by name, kind and maker;
+     day; outages with begin and end; the devices by name, kind and maker. Phones and
+     tablets belong to people: the page says how many there are, not whose;
    - the monthly reports of the last twelve months;
    - of findings and attack signals **only the number**.
 
@@ -48,7 +49,8 @@ long, what do I have, what did I book.
    once. The person chooses a password and sets up a second factor on the portal; both exist
    only there. Inviting somebody again ends the old password, the second factor and every
    session. Withdrawing an account does the same with the next message. An account belongs
-   to one customer.
+   to one customer. A portal that has forgotten a password (it lost its data) says so, and the
+   console shows the account as one to invite again.
 
 6. **Guessing.** The portal stands in the open, so a lock that anybody can trigger would lock
    customers out. Tries are counted by address, and by account for browsers that have never

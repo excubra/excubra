@@ -186,11 +186,11 @@ func inventory(devices []store.Device, kinds, watched map[string]string) (out []
 		if d.External || d.Ignored || d.GoneAt != nil {
 			continue
 		}
-		switch {
-		case kind == "mob":
+		switch kind {
+		case "mob":
 			mobile++
 			continue
-		case kind == "box":
+		case "box":
 			out = append(out, portalwire.Device{Name: report.NoName, Kind: kind})
 			continue
 		}
