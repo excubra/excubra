@@ -1,16 +1,14 @@
 package server
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/envfile"
 	"github.com/excubra/excubra/internal/server/operator"
 	"github.com/excubra/excubra/internal/server/ownnet"
 )
@@ -56,32 +54,9 @@ const DefaultEnvFile = "/etc/excubra/server.env"
 // LoadConfig builds the configuration from an optional env file and the process
 // environment; the environment wins over the file.
 func LoadConfig(envFile string, getenv func(string) string) (Config, error) {
-	values := map[string]string{}
-	path := envFile
-	if path == "" {
-		if _, err := os.Stat(DefaultEnvFile); err == nil {
-			path = DefaultEnvFile
-		}
-	}
-	if path != "" {
-		f, err := os.Open(path)
-		if err != nil {
-			return Config{}, fmt.Errorf("config: %w", err)
-		}
-		values, err = ParseEnvFile(f)
-		_ = f.Close()
-		if err != nil {
-			return Config{}, fmt.Errorf("config: %s: %w", path, err)
-		}
-	}
-	get := func(key, def string) string {
-		if v := getenv(key); v != "" {
-			return v
-		}
-		if v, ok := values[key]; ok && v != "" {
-			return v
-		}
-		return def
+	get, err := envfile.Load(envFile, DefaultEnvFile, getenv)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
 	}
 	c := Config{
 		DataDir:          get("EXCUBRA_DATA_DIR", "/var/lib/excubra"),
@@ -107,40 +82,6 @@ func LoadConfig(envFile string, getenv func(string) string) (Config, error) {
 		Operator:         get("EXCUBRA_OPERATOR", ""),
 	}
 	return c, c.Validate()
-}
-
-// ParseEnvFile reads KEY=value lines (systemd EnvironmentFile style): blank lines
-// and # comments are skipped, an optional "export " prefix and surrounding single
-// or double quotes are stripped.
-func ParseEnvFile(r io.Reader) (map[string]string, error) {
-	out := map[string]string{}
-	sc := bufio.NewScanner(r)
-	line := 0
-	for sc.Scan() {
-		line++
-		s := strings.TrimSpace(sc.Text())
-		if s == "" || strings.HasPrefix(s, "#") {
-			continue
-		}
-		s = strings.TrimPrefix(s, "export ")
-		k, v, ok := strings.Cut(s, "=")
-		if !ok {
-			return nil, fmt.Errorf("line %d: expected KEY=value", line)
-		}
-		k = strings.TrimSpace(k)
-		if k == "" || strings.ContainsAny(k, " \t") {
-			return nil, fmt.Errorf("line %d: bad key", line)
-		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
-			v = v[1 : len(v)-1]
-		}
-		out[k] = v
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // Validate refuses configurations that would expose the console or cannot work.
