@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,13 @@ type alarmView struct {
 	Mail       alarmMailView    `json:"mail"`
 	Life       alarm.Life       `json:"life"`
 	Recipients []alarmRecipient `json:"recipients"`
+	Tenants    []alarmTenant    `json:"tenants"` // to choose from
+	Nobody     []string         `json:"nobody"`  // customers nobody hears about, once anybody hears about any
+}
+
+type alarmTenant struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type alarmMailView struct {
@@ -37,6 +45,7 @@ type alarmRecipient struct {
 	Address      string     `json:"address"`
 	Enabled      bool       `json:"enabled"`
 	Hours        hours.Week `json:"hours"`
+	Tenants      []string   `json:"tenants"` // ids, empty for every customer
 	HasToken     bool       `json:"hasToken"`
 	LastOK       *time.Time `json:"lastOk"`
 	FailingSince *time.Time `json:"failingSince"`
@@ -59,7 +68,7 @@ func (s *Server) apiAlarmSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) alarmView(ctx context.Context) (alarmView, error) {
-	v := alarmView{Available: true, Recipients: []alarmRecipient{}}
+	v := alarmView{Available: true, Recipients: []alarmRecipient{}, Tenants: []alarmTenant{}, Nobody: []string{}}
 	var err error
 	if v.Settings, err = s.Alarm.Settings(ctx); err != nil {
 		return v, err
@@ -79,8 +88,19 @@ func (s *Server) alarmView(ctx context.Context) (alarmView, error) {
 		if err != nil {
 			return v, err
 		}
-		v.Recipients = append(v.Recipients, alarmRecipient{ID: r.ID, Name: r.Name, Channel: r.Channel, Address: r.Address, Enabled: r.Enabled, Hours: r.Hours,
+		v.Recipients = append(v.Recipients, alarmRecipient{ID: r.ID, Name: r.Name, Channel: r.Channel, Address: r.Address, Enabled: r.Enabled, Hours: r.Hours, Tenants: r.Tenants,
 			HasToken: token != "", LastOK: r.LastOKAt, FailingSince: r.FailingSince, Error: r.LastError, ErrorAt: r.LastErrorAt, GaveUpAt: r.GaveUpAt})
+	}
+	ts, err := s.Store.Tenants(ctx)
+	if err != nil {
+		return v, err
+	}
+	anybody := slices.ContainsFunc(rs, func(r store.AlarmRecipient) bool { return r.Enabled })
+	for _, t := range ts {
+		v.Tenants = append(v.Tenants, alarmTenant{ID: t.ID, Name: t.Name})
+		if anybody && !slices.ContainsFunc(rs, func(r store.AlarmRecipient) bool { return r.Enabled && r.HearsOf(t.ID) }) {
+			v.Nobody = append(v.Nobody, t.Name)
+		}
 	}
 	return v, nil
 }
@@ -166,6 +186,15 @@ func (s *Server) alarmLifeSave(w http.ResponseWriter, r *http.Request) {
 func (s *Server) alarmRecipientSave(w http.ResponseWriter, r *http.Request) {
 	in := alarm.Input{ID: r.PathValue("id"), Name: r.PostForm.Get("name"), Channel: r.PostForm.Get("channel"), Address: r.PostForm.Get("address"),
 		Token: r.PostForm.Get("token"), NoToken: r.PostForm.Get("no_token") == "1"}
+	for id := range strings.SplitSeq(r.PostForm.Get("tenants"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			in.Tenants = append(in.Tenants, id)
+		}
+	}
+	if r.PostForm.Get("reach") == "some" && len(in.Tenants) == 0 {
+		s.flashErr(w, r, "Bitte mindestens einen Kunden auswählen.", "/settings")
+		return
+	}
 	var err error
 	if in.Hours, err = hours.Parse(r.PostForm.Get("hours")); err != nil {
 		s.flashErr(w, r, badHours, "/settings")
@@ -179,6 +208,9 @@ func (s *Server) alarmRecipientSave(w http.ResponseWriter, r *http.Request) {
 	summary := recipientText(rcp)
 	if len(rcp.Hours) > 0 {
 		summary += ", " + rcp.Hours.Text()
+	}
+	if len(rcp.Tenants) > 0 {
+		summary += ", nur " + strings.Join(rcp.Tenants, " ")
 	}
 	s.alarmDone(w, r, err, action, rcp.ID, summary, msg)
 }

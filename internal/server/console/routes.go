@@ -195,6 +195,7 @@ func (s *Server) routes() []route {
 		{"POST /api/sites/{id}/scan", admin, s.siteScanSet},
 		{"POST /api/sites/{id}/outside", admin, s.siteOutsideSet},
 		{"POST /api/sites/{id}/canary", admin, s.siteCanarySet},
+		{"POST /api/sites/{id}/newdevice", admin, s.siteNewDeviceSet},
 		{"POST /api/sites/{id}/dns", admin, s.siteDNSSet},
 		{"POST /api/sites/{id}/syslog", admin, s.siteSyslogSet},
 		{"POST /api/tenants/{id}/syslog", admin, s.tenantSyslogSet},

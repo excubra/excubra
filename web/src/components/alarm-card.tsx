@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { AppWindow, BellRing, Clock, HeartPulse, Mail, MoreHorizontal, Pencil, Plus, Send, ShieldAlert, Smartphone, Trash2, Unplug, WifiOff } from "lucide-react"
+import { AppWindow, BellOff, BellRing, Building2, Clock, HeartPulse, Mail, MoreHorizontal, Pencil, Plus, Send, ShieldAlert, Smartphone, Trash2, Unplug, WifiOff } from "lucide-react"
 import { CardHead } from "@/components/card-head"
 import { Ago } from "@/components/clock"
 import { Confirm } from "@/components/confirm"
@@ -44,11 +44,12 @@ export function AlarmCard({ d, onSaved }: { d: On; onSaved: () => void }) {
     <Card className={failing || noServer || d.life.failingSince ? "ring-destructive/40" : ""}>
       <CardHead icon={BellRing} title="Alarm" badge={!on.length ? <Badge variant="secondary">aus</Badge> : noServer ? <StateBadge cls="bad" label="Mailserver fehlt" /> : failing ? <StateBadge cls="bad" label="kommt nicht an" /> : <StateBadge cls="ok" label="an" />}
         hint="Fällt etwas aus, schreibt EX0 diesen Menschen direkt, auch wenn das CRM selbst ausfällt: einmal, wenn es weg ist, und einmal, wenn es wieder da ist."
-        action={<RecipientDialog noServer={!d.mail.host} onSaved={onSaved} trigger={<Button size="sm" variant={d.recipients.length ? "outline" : "default"}><Plus />Empfänger</Button>} />} />
+        action={<RecipientDialog noServer={!d.mail.host} tenants={d.tenants} onSaved={onSaved} trigger={<Button size="sm" variant={d.recipients.length ? "outline" : "default"}><Plus />Empfänger</Button>} />} />
       <CardContent className="grid gap-4">
         {d.recipients.length > 0
-          ? <ul className="grid grid-cols-1 gap-2 @4xl/main:grid-cols-2">{d.recipients.map((r) => <Recipient key={r.id} r={r} noServer={!d.mail.host} onSaved={onSaved} />)}</ul>
+          ? <ul className="grid grid-cols-1 gap-2 @4xl/main:grid-cols-2">{d.recipients.map((r) => <Recipient key={r.id} r={r} noServer={!d.mail.host} tenants={d.tenants} onSaved={onSaved} />)}</ul>
           : <p className="text-sm text-muted-foreground">Noch bekommt niemand einen Alarm.</p>}
+        {d.nobody.length > 0 && <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400"><BellOff className="mt-0.5 size-4 shrink-0" /><span>Niemand hört von {d.nobody.slice(0, 3).join(", ")}{d.nobody.length > 3 && ` und ${d.nobody.length - 3} weiteren`}</span></p>}
         <div className="grid gap-x-6 gap-y-4 border-t pt-4 @3xl/main:grid-cols-3">
           <What s={d.settings} onSaved={onSaved} />
           <MailServer m={d.mail} needed={noServer} onSaved={onSaved} />
@@ -61,9 +62,17 @@ export function AlarmCard({ d, onSaved }: { d: On; onSaved: () => void }) {
 
 // ---- who ------------------------------------------------------------------------------
 
-const form = (r: AlarmRecipient, more?: Record<string, string>) => ({ name: r.name, channel: r.channel, address: r.address, hours: r.hours?.length ? JSON.stringify(r.hours) : "", ...more })
+const form = (r: AlarmRecipient, more?: Record<string, string>) => ({ name: r.name, channel: r.channel, address: r.address, hours: r.hours?.length ? JSON.stringify(r.hours) : "", tenants: (r.tenants ?? []).join(","), ...more })
 
-function Recipient({ r, noServer, onSaved }: { r: AlarmRecipient; noServer: boolean; onSaved: () => void }) {
+type Tenants = On["tenants"]
+
+/** Which customers somebody hears about, in a few words. */
+const reachText = (ids: string[], all: Tenants) => {
+  const names = ids.map((id) => all.find((t) => t.id === id)?.name ?? id)
+  return names.length > 2 ? `${names.length} Kunden` : names.join(", ")
+}
+
+function Recipient({ r, noServer, tenants, onSaved }: { r: AlarmRecipient; noServer: boolean; tenants: Tenants; onSaved: () => void }) {
   const [dialog, setDialog] = useState<"edit" | "hours" | "delete" | null>(null)
   const run = useRun(onSaved), test = useRun(onSaved)
   const path = `/api/alarm/recipients/${r.id}`
@@ -77,6 +86,7 @@ function Recipient({ r, noServer, onSaved }: { r: AlarmRecipient; noServer: bool
       <div className={cn("min-w-0 flex-1", !r.enabled && "opacity-60")}>
         <div className="truncate font-medium">{r.name}</div>
         <div className="truncate text-xs text-muted-foreground" title={r.address}>{r.address}</div>
+        {r.tenants?.length ? <div className="flex gap-1 text-xs text-muted-foreground"><Building2 className="mt-0.5 size-3 shrink-0" /><span>nur {reachText(r.tenants, tenants)}</span></div> : null}
         {r.hours?.length ? <div className="flex gap-1 text-xs text-muted-foreground"><Clock className="mt-0.5 size-3 shrink-0" /><span>{weekText(r.hours)}</span></div> : null}
         {!r.failingSince && <div className="text-xs text-muted-foreground">{r.lastOk ? <>Angekommen <Ago t={r.lastOk} /></> : "Noch nichts geschickt"}</div>}
       </div>
@@ -92,22 +102,22 @@ function Recipient({ r, noServer, onSaved }: { r: AlarmRecipient; noServer: bool
         </DropdownMenuContent>
       </DropdownMenu>
       {r.failingSince && <p className="basis-full text-xs text-destructive">{r.gaveUpAt ? "Aufgegeben" : "Nicht angekommen"} <Ago t={r.gaveUpAt ?? r.errorAt} />: {r.error}</p>}
-      {dialog === "edit" && <RecipientDialog r={r} noServer={noServer} open onOpenChange={close} onSaved={onSaved} />}
+      {dialog === "edit" && <RecipientDialog r={r} noServer={noServer} tenants={tenants} open onOpenChange={close} onSaved={onSaved} />}
       {dialog === "hours" && <HoursDialog kind="reach" name={r.name} week={r.hours} open onOpenChange={close} save={async (hours) => { const x = await post(path, form(r, { hours })); onSaved(); return x }} />}
       <Confirm open={dialog === "delete"} onOpenChange={close} title={`„${r.name}“ löschen?`} action="Löschen" onConfirm={() => run.mutate({ path: `${path}/delete` })}>Diese Adresse bekommt keine Alarme mehr.</Confirm>
     </li>
   )
 }
 
-function RecipientDialog({ r, noServer, trigger, open, onOpenChange, onSaved }: { r?: AlarmRecipient; noServer: boolean; trigger?: ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void; onSaved: () => void }) {
-  const fresh = () => ({ name: r?.name ?? "", channel: r?.channel ?? "ntfy" as AlarmRecipient["channel"], ntfy: r?.channel === "ntfy" ? r.address : "", mail: r?.channel === "mail" ? r.address : "", token: "" })
+function RecipientDialog({ r, noServer, tenants, trigger, open, onOpenChange, onSaved }: { r?: AlarmRecipient; noServer: boolean; tenants: Tenants; trigger?: ReactNode; open?: boolean; onOpenChange?: (o: boolean) => void; onSaved: () => void }) {
+  const fresh = () => ({ name: r?.name ?? "", channel: r?.channel ?? "ntfy" as AlarmRecipient["channel"], ntfy: r?.channel === "ntfy" ? r.address : "", mail: r?.channel === "mail" ? r.address : "", token: "", some: !!r?.tenants?.length, only: r?.tenants ?? [] as string[] })
   const [v, setV] = useState(fresh)
   const run = useRun(() => { onSaved(); onOpenChange?.(false) })
   const path = r ? `/api/alarm/recipients/${r.id}` : "/api/alarm/recipients"
   const stored = !!r?.hasToken && v.channel === "ntfy"
   return (
-    <FormDialog trigger={trigger} open={open} onOpenChange={onOpenChange} title={r ? r.name : "Neuer Empfänger"} submit="Speichern" ready={!!v.name.trim() && !!v[v.channel].trim()} onOpen={() => setV(fresh())}
-      onSubmit={async () => { const x = await post(path, { name: v.name, channel: v.channel, address: v[v.channel], token: v.channel === "ntfy" ? v.token : "", hours: r?.hours?.length ? JSON.stringify(r.hours) : "" }); onSaved(); return x }}>
+    <FormDialog trigger={trigger} open={open} onOpenChange={onOpenChange} title={r ? r.name : "Neuer Empfänger"} submit="Speichern" ready={!!v.name.trim() && !!v[v.channel].trim() && (!v.some || v.only.length > 0)} onOpen={() => setV(fresh())}
+      onSubmit={async () => { const x = await post(path, { name: v.name, channel: v.channel, address: v[v.channel], token: v.channel === "ntfy" ? v.token : "", hours: r?.hours?.length ? JSON.stringify(r.hours) : "", reach: v.some ? "some" : "all", tenants: v.some ? v.only.join(",") : "" }); onSaved(); return x }}>
       <ToggleGroup type="single" variant="outline" size="sm" value={v.channel} onValueChange={(x) => x && setV({ ...v, channel: x as AlarmRecipient["channel"] })} aria-label="Weg">
         {(["ntfy", "mail"] as const).map((k) => { const I = CHANNEL[k].icon; return <ToggleGroupItem key={k} value={k}><I />{CHANNEL[k].label}</ToggleGroupItem> })}
       </ToggleGroup>
@@ -120,6 +130,13 @@ function RecipientDialog({ r, noServer, trigger, open, onOpenChange, onSaved }: 
         <Field id="al-mail" label="Mailadresse"><Input id="al-mail" type="email" inputMode="email" autoComplete="off" spellCheck={false} value={v.mail} onChange={(e) => setV({ ...v, mail: e.target.value })} placeholder="bereitschaft@muster.example" /></Field>
         {noServer && <p className="text-sm text-muted-foreground">Danach noch den Mailserver einrichten.</p>}
       </>}
+      {(tenants.length > 1 || v.some) && <div className="grid gap-2">
+        <Label>Kunden</Label>
+        <ToggleGroup type="single" variant="outline" size="sm" value={v.some ? "some" : "all"} onValueChange={(x) => x && setV({ ...v, some: x === "some" })} aria-label="Kunden"><ToggleGroupItem value="all">Alle</ToggleGroupItem><ToggleGroupItem value="some">Nur bestimmte</ToggleGroupItem></ToggleGroup>
+        {v.some && <div className="grid max-h-52 gap-0.5 overflow-y-auto rounded-lg border p-1.5">{tenants.map((t) => (
+          <Label key={t.id} className="flex min-h-9 items-center gap-3 rounded-md px-2 font-normal hover:bg-muted/60"><Building2 className="size-4 text-muted-foreground" /><span className="min-w-0 truncate">{t.name}</span><Switch className="ml-auto" checked={v.only.includes(t.id)} onCheckedChange={(on) => setV({ ...v, only: on ? [...v.only, t.id] : v.only.filter((x) => x !== t.id) })} /></Label>
+        ))}</div>}
+      </div>}
     </FormDialog>
   )
 }

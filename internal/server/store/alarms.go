@@ -3,7 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/excubra/excubra/internal/server/hours"
@@ -19,6 +21,7 @@ type AlarmRecipient struct {
 	Address    string // a mail address, or the URL of an ntfy topic
 	Enabled    bool
 	Hours      hours.Week // when they want to hear; empty = always
+	Tenants    []string   // the customers they hear about; empty = all of them
 	CreatedAt  time.Time
 	ActiveFrom time.Time // what was reported before is not theirs
 	// what became of the last messages
@@ -27,6 +30,11 @@ type AlarmRecipient struct {
 	LastError    string
 	LastErrorAt  *time.Time
 	GaveUpAt     *time.Time
+}
+
+// HearsOf says whether what happens at a customer is for this recipient.
+func (r AlarmRecipient) HearsOf(tenantID string) bool {
+	return len(r.Tenants) == 0 || slices.Contains(r.Tenants, tenantID)
 }
 
 // The channels a recipient is reached on.
@@ -89,17 +97,23 @@ type AlarmTold struct {
 	State       string // of that message
 }
 
-const recipientCols = `id, name, channel, address, enabled, hours, created_at, active_from, last_ok_at, failing_since, last_error, last_error_at, gave_up_at`
+const recipientCols = `id, name, channel, address, enabled, hours, created_at, active_from, last_ok_at, failing_since, last_error, last_error_at, gave_up_at, tenants`
 
 func scanRecipient(sc interface{ Scan(...any) error }) (AlarmRecipient, error) {
 	var r AlarmRecipient
-	var week, created, active string
+	var week, created, active, tenants string
 	var ok, failing, failed, gaveUp sql.NullString
-	if err := sc.Scan(&r.ID, &r.Name, &r.Channel, &r.Address, &r.Enabled, &week, &created, &active, &ok, &failing, &r.LastError, &failed, &gaveUp); err != nil {
+	if err := sc.Scan(&r.ID, &r.Name, &r.Channel, &r.Address, &r.Enabled, &week, &created, &active, &ok, &failing, &r.LastError, &failed, &gaveUp, &tenants); err != nil {
 		return r, err
 	}
 	r.CreatedAt, r.ActiveFrom = parseTS(created), parseTS(active)
 	r.LastOKAt, r.FailingSince, r.LastErrorAt, r.GaveUpAt = parseTSP(ok), parseTSP(failing), parseTSP(failed), parseTSP(gaveUp)
+	if tenants != "" {
+		// a list that cannot be read must not become "all"
+		if err := json.Unmarshal([]byte(tenants), &r.Tenants); err != nil {
+			return r, err
+		}
+	}
 	var err error
 	r.Hours, err = hours.Parse(week)
 	return r, err
@@ -138,10 +152,18 @@ func (s *Store) SaveAlarmRecipient(ctx context.Context, r AlarmRecipient, token 
 		return wrap("save alarm recipient", err)
 	}
 	defer tx.Rollback() //nolint:errcheck
-	if _, err := tx.ExecContext(ctx, `INSERT INTO alarm_recipients (id, name, channel, address, enabled, hours, created_at, active_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	tenants := ""
+	if len(r.Tenants) > 0 {
+		raw, err := json.Marshal(r.Tenants)
+		if err != nil {
+			return wrap("save alarm recipient", err)
+		}
+		tenants = string(raw)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO alarm_recipients (id, name, channel, address, enabled, hours, created_at, active_from, tenants) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET name = excluded.name, channel = excluded.channel, address = excluded.address, enabled = excluded.enabled,
-			hours = excluded.hours, active_from = excluded.active_from`,
-		r.ID, r.Name, r.Channel, r.Address, boolInt(r.Enabled), r.Hours.String(), ts(r.CreatedAt), ts(r.ActiveFrom)); err != nil {
+			hours = excluded.hours, active_from = excluded.active_from, tenants = excluded.tenants`,
+		r.ID, r.Name, r.Channel, r.Address, boolInt(r.Enabled), r.Hours.String(), ts(r.CreatedAt), ts(r.ActiveFrom), tenants); err != nil {
 		return wrap("save alarm recipient", err)
 	}
 	if token != nil {

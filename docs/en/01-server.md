@@ -68,7 +68,8 @@ explained in [`deploy/server.env.example`](../../deploy/server.env.example).
 Without further ado, outages are in the console and go to the CRM. *Einstellungen → Alarm* adds a
 message to people, by mail or as a push through [ntfy](https://ntfy.sh). It goes out when something has
 been gone for five minutes, and once more when it is back. „Knapp“ means without the names of customers
-and devices. „Mit Namen“ passes through servers of others.
+and devices. „Mit Namen“ passes through servers of others. Whoever looks after some customers only gets
+only their alarms. The console says which customer nobody hears about then.
 
 When the EX0 server itself is down, it cannot say so. For that it calls an address every minute
 („Lebenszeichen“, sign of life). Behind it belongs a watchdog that raises an alarm when the calls stop,

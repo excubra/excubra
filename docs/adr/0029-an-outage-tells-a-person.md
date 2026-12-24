@@ -27,6 +27,14 @@ ADR-0023 §7 put a direct channel off to a decision of its own. This is it.
 2. **Four kinds, one switch each:** a box went silent, a monitored device is down, a
    `security.alert` of severity critical, a source stopped reporting (`app.silent`).
    All four are on for the first recipient.
+   *Amended 2026-12-25:* a fifth, **a device never seen at the site before**, with its switch
+   at the site and off. A guest network has a new device every day, a workshop none in a
+   year; one switch for the house would be wrong for most of its sites. It tells at once and
+   has no all-clear. It is over when somebody watches the device or hides it, and after a
+   day. Nothing is said about a device that was gone and is back, during a maintenance,
+   when whoever works there brought it, and on the first day after the first device of a
+   site was seen: everything is new then. A phone that changes its address counts as new
+   each time; the console says so next to the switch.
 
 3. **When.** An alarm goes out when the problem has lasted a number of minutes since
    it was reported (five, zero to sixty can be set), is not over and nobody has
@@ -51,6 +59,11 @@ ADR-0023 §7 put a direct channel off to a decision of its own. This is it.
    nothing; what is still broken when their hours begin comes then, once. They hear
    about what is reported from the moment they were added or switched on, not about
    what is in the console already. Twenty is the most.
+   *Amended 2026-12-25:* a recipient hears about every customer or about chosen ones. A
+   message to them holds nothing of the others. What still lasts at a customer who is added
+   later is told then, once; "wieder da" goes to whoever got the alarm, also when the
+   customer was taken from them meanwhile. A customer nobody hears about is the danger of
+   such a list, so the console names those as soon as anybody hears about anybody.
    - **`mail`** over one mail server for the whole installation. The line is encrypted
      before anything is said, by STARTTLS or TLS from the start, and the certificate
      has to be valid; a server that offers neither gets no mail and no password.
@@ -132,9 +145,9 @@ ADR-0023 §7 put a direct channel off to a decision of its own. This is it.
   phone, and with it an endpoint that takes answers from outside. The server has one
   public door, for boxes (ADR-0009). A message that repeats without such an answer
   teaches people to switch it off.
-- **Alarms per customer, or customers per recipient.** The house has a handful of people
-  who all look after every customer. A routing table that is wrong once is an alarm
-  nobody gets. If a second team comes, it comes as a filter on the recipient.
+- **Alarms set up per customer.** A routing table that is wrong once is an alarm nobody
+  gets. *Amended 2026-12-25:* the filter on the recipient that was foreseen here is built
+  (§5); what alarms, and after how long, stays one setting for the house.
 - **ntfy with the message in headers**, its shortest form. See §5.
 - **Watching ourselves from a box at a customer's.** The box would need a second
   connection, to somebody who can wake a person, from a customer's network.

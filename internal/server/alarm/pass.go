@@ -121,7 +121,7 @@ func (s *Service) judge(ctx context.Context, set Settings, now time.Time) ([]pro
 				return nil, err
 			}
 			p.tell = p.Open() && !st.held && !st.seen && !st.unsure && set.tells(p.Kind)
-			p.due = p.tell && (p.Kind == KindSecurity || !now.Before(p.WaitFrom.Add(time.Duration(set.Delay)*time.Minute)))
+			p.due = p.tell && (p.Kind == KindSecurity || p.Kind == KindDevice || !now.Before(p.WaitFrom.Add(time.Duration(set.Delay)*time.Minute)))
 		}
 		out = append(out, p)
 	}
@@ -155,8 +155,28 @@ func (s *Service) stand(ctx context.Context, p store.AlarmProblem, acks map[stri
 		return s.source(ctx, p, acks, now)
 	case KindSecurity:
 		return s.security(ctx, p, acks, now)
+	case KindDevice:
+		return s.device(ctx, p, now)
 	}
 	return standing{over: true}, nil
+}
+
+// device: an unknown device is news for a day, until somebody watches it or says that it
+// does not matter. One that turned up during a maintenance was brought by whoever works there.
+func (s *Service) device(ctx context.Context, p store.AlarmProblem, now time.Time) (standing, error) {
+	dev, err := s.Store.Device(ctx, p.TargetID)
+	if errors.Is(err, store.ErrNotFound) {
+		return standing{over: true}, nil
+	}
+	if err != nil {
+		return standing{}, err
+	}
+	hosts, err := s.Store.Hosts(ctx, p.TenantID, "")
+	if err != nil {
+		return standing{}, err
+	}
+	watched := slices.ContainsFunc(hosts, func(h store.Host) bool { return h.DeviceID == dev.ID })
+	return standing{over: dev.Ignored || watched || now.Sub(p.ReportedAt) > unfound || s.Engine.SiteInMaintenance(p.TenantID, p.SiteID)}, nil
 }
 
 func away(a core.Away, acks map[string]store.Ack, key string) standing {
@@ -229,7 +249,7 @@ func (s *Service) plan(ctx context.Context, ps []problem, reach map[string]store
 		var raise, clr []string
 		for _, p := range ps {
 			switch {
-			case p.due && !p.ReportedAt.Before(r.ActiveFrom) && told[tellKey{p.EventID, r.ID, store.AlarmRaised}] == "":
+			case p.due && r.HearsOf(p.TenantID) && !p.ReportedAt.Before(r.ActiveFrom) && told[tellKey{p.EventID, r.ID, store.AlarmRaised}] == "":
 				raise = append(raise, p.EventID)
 			case !p.Open() && p.Back && !p.OverAt.Before(r.ActiveFrom) && !gone[p.target()] &&
 				told[tellKey{p.EventID, r.ID, store.AlarmRaised}] == store.AlarmSent && told[tellKey{p.EventID, r.ID, store.AlarmClear}] == "":
@@ -337,7 +357,7 @@ func (s *Service) attempt(ctx context.Context, set Settings, r store.AlarmRecipi
 		if !slices.Contains(events, p.EventID) {
 			continue
 		}
-		holds := p.tell
+		holds := p.tell && r.HearsOf(p.TenantID) // somebody may have changed it since the message was planned
 		if m.Kind == store.AlarmClear {
 			holds = !slices.ContainsFunc(ps, func(o problem) bool { return o.Open() && o.target() == p.target() })
 		}

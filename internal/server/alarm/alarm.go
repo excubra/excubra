@@ -29,6 +29,7 @@ const (
 	KindHost     = "host"     // a monitored device is down
 	KindSecurity = "security" // a critical security alert
 	KindSource   = "source"   // an application that reports itself stopped doing so (ADR-0023)
+	KindDevice   = "device"   // a device never seen at the site before, where the site says so
 )
 
 // Every is how often the alarms are looked through: the engine's own beat.
@@ -41,6 +42,7 @@ const (
 	giveUp       = time.Hour          // how long a message is tried
 	stale        = 7 * 24 * time.Hour // after that neither an alert nor an all-clear is news
 	unfound      = 24 * time.Hour     // how long an alert counts whose finding nobody finds
+	settled      = 24 * time.Hour     // after its first device a site knows what belongs to it
 	keep         = 30 * 24 * time.Hour
 	sendTimeout  = 20 * time.Second
 	maxTogether  = 8 // recipients written to at the same time
@@ -125,6 +127,8 @@ func (s Settings) tells(kind string) bool {
 		return s.Security
 	case KindSource:
 		return s.Source
+	case KindDevice:
+		return true // the switch is at the site, and Take asked it
 	}
 	return false
 }
@@ -194,10 +198,15 @@ func (s *Service) Take(ctx context.Context, ev event.Event) error {
 		} else if ev.Severity != event.Critical {
 			return nil
 		}
+	case event.DeviceNew:
+		if unknown, err := s.unknownDevice(ctx, ev); err != nil || !unknown {
+			return err
+		}
+		p.Kind, p.TargetID = KindDevice, ev.DeviceID
 	default:
 		return nil
 	}
-	if wanted, err := s.wanted(ctx, p.Kind); err != nil || !wanted {
+	if wanted, err := s.wanted(ctx, p.Kind, p.TenantID); err != nil || !wanted {
 		return err
 	}
 	switch p.Kind {
@@ -212,20 +221,37 @@ func (s *Service) Take(ctx context.Context, ev event.Event) error {
 			return err
 		}
 	}
-	return s.Store.OpenAlarmProblem(ctx, p, p.Kind != KindSecurity)
+	return s.Store.OpenAlarmProblem(ctx, p, p.Kind != KindSecurity && p.Kind != KindDevice)
 }
 
 // ruleSourceSilent is the rule behind the alert for a source that stopped reporting.
 const ruleSourceSilent = "app.silent"
 
-// wanted says whether there is anybody to tell about this kind of problem.
-func (s *Service) wanted(ctx context.Context, kind string) (bool, error) {
+// unknownDevice says whether a new device is one to tell about: the site wants to know, the
+// device was never here before, and the site had a day to show what belongs to it.
+func (s *Service) unknownDevice(ctx context.Context, ev event.Event) (bool, error) {
+	if ev.Since == nil || ev.OccurredAt.Sub(*ev.Since) > time.Minute {
+		return false, nil // it was gone and is back
+	}
+	site, err := s.Store.Site(ctx, ev.SiteID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !site.NewDeviceAlarm) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	first, err := s.Store.SiteKnownSince(ctx, ev.SiteID)
+	return err == nil && !first.IsZero() && ev.OccurredAt.Sub(first) >= settled, err
+}
+
+// wanted says whether there is anybody to tell about this kind of problem at a customer.
+func (s *Service) wanted(ctx context.Context, kind, tenantID string) (bool, error) {
 	rs, err := s.Store.AlarmRecipients(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, r := range rs {
-		if r.Enabled {
+		if r.Enabled && r.HearsOf(tenantID) {
 			set, err := s.Settings(ctx)
 			return set.tells(kind), err
 		}

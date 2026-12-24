@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,10 +29,13 @@ type alarmJSON struct {
 		Name         string     `json:"name"`
 		Enabled      bool       `json:"enabled"`
 		HasToken     bool       `json:"hasToken"`
+		Tenants      []string   `json:"tenants"`
 		LastOK       *time.Time `json:"lastOk"`
 		FailingSince *time.Time `json:"failingSince"`
 		Error        string     `json:"error"`
 	} `json:"recipients"`
+	Tenants []struct{ ID, Name string } `json:"tenants"`
+	Nobody  []string                    `json:"nobody"`
 }
 
 // Alarms are set up in the console, and the console never gives a secret back: not in
@@ -153,6 +157,23 @@ func TestAlarmSettings(t *testing.T) {
 		t.Fatal("still a problem after one arrived")
 	}
 
+	// Anna for one customer only: then somebody has to be told that nobody hears about the other
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_1", Name: "Muster GmbH", CreatedAt: time.Now()}))
+	must(t, f.st.CreateTenant(ctx, store.Tenant{ID: "ten_2", Name: "Beispiel AG", CreatedAt: time.Now()}))
+	chosen := url.Values{"name": {"Anna"}, "channel": {"ntfy"}, "address": {push.URL + "/ex0-alarm"}, "reach": {"some"}, "tenants": {""}}
+	send(anna, false, "mindestens einen Kunden", chosen)
+	chosen.Set("tenants", "ten_1,ten_weg")
+	send(anna, false, "gibt es nicht mehr", chosen)
+	chosen.Set("tenants", "ten_1")
+	send(anna, true, "gespeichert", chosen)
+	if v := read(); len(v.Tenants) != 2 || !slices.Equal(v.Nobody, []string{"Beispiel AG"}) || !slices.Equal(v.Recipients[0].Tenants, []string{"ten_1"}) {
+		t.Fatalf("%+v", v)
+	}
+	send(anna, true, "gespeichert", url.Values{"name": {"Anna"}, "channel": {"ntfy"}, "address": {push.URL + "/ex0-alarm"}, "reach": {"all"}})
+	if v := read(); len(v.Nobody) != 0 || len(v.Recipients[0].Tenants) != 0 {
+		t.Fatalf("%+v", v)
+	}
+
 	send("/api/settings/alarm/life", false, "https://", url.Values{"url": {"watch.example"}})
 	send("/api/settings/alarm/life", true, "Nichts geändert", url.Values{"url": {""}})
 	send("/api/settings/alarm/life", true, "ist an", url.Values{"url": {"https://watch.example" + path}})
@@ -181,7 +202,7 @@ func TestAlarmSettings(t *testing.T) {
 			t.Errorf("a topic in the audit log: %+v", e)
 		}
 	}
-	for action, n := range map[string]int{"settings.alarm": 1, "settings.alarm.mail": 3, "settings.alarm.life": 2, "alarm.recipient.create": 2, "alarm.recipient.update": 2, "alarm.recipient.delete": 1, "alarm.recipient.test": 2} {
+	for action, n := range map[string]int{"settings.alarm": 1, "settings.alarm.mail": 3, "settings.alarm.life": 2, "alarm.recipient.create": 2, "alarm.recipient.update": 4, "alarm.recipient.delete": 1, "alarm.recipient.test": 2} {
 		if seen[action] != n {
 			t.Errorf("audit: %d × %s, want %d", seen[action], action, n)
 		}

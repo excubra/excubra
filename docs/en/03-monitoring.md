@@ -86,6 +86,13 @@ only an outpost, there are no attack signals and nothing to assess
 ([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
 What goes to whom is in [chapter 7](07-what-the-box-does.md).
 
+## Unknown devices
+
+Every new device is on the site's page and goes to the CRM. If it should be an **alarm** as well: **Standort →
+Technik → Live-Erkennung → Alarm bei unbekanntem Gerät**. It comes at once, one per device, not during a
+maintenance and not on the first day of a new site. It is no use for a guest network: phones change their
+address there and count as new each time.
+
 ## The monthly report by mail
 
 Off until somebody is entered at the customer: **Kunde → Monatsbericht per Mail → Empfänger**. On the first

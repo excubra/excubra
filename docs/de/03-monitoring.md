@@ -91,6 +91,13 @@ Außenposten steht, gibt es keine Angriffssignale und damit nichts zu bewerten
 ([ADR-0019](../adr/0019-ai-assessment.md), [ADR-0035](../adr/0035-the-ai-looks-at-an-urgent-signal.md)).
 Was dabei an wen geht, steht in [Kapitel 7](07-what-the-box-does.md).
 
+## Unbekannte Geräte
+
+Jedes neue Gerät steht auf der Seite des Standorts und geht ans CRM. Soll es auch ein **Alarm** sein:
+**Standort → Technik → Live-Erkennung → Alarm bei unbekanntem Gerät**. Er kommt sofort, einmal je Gerät,
+nicht während einer Wartung und nicht am ersten Tag eines neuen Standorts. Für ein Gäste-WLAN taugt er
+nicht: Telefone wechseln dort ihre Kennung und gelten jedes Mal als neu.
+
 ## Monatsbericht per Mail
 
 Aus, bis beim Kunden jemand eingetragen ist: **Kunde → Monatsbericht per Mail → Empfänger**. Am

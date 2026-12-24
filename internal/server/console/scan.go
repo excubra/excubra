@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -114,18 +115,20 @@ func (s *Server) apiOutpost(w http.ResponseWriter, r *http.Request) {
 // scanView is a site's scan as the app shows it: the inside (the box in the LAN)
 // and the outside (an outpost at the site's public address).
 type scanView struct {
-	Enabled  bool              `json:"enabled"`
-	Outside  bool              `json:"outside"` // the outpost looks at the public address (ADR-0018 §5)
-	HasBox   bool              `json:"hasBox"`
-	Canary   bool              `json:"canary"`  // the live detection switch (ADR-0018 §7)
-	Armed    []int             `json:"armed"`   // decoy ports the box reports as listening
-	Signals  int               `json:"signals"` // findings of the live detection, like every number here without the acknowledged ones
-	Last     *store.ScanRound  `json:"last"`
-	Rounds   []store.ScanRound `json:"rounds"`
-	Services int               `json:"services"` // open services on the site's devices
-	Devices  int               `json:"devices"`  // devices with at least one service
-	Findings int               `json:"findings"` // open findings from the scan
-	WAN      *wanView          `json:"wan"`      // nil until an outpost looked
+	Enabled   bool              `json:"enabled"`
+	Outside   bool              `json:"outside"` // the outpost looks at the public address (ADR-0018 §5)
+	HasBox    bool              `json:"hasBox"`
+	Canary    bool              `json:"canary"`    // the live detection switch (ADR-0018 §7)
+	Armed     []int             `json:"armed"`     // decoy ports the box reports as listening
+	NewDevice bool              `json:"newDevice"` // a device never seen here before is an alarm (ADR-0029)
+	Told      bool              `json:"told"`      // somebody hears about this customer
+	Signals   int               `json:"signals"`   // findings of the live detection, like every number here without the acknowledged ones
+	Last      *store.ScanRound  `json:"last"`
+	Rounds    []store.ScanRound `json:"rounds"`
+	Services  int               `json:"services"` // open services on the site's devices
+	Devices   int               `json:"devices"`  // devices with at least one service
+	Findings  int               `json:"findings"` // open findings from the scan
+	WAN       *wanView          `json:"wan"`      // nil until an outpost looked
 
 	Published *publishedView `json:"published"` // what the site's firewall says it publishes, nil when none told us
 }
@@ -151,7 +154,10 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, statusFor(err))
 		return
 	}
-	v := scanView{Enabled: site.ScanEnabled, Outside: site.OutsideEnabled, Canary: site.CanaryEnabled, Armed: []int{}}
+	v := scanView{Enabled: site.ScanEnabled, Outside: site.OutsideEnabled, Canary: site.CanaryEnabled, NewDevice: site.NewDeviceAlarm, Armed: []int{}}
+	if rs, err := s.Store.AlarmRecipients(ctx); err == nil {
+		v.Told = slices.ContainsFunc(rs, func(r store.AlarmRecipient) bool { return r.Enabled && r.HearsOf(site.TenantID) })
+	}
 	if box, err := s.siteBox(ctx, siteID); err == nil && box != nil {
 		v.HasBox = true
 		if box.Canary != nil {
@@ -286,6 +292,17 @@ func (s *Server) outsideSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.flash(w, r, "Der Außenposten prüft nur noch die üblichen Ports und die, die schon einmal offen waren.", "/settings")
+}
+
+// siteNewDeviceSet says whether a device never seen at a site before is an alarm.
+func (s *Server) siteNewDeviceSet(w http.ResponseWriter, r *http.Request) {
+	siteID, on := r.PathValue("id"), r.PostForm.Get("enabled") == "1"
+	if err := s.Store.SetSiteNewDeviceAlarm(r.Context(), siteID, on); err != nil {
+		s.fail(w, r, err, statusFor(err))
+		return
+	}
+	_ = s.Store.Audit(r.Context(), s.Now(), actor(r), "site.newdevice", siteID, map[bool]string{true: "on", false: "off"}[on])
+	s.flash(w, r, map[bool]string{true: "Ein unbekanntes Gerät ist hier jetzt ein Alarm.", false: "Ein unbekanntes Gerät ist hier kein Alarm mehr."}[on], "/sites/"+siteID+"?tab=technik")
 }
 
 func (s *Server) siteCanarySet(w http.ResponseWriter, r *http.Request) {

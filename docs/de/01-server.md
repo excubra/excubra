@@ -74,6 +74,8 @@ Ohne weiteres Zutun stehen Ausfälle in der Konsole und gehen an das CRM. Unter 
 Alarm** kommt eine Nachricht an Menschen dazu, per Mail oder als Push über
 [ntfy](https://ntfy.sh). Sie geht hinaus, wenn etwas fünf Minuten weg ist, und noch einmal, wenn es
 wieder da ist. Knapp heißt: ohne Namen von Kunden und Geräten. „Mit Namen“ läuft über fremde Server.
+Wer nur für einzelne Kunden zuständig ist, bekommt nur deren Alarme. Die Konsole sagt, von welchem Kunden
+dann niemand hört.
 
 Fällt der EX0-Server selbst aus, kann er das nicht melden. Dafür ruft er jede Minute eine Adresse auf
 (**Lebenszeichen**). Dahinter gehört ein Wächter, der Alarm gibt, wenn die Aufrufe ausbleiben, und der

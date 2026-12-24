@@ -97,6 +97,7 @@ type lab struct {
 	source *store.APIToken
 	mute   bool // the source says nothing
 	sig    []wire.Signal
+	seen   []wire.Sighting // what the box sees with its next report
 }
 
 var hosts = []string{"host_gw", "host_1", "host_2"}
@@ -171,8 +172,8 @@ func (l *lab) report() {
 	if !l.silent {
 		box, err := l.st.Box(ctx, "box_1")
 		must(l.t, err)
-		hb := wire.Heartbeat{SentAt: l.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Signals: l.sig}
-		l.sig = nil
+		hb := wire.Heartbeat{SentAt: l.now, Agent: wire.AgentInfo{Version: "0.21.0", OS: "linux", Arch: "amd64"}, Signals: l.sig, Discovery: wire.DiscoveryReport{Seen: l.seen}}
+		l.sig, l.seen = nil, nil
 		for _, h := range hosts {
 			if _, err := l.st.Host(ctx, h); err != nil {
 				continue

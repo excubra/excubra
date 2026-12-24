@@ -92,6 +92,8 @@ type Site struct {
 	// SyslogSince is when that was switched on last.
 	SyslogEnabled bool
 	SyslogSince   time.Time
+	// NewDeviceAlarm makes a device that was never seen here before an alarm (ADR-0029).
+	NewDeviceAlarm bool
 }
 
 // Box is an enrolled device. SiteID is empty until the console assigns it.

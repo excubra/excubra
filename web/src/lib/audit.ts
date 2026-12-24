@@ -8,7 +8,7 @@ const WORDS: Record<string, string> = {
   "setting.set": "Einstellung gesetzt",
   "tenant.create": "Kunde angelegt", "tenant.add": "Kunde angelegt", "site.add": "Standort angelegt", "tenant.ai": "KI-Auswertung geschaltet", "tenant.ai.live": "Sofort-Bewertung geschaltet", "site.create": "Standort angelegt", "site.location": "Adresse geändert",
   "site.local_nets": "Eigenes Netz erklärt", "site.watch.suggested": "Vorschlag beobachtet", "site.scan": "Schwachstellen-Scan geschaltet", "site.scan.consent": "Einwilligung zum Scan",
-  "site.outside": "Außenansicht geschaltet", "site.dns": "DNS-Sensor geändert", "site.canary": "Live-Erkennung geschaltet", "site.cut": "Zwangstrennung geändert",
+  "site.outside": "Außenansicht geschaltet", "site.dns": "DNS-Sensor geändert", "site.canary": "Live-Erkennung geschaltet", "site.newdevice": "Alarm bei unbekanntem Gerät geschaltet", "site.cut": "Zwangstrennung geändert",
   "site.syslog": "Geräte-Logs geschaltet", "site.syslog.delete": "Geräte-Logs gelöscht", "site.syslog.download": "Geräte-Logs geladen", "tenant.syslog": "Aufbewahrung der Geräte-Logs",
   "key.new": "Key erzeugt", "key.revoke": "Key widerrufen", "token.new": "Token erstellt", "token.revoke": "Token widerrufen", "source.new": "Quelle angelegt",
   "webhook.create": "Webhook angelegt", "webhook.update": "Webhook geändert", "webhook.delete": "Webhook gelöscht", "webhook.test": "Webhook getestet",

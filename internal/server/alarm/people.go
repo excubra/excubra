@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/excubra/excubra/internal/id"
@@ -23,8 +24,9 @@ type Input struct {
 	Channel string
 	Address string
 	Hours   hours.Week
-	Token   string // ntfy only; empty keeps the stored one
-	NoToken bool   // forget the stored one
+	Tenants []string // the customers to hear about; empty for all
+	Token   string   // ntfy only; empty keeps the stored one
+	NoToken bool     // forget the stored one
 }
 
 // SaveRecipient adds a recipient or changes one.
@@ -45,7 +47,17 @@ func (s *Service) SaveRecipient(ctx context.Context, in Input) (store.AlarmRecip
 	if r.Name = observed.Text(in.Name, 60); r.Name == "" {
 		return r, Refused("Der Empfänger braucht einen Namen.")
 	}
-	r.Channel, r.Address, r.Hours = in.Channel, strings.TrimSpace(in.Address), in.Hours
+	r.Channel, r.Address, r.Hours, r.Tenants = in.Channel, strings.TrimSpace(in.Address), in.Hours, nil
+	for _, t := range in.Tenants {
+		if _, err := s.Store.Tenant(ctx, t); errors.Is(err, store.ErrNotFound) {
+			return r, Refused("Einen der Kunden gibt es nicht mehr. Bitte neu auswählen.")
+		} else if err != nil {
+			return r, err
+		}
+		if !slices.Contains(r.Tenants, t) {
+			r.Tenants = append(r.Tenants, t)
+		}
+	}
 	token := strings.TrimSpace(in.Token)
 	switch r.Channel {
 	case store.AlarmMail:

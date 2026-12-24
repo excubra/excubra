@@ -215,7 +215,7 @@ export interface BlocklistStatus { version: string; domains: number; fetchedAt: 
 export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]; hasBox: boolean; boxIp: string; report: DNSReport | null; reportAt: string | null; days: DNSDay[]; findings: number; list: BlocklistStatus; listOff: boolean; reinstall?: string; boxSsh?: string }
 /** What the site's firewall says it publishes (ADR-0015 §9); null when none told us. */
 export interface PublishedView { internet: number; restricted: number; unknown: number; more: boolean; findings: number; deviceId: string }
-export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; published: PublishedView | null }
+export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; newDevice: boolean; told: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; published: PublishedView | null }
 export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null; exposed: ExposedView[] | null; hasLogs: boolean }
 /** What the box says of its log collector, since its last heartbeat (ADR-0030). */
 export interface SyslogReport { listening?: string; error?: string; blocked?: boolean; received?: number; queued?: number }
@@ -344,11 +344,11 @@ export interface AIHouse { url: string; model: string; context: number; effort: 
 export interface AIHealth { testing: boolean; okAt: string | null; tookMs: number; failAt: string | null; error: string }
 export type AIData = { available: false } | { available: true; settings: AISettings; live: AILiveSettings; models: { night: string; live: string }; house: AIHouse; health: AIHealth; scopes: Record<"local" | "facts", number> }
 /** Direct alarms (ADR-0029). Of a secret only that one is stored. */
-export interface AlarmRecipient { id: string; name: string; channel: "mail" | "ntfy"; address: string; enabled: boolean; hours: Week | null; hasToken: boolean; lastOk: string | null; failingSince: string | null; error: string; errorAt: string | null; gaveUpAt: string | null }
+export interface AlarmRecipient { id: string; name: string; channel: "mail" | "ntfy"; address: string; enabled: boolean; hours: Week | null; tenants: string[] | null; hasToken: boolean; lastOk: string | null; failingSince: string | null; error: string; errorAt: string | null; gaveUpAt: string | null }
 export interface AlarmSettings { box: boolean; host: boolean; security: boolean; source: boolean; delay: number; names: boolean }
 export interface AlarmMail { host: string; port: number; tls: "" | "starttls" | "tls"; user: string; from: string; hasPassword: boolean }
 export interface AlarmLife { set: boolean; host: string; lastOk: string | null; failingSince: string | null; error: string }
-export type AlarmData = { available: false } | { available: true; settings: AlarmSettings; mail: AlarmMail; life: AlarmLife; recipients: AlarmRecipient[] }
+export type AlarmData = { available: false } | { available: true; settings: AlarmSettings; mail: AlarmMail; life: AlarmLife; recipients: AlarmRecipient[]; tenants: { id: string; name: string }[]; nobody: string[] }
 export interface AIPriority { title: string; why: string; action: string; device_id?: string; severity: string }
 export interface AIResult { risk: string; summary: string; priorities: AIPriority[] | null; findings: { device_id: string; slug: string; severity: string; title: string; detail: string }[] | null }
 export interface AIBriefView { ID: string; SiteID: string; TenantID: string; At: string; Provider: string; Model: string; Risk: string; Summary: string; PromptBytes: number; ResponseBytes: number; DurationMS: number; RequestedBy: string; Result: AIResult }

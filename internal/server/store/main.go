@@ -69,14 +69,14 @@ func (s *Store) RenameTenant(ctx context.Context, tenantID, name string) error {
 
 // ---- sites -----------------------------------------------------------------------
 
-const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled, cut_hours, syslog_enabled, syslog_since`
+const siteCols = `id, tenant_id, name, created_at, scan_enabled, canary_enabled, dns_enabled, dns_block, dns_upstreams, address, lat, lon, local_nets, outside_enabled, cut_hours, syslog_enabled, syslog_since, new_device_alarm`
 
 func scanSite(sc interface{ Scan(...any) error }) (Site, error) {
 	var st Site
 	var created, ups, local, cut, syslogSince string
 	var scan, canary, dnsOn, dnsBlock, outside, syslog int
 	var lat, lon sql.NullFloat64
-	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside, &cut, &syslog, &syslogSince); err != nil {
+	if err := sc.Scan(&st.ID, &st.TenantID, &st.Name, &created, &scan, &canary, &dnsOn, &dnsBlock, &ups, &st.Address, &lat, &lon, &local, &outside, &cut, &syslog, &syslogSince, &st.NewDeviceAlarm); err != nil {
 		return Site{}, err
 	}
 	var err error
@@ -2181,6 +2181,18 @@ func (s *Store) SetSiteOutside(ctx context.Context, siteID string, enabled bool)
 // SetSiteCanary switches a site's decoy ports and live signals (ADR-0018 §7).
 func (s *Store) SetSiteCanary(ctx context.Context, siteID string, enabled bool) error {
 	return s.exec1(ctx, "set site canary", `UPDATE sites SET canary_enabled = ? WHERE id = ?`, boolInt(enabled), siteID)
+}
+
+// SetSiteNewDeviceAlarm says whether a device never seen at a site before is an alarm (ADR-0029 §2).
+func (s *Store) SetSiteNewDeviceAlarm(ctx context.Context, siteID string, enabled bool) error {
+	return s.exec1(ctx, "set site new device alarm", `UPDATE sites SET new_device_alarm = ? WHERE id = ?`, boolInt(enabled), siteID)
+}
+
+// SiteKnownSince is when the first device of a site was seen, zero before the first.
+func (s *Store) SiteKnownSince(ctx context.Context, siteID string) (time.Time, error) {
+	var first sql.NullString
+	err := s.main.QueryRowContext(ctx, `SELECT min(first_seen) FROM devices WHERE site_id = ?`, siteID).Scan(&first)
+	return parseTS(first.String), wrap("site known since", err)
 }
 
 // SetSiteDNS switches a site's DNS sensor (ADR-0020).

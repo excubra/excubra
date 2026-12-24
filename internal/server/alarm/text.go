@@ -45,7 +45,7 @@ func (s *Service) compose(ctx context.Context, set Settings, m store.AlarmMessag
 		loc := s.Engine.Zone()
 		seen := map[string]bool{}
 		for _, p := range ps {
-			if p.Kind != KindSecurity {
+			if p.Kind != KindSecurity && p.Kind != KindDevice {
 				if seen[p.target()] {
 					continue // it was away twice and is back once
 				}
@@ -57,7 +57,7 @@ func (s *Service) compose(ctx context.Context, set Settings, m store.AlarmMessag
 				at = p.OverAt
 			}
 			word := ", seit "
-			if p.Kind == KindSecurity {
+			if p.Kind == KindSecurity || p.Kind == KindDevice {
 				word = ", "
 			}
 			out.lines = append(out.lines, where+what+word+at.In(loc).Format("02.01. 15:04"))
@@ -77,11 +77,14 @@ func (s *Service) compose(ctx context.Context, set Settings, m store.AlarmMessag
 // headline counts: "EX0: 2 Störungen, 1 Sicherheitsalarm", "EX0: 2 wieder da".
 func headline(kind string, ps []problem) string {
 	things := map[string]bool{}
-	alerts := 0
+	alerts, unknown := 0, 0
 	for _, p := range ps {
-		if p.Kind == KindSecurity {
+		switch p.Kind {
+		case KindSecurity:
 			alerts++
-		} else {
+		case KindDevice:
+			unknown++
+		default:
 			things[p.target()] = true
 		}
 	}
@@ -94,6 +97,9 @@ func headline(kind string, ps []problem) string {
 	}
 	if alerts > 0 {
 		parts = append(parts, count(alerts, "Sicherheitsalarm", "Sicherheitsalarme"))
+	}
+	if unknown > 0 {
+		parts = append(parts, count(unknown, "unbekanntes Gerät", "unbekannte Geräte"))
 	}
 	return "EX0: " + strings.Join(parts, ", ")
 }
@@ -166,8 +172,22 @@ func (d directory) line(ctx context.Context, kind string, p problem) (where, wha
 			return where, name + " meldet sich wieder"
 		}
 		return where, name + " meldet sich nicht"
+	case KindDevice:
+		return where, "Unbekanntes Gerät, " + d.stranger(ctx, p.TargetID)
 	}
 	return where, "Sicherheitsalarm, " + d.device(ctx, p.TargetID)
+}
+
+// stranger is an unknown device by its own name, or by who made it.
+func (d directory) stranger(ctx context.Context, id string) string {
+	if dev, err := d.st.Device(ctx, id); err == nil {
+		for _, n := range []string{dev.GuestName, dev.Hostname, dev.Vendor} {
+			if n = label(n); n != "" {
+				return n
+			}
+		}
+	}
+	return "ohne Namen"
 }
 
 func (d directory) device(ctx context.Context, id string) string {
