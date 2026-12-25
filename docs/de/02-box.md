@@ -79,3 +79,28 @@ dieselbe Domain, dort schützt es nicht vor einem fremden Konto.
 
 Ohne den NetBird-Client der Techniker richtet `--no-operator-peer` die Box ein. SSH aus dem LAN ist
 gesperrt, außer mit `--ssh-lan`; sonst bleiben Bildschirm oder Container-Konsole.
+
+## Vor Ort: der Bildschirm der Box
+
+An einer Box mit Bildschirm steht, wie es ihr geht: Netz, Gateway, Server, VPN, Updates. Mit Enter
+öffnet sich ein Menü ([ADR-0043](../adr/0043-care-of-a-box-without-ssh.md)):
+
+1. Linux aktualisieren
+2. NetBird aktualisieren
+3. Neu starten, sofort
+4. Techniker-Schlüssel ansehen, eintragen, löschen
+5. Neu anmelden, mit einem neuen Anmelde-Schlüssel aus **Neue Box**
+
+Die **PIN** dafür steht in der Konsole auf der Seite der Box unter **System → PIN**. Server und Box
+rechnen sie jeden Tag neu aus, sie gilt also auch ohne Internet. Der Tag wechselt um Mitternacht UTC,
+bei uns um 1 oder 2 Uhr. Geht die Uhr der Box falsch, nennt das Menü ihren Tag; die Konsole zeigt die
+PIN dazu. Nach fünf falschen Eingaben wartet das Menü, erst eine Minute, dann länger.
+
+Schlüssel tippt niemand gern ab: In eine Textdatei im obersten Ordner eines USB-Sticks damit, dann im
+Menü „vom USB-Stick lesen“. Die Box liest den Stick nur und führt nichts davon aus.
+
+Was jemand am Bildschirm tut, steht danach im Audit-Log. Eine Anmeldung mit Kennwort oder Schlüssel
+gibt es weiter mit Alt+F2. In einem Container öffnet root das Menü mit `ex0-menu`, dort ohne PIN.
+
+**Was die PIN nicht kann:** Wer das Gehäuse öffnet oder die Box von einem Stick startet, kommt an ihr
+vorbei. Die Box gehört in einen Raum, den nicht jeder betritt.

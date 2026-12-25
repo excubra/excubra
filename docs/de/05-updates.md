@@ -46,7 +46,19 @@ einem Update, bis sie nah genug sind. Hängt eine Box dauerhaft, geht es mit
 ## Was nicht über den Kanal kommt
 
 Das Betriebssystem holt seine Sicherheitsupdates selbst und startet, wenn nötig, um 04:45 neu, auf
-Server und Box. Geänderte Dienste und Timer auf dem Server bringt `deploy/deploy.sh`.
+Server und Box. Alles Weitere an einer Box geht auf ihrer Seite in der Konsole, im Kasten **System**
+([ADR-0043](../adr/0043-care-of-a-box-without-ssh.md)):
+
+- **Linux aktualisieren** installiert alles, was wartet, und plant einen Neustart, wenn er nötig ist.
+- **NetBird aktualisieren** bringt NetBird auf die Version, mit der dieses Release geprüft wurde, nie
+  weiter. Das VPN der Box ist dabei etwa eine Minute weg. Ist sie danach nicht verbunden wie vorher,
+  geht sie von selbst auf die alte Version zurück.
+- **Neu starten** plant den Neustart für 04:45. Sofort geht es nur am Bildschirm der Box.
+
+Auf dem Server heißt das `excubra server box task <box_id> os-update`, `netbird-update` oder `reboot`.
+Fehlen die Knöpfe, ist die Box älter als dieser Teil: Der Installer muss dort einmal neu laufen (unten).
+
+ Geänderte Dienste und Timer auf dem Server bringt `deploy/deploy.sh`.
 
 Ändert ein Release den Installer der Box, haben bestehende Boxen davon erst etwas, wenn er dort
 erneut läuft, als root, ohne Anmeldeschlüssel und mit denselben Schaltern wie beim ersten Mal:

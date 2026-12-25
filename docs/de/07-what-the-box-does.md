@@ -18,20 +18,22 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | Sie sagt, wie es ihr selbst geht: fehlende Updates, nötiger Neustart, Uhrzeit, Platz. | [ADR-0031](../adr/0031-the-box-says-how-its-linux-is.md) |
 | **Sie ist der Fernzugang des Betreibers.** Über einen eigenen VPN-Client erreichen seine Techniker die Box und, wo eingeschaltet, das Netz dahinter. EX0 schaltet das für neue Standorte von selbst ein, wenn der Betreiber NetBird eingerichtet hat. Je Standort abschaltbar. | [ADR-0016](../adr/0016-remote-access-through-the-box.md), [ADR-0017](../adr/0017-zero-touch-box.md) |
 | Sie erneuert sich selbst, nur mit signierten Fassungen. | [ADR-0006](../adr/0006-update-mechanics.md) |
+| Sie hat an ihrem Bildschirm ein Menü hinter einer PIN, die jeden Tag wechselt: Updates, Neustart, Techniker-Schlüssel, neue Anmeldung. Jede Änderung dort steht im Protokoll des Betreibers. | [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 
 ## Was sie nicht tut
 
 | Aussage | Beleg |
 | --- | --- |
-| Sie führt keine Befehle des Servers aus. Er gibt vor, was sie prüft, und kann aus vier Aufgaben wählen: Netz neu absuchen, neu prüfen, nach Updates sehen, das Programm neu starten. | [ADR-0014](../adr/0014-box-tasks.md) |
+| Sie führt keine Befehle des Servers aus. Er gibt vor, was sie prüft, und kann aus sieben Aufgaben wählen: Netz neu absuchen, neu prüfen, nach Updates sehen, das Programm neu starten, Linux aktualisieren, NetBird aktualisieren, nachts neu starten. | [ADR-0014](../adr/0014-box-tasks.md), [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 | Sie nutzt keine Schwachstellen aus und probiert keine Passwörter. | [ADR-0018](../adr/0018-service-scan.md) |
 | Sie schneidet keinen Datenverkehr mit. Sie wertet nur aus, wer im Netz nach Adressen fragt (ARP und NDP), wer sich als IPv6-Router ausgibt und wer eine Verbindung zu ihr selbst versucht. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
 | Sie führt selbst kein Protokoll, wer welche Internetseite aufruft, auch nicht mit DNS-Sensor. In den Logs einer Firewall kann es stehen, wenn der Betreiber Geräte-Logs einschaltet. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | Sie ändert nichts an den Geräten des Kunden; EX0 schreibt über die Zugänge nichts. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | Der Server kann die eingetragenen Zugangsdaten nicht lesen, sie sind für die Box verschlüsselt. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | Der Server kann sie nicht in ein fremdes VPN bringen: Sie tritt nur Domains bei, die auf ihr eingetragen sind. | [ADR-0026](../adr/0026-a-box-joins-the-stacks-of-its-domain.md) |
-| Der Server kann keine SSH-Schlüssel auf sie legen. Die kommen nur mit dem Installer. | [ADR-0024 §3](../adr/0024-a-rollout-is-one-session.md) |
+| Der Server kann keine SSH-Schlüssel auf sie legen. Die kommen nur mit dem Installer oder am Bildschirm der Box. | [ADR-0024 §3](../adr/0024-a-rollout-is-one-session.md) |
 | Das Programm läuft ohne root-Rechte, mit höchstens 20 % eines Prozessorkerns und 256 MB Speicher. | [`excubra-agent.service`](../../deploy/systemd/excubra-agent.service) |
+| Als root läuft nur ein kleiner Helfer für Updates, Neustart und das Menü. Er nimmt von dem Programm drei Wörter an und sonst nichts. | [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 
 ## Welche Daten wohin gehen
 

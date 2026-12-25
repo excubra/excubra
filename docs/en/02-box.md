@@ -76,3 +76,28 @@ not protect against a foreign account.
 
 `--no-operator-peer` sets the box up without the technicians' NetBird client. SSH from the LAN is blocked
 unless `--ssh-lan` is given; what remains then is the screen or the container's console.
+
+## On site: the box's screen
+
+A box with a screen shows how it is: network, gateway, server, VPN, updates. Enter opens a menu
+([ADR-0043](../adr/0043-care-of-a-box-without-ssh.md)); it is in German:
+
+1. *Linux aktualisieren*: install the waiting updates
+2. *NetBird aktualisieren*: bring NetBird to the version tested with this release
+3. *Neu starten*: restart, at once
+4. *Techniker-Schlüssel*: see, add and remove the technicians' SSH keys
+5. *Neu anmelden*: enroll again, with a new key from *Neue Box*
+
+The **PIN** for it is in the console, on the page of the box under *System → PIN*. Server and box compute
+it anew every day, so it works without internet too. The day changes at midnight UTC. If the box's clock
+is wrong, the menu names the day it goes by and the console shows the PIN of that day. After five wrong
+ones the menu waits, a minute at first, then longer.
+
+Nobody likes to type a key: put it into a text file in the top folder of a USB stick and choose *vom
+USB-Stick lesen*. The box only reads the stick and runs nothing from it.
+
+What somebody does at the screen is in the audit log afterwards. A login prompt is still there with
+Alt+F2. In a container root opens the menu with `ex0-menu`, without a PIN.
+
+**What the PIN cannot do:** whoever opens the case or starts the box from a stick gets past it. The box
+belongs in a room not everybody enters.

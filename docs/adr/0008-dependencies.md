@@ -28,7 +28,7 @@ itself. Every dependency is an update path, an audit surface and a supply-chain 
 | Module | Why | Used by |
 | --- | --- | --- |
 | `modernc.org/sqlite` | pure-Go SQLite; the only way to a static binary with SQLite | server store |
-| `golang.org/x/sys` | `AF_PACKET` sockets, capability checks on Linux (Go project) | agent discovery |
+| `golang.org/x/sys` | `AF_PACKET` sockets, capability checks and the raw terminal of the menu on Linux (Go project) | agent discovery, `internal/care` |
 | `golang.org/x/net` | `icmp`, `ipv4`, `ipv6` helpers and `dns/dnsmessage` for mDNS (Go project) | agent discovery, checks |
 
 Explicitly **not** used, and why:

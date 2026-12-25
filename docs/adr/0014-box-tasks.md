@@ -50,3 +50,8 @@ every endpoint. That surface must never exist here.
 - The agent keeps a small file of done task ids; nothing else grows.
 - Pushing configuration to customer systems (firewalls, PBXs) is a separate decision
   and not covered by this ADR.
+
+*Amended 2026-12-25 (ADR-0043):* three more words, `os-update`, `netbird-update` and
+`reboot`, for the box's root helper. They have no parameters either. The agent hands
+them over and reports the result when the helper is done, so such a task may take four
+hours before it counts as failed. The server refuses them for a box without a helper.

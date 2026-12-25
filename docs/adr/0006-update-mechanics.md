@@ -275,3 +275,9 @@ The same holds for the server: its user may replace the server's binary, and peo
 `excubra` there as root, over SSH for an AI session too. `deploy/server-binary.sh` puts the
 same small script there. A server that is installed already gets it with the next run of
 `deploy/deploy.sh` or `deploy/update-server.sh`; its own update does not reach that file.
+
+*Amended 2026-12-25 (ADR-0043):* the box's root helper is a second copy of the binary at
+`/usr/local/lib/excubra/excubra`, owned by root. After its own update the agent leaves the
+signature of the new binary (`release.sig`); the helper verifies those bytes itself and
+only then takes them over. This is the helper that checks the signature, which the
+rejected idea above asked for. The agent still swaps its own binary.

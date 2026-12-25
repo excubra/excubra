@@ -45,7 +45,19 @@ update afterwards.
 ## What does not come through the channel
 
 The operating system fetches its own security updates and restarts at 04:45 when it has to, on server and
-box. Changed services and timers on the server come with `deploy/deploy.sh`.
+box. Everything else on a box is done from its page in the console, in the card *System*
+([ADR-0043](../adr/0043-care-of-a-box-without-ssh.md)):
+
+- *Linux aktualisieren* installs everything that waits and plans a restart if one is needed.
+- *NetBird aktualisieren* brings NetBird to the version this release was tested with, never beyond it.
+  The box's VPN is gone for about a minute. If it is not connected as before afterwards, the box goes back
+  to the old version by itself.
+- *Neu starten* plans the restart for 04:45. At once is only possible at the box's screen.
+
+On the server that is `excubra server box task <box_id> os-update`, `netbird-update` or `reboot`. If the
+buttons are missing, the box is older than this part: the installer has to run there once more (below).
+
+Changed services and timers on the server come with `deploy/deploy.sh`.
 
 When a release changes the box's installer, existing boxes gain from it only once it runs there again, as
 root, without an enrollment key and with the same flags as the first time:

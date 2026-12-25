@@ -101,15 +101,8 @@ not the customer's: what is wrong with it is work for the operator.
 
 ## For later: decisions of the owner
 
-Nothing of this is built, and nothing here prepares it:
+*2026-12-25:* the first three of these were decided and built with ADR-0043: a menu on
+the screen with a PIN that changes every day, the words `os-update` and `reboot` (only
+at 04:45), and the NetBird version a release names. What is left:
 
-- **A menu on the box's screen** with actions such as restarting or setting an
-  address, and what protects it (a PIN).
-- **New task words `os-update` and `reboot`** (ADR-0014). The list of what a server
-  can ask of a box is short on purpose; a restart from the console would be a new
-  right over every customer's box at once. With them comes the window in which a box
-  may restart.
-- **A NetBird version pinned per release.** The installer holds the package, so a box
-  keeps the version it was set up with. Until a release says which one is right, a
-  newer one is worth a grey line and no warning.
 - **SSH certificates** instead of keys on each box.

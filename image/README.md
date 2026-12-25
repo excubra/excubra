@@ -152,8 +152,8 @@ keine lokale Firewall.
 - `--ssh-key 'ssh-ed25519 AAAA… name'` (repeatable) puts a technician's public key
   into root's `authorized_keys`. Without one nobody can log in: sshd takes keys only
   and the box has no password. The keys come with the command, never from the
-  server (ADR-0024 §3). To add one later, run the installer again without an
-  enrollment key and with `--ssh-key`.
+  server (ADR-0024 §3). To add one later, use the menu on the box's screen (below), or
+  run the installer again without an enrollment key and with `--ssh-key`.
 - `--ssh-lan` keeps SSH reachable on the LAN (pilot in the office). Without it the box
   has no open port on the LAN; SSH comes over the operator overlay.
 - `--netbird-version 0.78.1` pins the client (the default is in the script). A guest
@@ -196,9 +196,23 @@ helper (`/usr/local/lib/excubra/excubra-agent-unit.sh`) grants what is on its
 allowlist (`CAP_NET_RAW`, `CAP_NET_BIND_SERVICE`) as a drop-in, restarting the
 agent once. A new release that needs one of them asks for it itself (ADR-0006).
 
+**Updates, restart and the menu on the screen (ADR-0043).** `excubra-care.path` watches
+the agent's requests (`/var/lib/excubra-agent/care.request`), one of three words:
+install the waiting updates, bring NetBird to the version the release was tested with,
+restart at the next 04:45. `excubra-care.service` does them as root, with a copy of the
+program that belongs to root (`/usr/local/lib/excubra/excubra`) and replaces itself only
+with a signed release. What it did stands in `/var/lib/excubra-care/state.json`.
+
+On a machine with a screen `excubra-menu.service` takes the place of the first login
+prompt: the state of the box for everybody, and behind the PIN of the day (console, page
+of the box) updates, a restart at once, the technicians' SSH keys and a new enrollment.
+Keys can be read from a USB stick: a text file in its first directory. A login prompt is
+still there with Alt+F2. In a container, and for whoever is root already, `ex0-menu` is
+the same menu without a PIN.
+
 **Guest mode.** A machine that already ran NetBird before its first provisioning (a
 hand-built routing peer, an exit node) belongs to whoever built it: no firewall from
-us, no package upgrades, its NetBird untouched. Decided on the first run, remembered
+us, no package upgrades, no restart, its NetBird and its screen untouched. Decided on the first run, remembered
 in `/etc/excubra/provision.env`. The operator peer still comes along — in its own
 namespace it cannot touch the guest's daemon.
 

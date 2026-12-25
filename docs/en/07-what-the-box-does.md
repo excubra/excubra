@@ -18,20 +18,22 @@ For customers and auditors. Every statement points to the decision or the code b
 | It says how it is doing itself: missing updates, a restart that is due, the clock, disk space. | [ADR-0031](../adr/0031-the-box-says-how-its-linux-is.md) |
 | **It is the operator's remote access.** Through a VPN client of its own the operator's technicians reach the box and, where switched on, the network behind it. EX0 switches that on by itself for new sites once the operator has set up NetBird. Can be switched off per site. | [ADR-0016](../adr/0016-remote-access-through-the-box.md), [ADR-0017](../adr/0017-zero-touch-box.md) |
 | It updates itself, with signed versions only. | [ADR-0006](../adr/0006-update-mechanics.md) |
+| It has a menu on its screen behind a PIN that changes every day: updates, a restart, the technicians' keys, a new enrollment. Every change there is in the operator's log. | [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 
 ## What it does not do
 
 | Statement | Shown by |
 | --- | --- |
-| It runs no commands of the server. The server sets what it checks and can pick from four tasks: search the network again, check again, look for updates, restart the program. | [ADR-0014](../adr/0014-box-tasks.md) |
+| It runs no commands of the server. The server sets what it checks and can pick from seven tasks: search the network again, check again, look for updates, restart the program, update Linux, update NetBird, restart at night. | [ADR-0014](../adr/0014-box-tasks.md), [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 | It exploits no vulnerabilities and tries no passwords. | [ADR-0018](../adr/0018-service-scan.md) |
 | It does not record traffic. It only evaluates who asks for addresses in the network (ARP and NDP), who calls itself an IPv6 router, and who tries to connect to the box itself. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
 | It keeps no log of its own of who opens which website, not with the DNS sensor either. A firewall's logs may say so, if the operator switches on device logs. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | It changes nothing on the customer's devices; EX0 writes nothing through the logins. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | The server cannot read the logins entered, they are encrypted for the box. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
 | The server cannot move it into a foreign VPN: it joins only domains that are on record on the box. | [ADR-0026](../adr/0026-a-box-joins-the-stacks-of-its-domain.md) |
-| The server cannot put SSH keys on it. Those come with the installer only. | [ADR-0024 §3](../adr/0024-a-rollout-is-one-session.md) |
+| The server cannot put SSH keys on it. Those come with the installer or at the box's screen. | [ADR-0024 §3](../adr/0024-a-rollout-is-one-session.md) |
 | The program runs without root, with 20 % of one processor core and 256 MB of memory at most. | [`excubra-agent.service`](../../deploy/systemd/excubra-agent.service) |
+| As root only a small helper runs, for updates, restarts and the menu. It takes three words from the program and nothing else. | [ADR-0043](../adr/0043-care-of-a-box-without-ssh.md) |
 
 ## Which data goes where
 
