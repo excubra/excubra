@@ -458,7 +458,11 @@ func name(k sshKey) string {
 func keyRows(ks []sshKey) []string {
 	out := make([]string, 0, len(ks))
 	for i, k := range ks {
-		out = append(out, green+bold+pad(strconv.Itoa(i+1), 3)+plain+pad(clip(name(k), 30), 32)+dim+pad(k.kind(), 9)+clip(k.fingerprint(), 22))
+		who := k.Name
+		if who == "" {
+			who = "ohne Namen" // its fingerprint stands at the end of the row
+		}
+		out = append(out, green+bold+pad(strconv.Itoa(i+1), 3)+plain+pad(clip(who, 30), 32)+dim+pad(k.kind(), 9)+clip(k.fingerprint(), 22))
 	}
 	return out
 }
