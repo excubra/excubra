@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -147,7 +146,7 @@ func starfaceClassic(ctx context.Context, client *http.Client, base, user, passw
 	var out struct {
 		AuthToken string `json:"authToken"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil || out.AuthToken == "" {
+	if err := decodeAnswer(resp.Body, &out); err != nil || out.AuthToken == "" {
 		return "", errors.New("login answered without authToken")
 	}
 	return out.AuthToken, nil
@@ -175,7 +174,7 @@ func starfaceOAuth(ctx context.Context, client *http.Client, base, user, passwor
 	var out struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil || out.AccessToken == "" {
+	if err := decodeAnswer(resp.Body, &out); err != nil || out.AccessToken == "" {
 		return "", errors.New("token endpoint answered without access_token")
 	}
 	return out.AccessToken, nil

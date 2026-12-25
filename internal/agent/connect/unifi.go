@@ -320,9 +320,12 @@ func (c *unifiClient) get(path string, out any) error {
 	case resp.StatusCode != http.StatusOK:
 		return unifiStatus(resp.StatusCode)
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4<<20)).Decode(out); err != nil {
+	if err := decodeAnswer(resp.Body, out); err != nil {
 		if c.ctx.Err() != nil {
 			return c.ctx.Err()
+		}
+		if errors.Is(err, errTooMuch) {
+			return errTooMuch
 		}
 		return errNoJSON
 	}

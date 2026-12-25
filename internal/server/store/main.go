@@ -1729,7 +1729,7 @@ func (s *Store) SetConnectorDisabled(ctx context.Context, id string, disabled bo
 // DeleteConnector removes a connector; its samples in the day databases stay until pruned.
 func (s *Store) DeleteConnector(ctx context.Context, id string) error {
 	// what the connector said about devices goes with it (ADR-0027 §6)
-	if _, err := s.main.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '' WHERE guest_connector = ?`, id); err != nil {
+	if _, err := s.main.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '', guest_off = 0 WHERE guest_connector = ?`, id); err != nil {
 		return wrap("delete connector", err)
 	}
 	return s.exec1(ctx, "delete connector", `DELETE FROM connectors WHERE id = ?`, id)
@@ -1743,24 +1743,32 @@ func (s *Store) DeleteConnector(ctx context.Context, id string) error {
 // when it has a name, is noted on the device the connector hangs on: the node
 // that answers. It reports how many devices carry a note afterwards.
 //
+// whole says that guests is all of them. A list that was cut to size names those that are
+// in it and takes nothing from the others.
+//
 // Two hypervisors may know the same address: the replica of a machine waits, switched
-// off, on the second one. It does not take the name from the machine that runs.
-func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string, guests map[string]DeviceGuest, hostDeviceID string, host DeviceGuest) (int, error) {
+// off, on the second one, or a host is read by itself and through its vCenter as well. A
+// device stays with the connector that named it, as long as that one reads and the guest
+// there is on.
+func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string, guests map[string]DeviceGuest, whole bool, hostDeviceID string, host DeviceGuest) (int, error) {
 	tx, err := s.main.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, wrap("device guests", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '' WHERE guest_connector = ?`, connectorID); err != nil {
-		return 0, wrap("device guests", err)
+	if whole {
+		if _, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '', guest_off = 0 WHERE guest_connector = ?`, connectorID); err != nil {
+			return 0, wrap("device guests", err)
+		}
 	}
 	n := 0
 	for mac, g := range guests {
 		if mac == "" {
 			continue
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE site_id = ? AND mac = ? AND external = 0 AND (guest_connector = '' OR NOT ?)`,
-			connectorID, g.Ref, g.Name, siteID, mac, g.Off)
+		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ?, guest_off = ? WHERE site_id = ? AND mac = ? AND external = 0
+			AND (guest_connector IN ('', ?) OR NOT ? AND (guest_off = 1 OR NOT EXISTS (SELECT 1 FROM connectors c WHERE c.id = devices.guest_connector AND c.disabled = 0 AND c.last_ok = 1)))`,
+			connectorID, g.Ref, g.Name, boolInt(g.Off), siteID, mac, connectorID, boolInt(g.Off))
 		if err != nil {
 			return 0, wrap("device guests", err)
 		}
@@ -1769,7 +1777,7 @@ func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string,
 		}
 	}
 	if hostDeviceID != "" && host.Name != "" {
-		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ? WHERE id = ? AND site_id = ?`, connectorID, host.Ref, host.Name, hostDeviceID, siteID)
+		res, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = ?, guest_ref = ?, guest_name = ?, guest_off = 0 WHERE id = ? AND site_id = ?`, connectorID, host.Ref, host.Name, hostDeviceID, siteID)
 		if err != nil {
 			return 0, wrap("device guests", err)
 		}

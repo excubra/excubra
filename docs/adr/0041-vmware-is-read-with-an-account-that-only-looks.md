@@ -62,14 +62,20 @@ So a refused login is remembered in the connector's state on the box, with its t
 
 - After the first refusal the box tries once more, an hour later. The host may only have been
   starting.
-- After the second one it does not try again until somebody saves the login in the console.
-  The error says so.
+- After the second one it does not try again until somebody types the login anew in the
+  console. The error says so.
+- The try is written down before it is sent. A host may answer after the time is up, or with
+  a fault that gives no reason, and nobody knows then whether the password was wrong. Such a
+  login is tried again every hour and never given up.
+- Refused and unanswered logins are counted for all connectors of the box together, by
+  address and account: two within 20 minutes, then all of them wait. Two connectors with one
+  account would otherwise lock it between them, and so would pausing and resuming one.
 
 A new login has to start afresh, so the runner now forgets what a reader remembered when the
 address or the sealed document of its connector changes. That holds for every kind.
 
-Only an answer about the login counts. A host that does not answer, a certificate that does
-not fit, or an account without a role is tried at the usual pace. What was refused is not
+What is clearly not about the password is tried at the usual pace: a host that cannot be
+reached, a certificate that does not fit, an account without a role. What was refused is not
 kept over a restart of the agent: each restart costs one more try.
 
 ### 3. What the account may do is asked before anything is read
@@ -150,6 +156,17 @@ sensors of a host that is not connected, or snapshots the host kept to itself ar
 the findings about them stay as they are (ADR-0015 §8). A state that is none of the words the
 API knows is "unknown" and neither good nor bad.
 
+Two silences look like good news and are none. After a host's management restarts, its sensors
+say "unknown" for a while, or are not in the list. The reader remembers which ones were not
+green; as long as one of them says nothing, its finding stays, for a day at most, because a
+part that was taken out says nothing either. And an account that lost its role on a folder
+sees no machines there, like one where there are none. If there were some at the last reading,
+none at all counts as "not read" for a week.
+
+What a host sends is bounded in bytes, in depth and in the number of elements. Four megabytes
+of empty elements would become gigabytes in memory, and the agent may use 256 MB. A host is
+turned into what the facts carry as soon as it is read.
+
 ### 7. No comparison with known vulnerabilities
 
 EX0 compares the release of a FortiGate or a Proxmox with the lists of the NVD and CISA. It
@@ -163,13 +180,17 @@ and that is what can be said for sure.
 ### 8. Machines name devices
 
 ADR-0027 §6 holds for VMware too: a machine names the device that carries the address of one
-of its network cards, if that device announces no name, and never makes one. The device the
+of its network cards, if that device announces no name, and never makes one. A list that was cut
+to size names those in it and takes nothing from the others. The device the
 connector hangs on is noted as the host when the connector reads a single one. A name such as
 `localhost` or an address is none.
 
 One rule is new, and it holds for Proxmox as well. A replica that waits on a second host
 carries the network address of its original. So a machine that is switched off does not take
-a name that a running machine of another hypervisor gave.
+a name that a running machine of another hypervisor gave. Where both run, or one host is read by
+itself and through its vCenter, the device stays with the connector that named it first, as
+long as that one reads and its machine is on. Within one hypervisor the machine that is on
+comes first, and then the lower number.
 
 **A Proxmox Backup Server is not compared with VMware machines.** They are not backed up
 there, and each of them would be called missing.
@@ -208,8 +229,7 @@ they run on; whether backups arrive is a function of its own.
 - Each reading leaves a login and a logout in the host's log. Whoever wants fewer lets the box
   read every 15 minutes.
 - A customer with a vCenter gets one connector there. With further ones on its hosts every
-  datastore and every machine would be a finding twice, and the last reading would decide who
-  names a device.
+  datastore and every machine would be a finding twice.
 - Names of virtual desktops can be names of people. They are in the facts and name devices, as
   those of a Proxmox do.
 - "Can be reached" on a vCenter means that at least one host reaches the datastore. That

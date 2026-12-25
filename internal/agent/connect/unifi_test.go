@@ -452,6 +452,13 @@ func TestUniFiOutageHasToLast(t *testing.T) {
 	if facts, _ := f.read(state, began.Add(61*time.Minute)); since(facts, "AP Büro") != began.Format(time.RFC3339) {
 		t.Fatal("an update that hangs is none")
 	}
+	// the clock was ahead when it went off, and was put right
+	ahead := map[string]string{}
+	f.read(ahead, began.Add(30*24*time.Hour))
+	f.read(ahead, began)
+	if facts, _ := f.read(ahead, began.Add(61*time.Minute)); since(facts, "AP Büro") != began.Format(time.RFC3339) {
+		t.Fatalf("a time in the future hides it: %v", since(facts, "AP Büro"))
+	}
 	// a reading without the list forgets nothing
 	f.set(func() { f.status[unifiSitePath+"/devices"] = 500 })
 	facts, metrics := f.read(state, began.Add(70*time.Minute))
@@ -638,6 +645,24 @@ func TestUniFiFactsFit(t *testing.T) {
 	facts, _ = f.read(map[string]string{}, pveNow)
 	if !slices.Contains(unifiParts(facts), "devices") {
 		t.Error("devices in trouble fell off the list without a word")
+	}
+}
+
+// Of a list that is too long, those with an update stay in it before those that are fine.
+func TestUniFiUpdatesStayInTheList(t *testing.T) {
+	f := buero(t)
+	for i := 10; i < 190; i++ {
+		f.device(i, fmt.Sprintf("Access Point im Gebäude %03d, Flur links hinten bei der Treppe", i), "U7 Pro Max", "ONLINE", []string{"accessPoint"}, 2, map[string]any{"firmwareUpdatable": i >= 180})
+	}
+	facts, _ := f.read(map[string]string{}, pveNow)
+	n := 0
+	for _, x := range facts["devices"].([]any) {
+		if x.(map[string]any)["update"] == true {
+			n++
+		}
+	}
+	if facts["devices_cut"] != true || float64(n) != facts["updates"] {
+		t.Errorf("cut: %v, %d of %v devices with an update are named", facts["devices_cut"], n, facts["updates"])
 	}
 }
 

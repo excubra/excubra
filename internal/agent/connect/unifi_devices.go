@@ -170,7 +170,7 @@ func (r *unifiReading) details(devices []*unifiDevice) {
 		key := "dev/" + d.key()
 		r.seen[key] = true
 		_ = json.Unmarshal([]byte(r.state[key]), &known[i])
-		if r.now.Sub(time.Unix(known[i].At, 0)) >= unifiDetailAge {
+		if since := r.now.Sub(time.Unix(known[i].At, 0)); since < 0 || since >= unifiDetailAge { // below zero the clock was set back
 			ask = append(ask, i)
 		}
 	}
@@ -280,7 +280,7 @@ func (r *unifiReading) lasting(devices []*unifiDevice) {
 		key := "bad/" + d.key()
 		r.seen[key] = true
 		var was unifiTrouble
-		if json.Unmarshal([]byte(r.state[key]), &was) != nil || was.State != d.State {
+		if json.Unmarshal([]byte(r.state[key]), &was) != nil || was.State != d.State || time.Unix(was.At, 0).After(r.now) {
 			was = unifiTrouble{State: d.State, At: r.now.Unix()}
 			if (d.State == "OFFLINE" || d.State == "CONNECTION_INTERRUPTED") && asked < unifiDetailsPerRead && r.left() {
 				asked++
@@ -352,9 +352,17 @@ func (r *unifiReading) finish(devices []*unifiDevice) {
 	if fits() {
 		return
 	}
-	fine := func(d *unifiDevice) bool { return d.State == "ONLINE" && !d.Dropped }
-	sort.SliceStable(devices, func(i, j int) bool { return !fine(devices[i]) && fine(devices[j]) })
-	trouble := sort.Search(len(devices), func(i int) bool { return fine(devices[i]) })
+	say := func(d *unifiDevice) int { // those come first that something follows from
+		switch {
+		case d.State != "ONLINE" || d.Dropped:
+			return 0
+		case d.Update != nil && *d.Update:
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(devices, func(i, j int) bool { return say(devices[i]) < say(devices[j]) })
+	trouble := sort.Search(len(devices), func(i int) bool { return say(devices[i]) > 0 })
 	for !fits() && len(devices) > 10 {
 		devices = devices[:len(devices)*9/10]
 		r.facts["devices"], r.facts["devices_cut"] = devices, true

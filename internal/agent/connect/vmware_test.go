@@ -77,6 +77,8 @@ func (f *fakeVMware) role(ids ...int) {
 	f.objects["Folder"] = []vmwObj{{"Folder", "root", map[string]string{"effectiveRole": vmwInts(ids...)}}}
 }
 
+const vmwUnsaid = "-"
+
 func vmwInts(ids ...int) string {
 	s := ""
 	for _, id := range ids {
@@ -245,6 +247,9 @@ func (f *fakeVMware) properties(w http.ResponseWriter, method vmwMethod, typ str
 			v, ok := o.props[p]
 			if p == "effectiveRole" && !ok {
 				v, ok = vmwInts(-2), true
+			}
+			if v == vmwUnsaid {
+				continue // no value, and no word about it
 			}
 			if ok && !f.missing[p] {
 				b.WriteString(`<propSet><name>` + p + `</name><val xsi:type="etwas">` + v + `</val></propSet>`)
@@ -525,6 +530,7 @@ func TestVMwareRefusesAnAccountThatMayMore(t *testing.T) {
 		"a role nobody explains":              {setup: func(f *fakeVMware) { f.role(77) }, want: "the host does not say what it may do: it is not used"},
 		"the roles are not shown":             {setup: func(f *fakeVMware) { f.role(10); f.missing["roleList"] = true }, want: "the host does not say what it may do: it is not used"},
 		"the rights are not shown":            {setup: func(f *fakeVMware) { f.missing["effectiveRole"] = true }, want: "the host does not say it for every object, so it is not used"},
+		"one object says nothing":             {setup: func(f *fakeVMware) { f.objects["VirtualMachine"][1].props["effectiveRole"] = vmwUnsaid }, want: "the host does not say it for every object, so it is not used"},
 		"a role that is no number":            {setup: func(f *fakeVMware) { f.objects["Folder"][0].props["effectiveRole"] = "<int>alles</int>" }, want: "so it is not used"},
 		"no role at all": {setup: func(f *fakeVMware) {
 			f.role(-5)
@@ -635,12 +641,12 @@ func TestVMwareDoesNotLockTheAccount(t *testing.T) {
 	if err := at(0, vmwTestCred); err != nil {
 		t.Errorf("after the clock was set back: %v", err)
 	}
-	if len(state) != 0 {
+	if state[vmwRefusedKey] != "" {
 		t.Errorf("a good login ends the counting: %v", state)
 	}
 
 	// what is not the password's fault does not count
-	for _, kind := range []string{"", "NoPermission", "SystemError"} {
+	for _, kind := range []string{"NoPermission", "SystemError"} {
 		f.refuse[vmwLogin] = kind
 		for range 5 {
 			if err := at(0, vmwTestCred); err == nil || errors.Is(err, ErrAuth) || strings.Contains(err.Error(), "Etwas") {
@@ -651,6 +657,144 @@ func TestVMwareDoesNotLockTheAccount(t *testing.T) {
 	delete(f.refuse, vmwLogin)
 	if err := at(0, vmwTestCred); err != nil {
 		t.Errorf("and then it answers again: %v", err)
+	}
+}
+
+// A refusal may come after the time is up, or say nothing about why. Whether the password
+// was wrong nobody knows then, so it is not sent again and again, and never given up.
+func TestVMwareLoginWithoutAnAnswer(t *testing.T) {
+	for name, set := range map[string]func(f *fakeVMware){
+		"the connection breaks": func(f *fakeVMware) { f.refuse[vmwLogin] = "" },
+		"a fault without a reason": func(f *fakeVMware) {
+			f.raw[vmwLogin] = `<e:Envelope xmlns:e="x"><e:Body><e:Fault><faultstring>Etwas ging mit ex0 schief.</faultstring></e:Fault></e:Body></e:Envelope>`
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, state := singleHost(t), map[string]string{}
+			set(f)
+			for m := time.Duration(0); m < 6*time.Hour; m += 5 * time.Minute {
+				target := f.target(state)
+				target.Now = pveNow.Add(m)
+				if _, _, err := f.read(target); err == nil || strings.Contains(err.Error(), "Etwas") || errors.Is(err, ErrAuth) {
+					t.Fatalf("after %v: %v", m, err)
+				}
+			}
+			if f.calls[vmwLogin] != 6 {
+				t.Fatalf("%d logins in six hours, want one an hour", f.calls[vmwLogin])
+			}
+			clear(f.refuse)
+			clear(f.raw)
+			target := f.target(state)
+			target.Now = pveNow.Add(7 * time.Hour)
+			if _, _, err := f.read(target); err != nil || state[vmwRefusedKey] != "" {
+				t.Errorf("and then it answers: %v, %v", err, state)
+			}
+		})
+	}
+	// some hosts name the reason only in the element
+	f, state := singleHost(t), map[string]string{}
+	f.raw[vmwLogin] = `<e:Envelope xmlns:e="x"><e:Body><e:Fault><faultstring>x</faultstring><detail><InvalidLoginFault xmlns="urn:vim25"/></detail></e:Fault></e:Body></e:Envelope>`
+	if _, _, err := f.read(f.target(state)); !errors.Is(err, ErrAuth) || vmwRefused(state).N != 1 {
+		t.Errorf("not taken for a refusal: %v, %v", err, state)
+	}
+}
+
+// Two connectors with one account, or one that is paused and resumed: what a device
+// refused is counted for all of them together.
+func TestVMwareTwoConnectorsOneAccount(t *testing.T) {
+	f, all := singleHost(t), &Logins{}
+	try := func(m time.Duration, cred string) error {
+		target := f.target(map[string]string{}) // each without a memory of its own
+		target.Now, target.Secret, target.Logins = pveNow.Add(m), []byte(cred), all
+		_, _, err := f.read(target)
+		return err
+	}
+	for m := time.Duration(0); m < 15*time.Minute; m += time.Minute {
+		if err := try(m, `{"user":"EX0","password":"falsch"}`); err == nil {
+			t.Fatal("read with a wrong password")
+		}
+	}
+	if f.calls[vmwLogin] != 2 {
+		t.Fatalf("%d wrong passwords in a quarter of an hour", f.calls[vmwLogin])
+	}
+	if err := try(16*time.Minute, vmwTestCred); !errors.Is(err, errVMWRest) {
+		t.Errorf("the right one has to wait as well, nobody can tell: %v", err)
+	}
+	for m := 22 * time.Minute; m < time.Hour; m += time.Minute {
+		if err := try(m, vmwTestCred); err != nil {
+			t.Fatalf("after the rest a good login goes through, and does not count: %v", err)
+		}
+	}
+}
+
+// A sensor that was red and now says nothing is not repaired: the host's management
+// restarts, and for a while everything is "unknown" or not in the list.
+func TestVMwareSilentSensors(t *testing.T) {
+	const numeric, status = "runtime.healthSystemRuntime.systemHealthInfo.numericSensorInfo", "runtime.healthSystemRuntime.hardwareStatusInfo"
+	unknown := vmwSensorXML("Power Supply 2 --- Failure detected", "unknown") + vmwSensorXML("Fan Block 1 Fan 3 --- x", "unknown") + vmwSensorXML("VMware Rollup Health State", "unknown")
+	for name, hush := range map[string]func(p map[string]string){
+		"all unknown":      func(p map[string]string) { p[numeric] = unknown },
+		"both lists empty": func(p map[string]string) { p[numeric], p[status] = "", "" },
+		"one list missing": func(p map[string]string) { delete(p, numeric) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, state := singleHost(t), map[string]string{}
+			at := func(m time.Duration) string {
+				target := f.target(state)
+				target.Now = pveNow.Add(m)
+				facts, _, err := f.read(target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(facts[unreadKey])
+			}
+			if got := at(0); got != "<nil>" {
+				t.Fatalf("unread: %s", got)
+			}
+			props := f.objects["HostSystem"][0].props
+			was := props[numeric]
+			hush(props)
+			const want = "[sensor@esx1.muster.example/Fan Block 1 Fan 3 sensor@esx1.muster.example/Power Supply 2 sensor@esx1.muster.example/VMware Rollup Health State]"
+			for _, m := range []time.Duration{5 * time.Minute, 10 * time.Minute, 23 * time.Hour} {
+				if got := at(m); got != want {
+					t.Fatalf("after %v: %s", m, got)
+				}
+			}
+			if got := at(25 * time.Hour); got != "<nil>" {
+				t.Errorf("a day later the part is out: %s", got)
+			}
+			props[numeric] = strings.ReplaceAll(was, "red", "green")
+			if got := at(26 * time.Hour); got != "<nil>" {
+				t.Errorf("repaired: %s", got)
+			}
+		})
+	}
+}
+
+// An account that lost its role on the folder of the machines sees no machines. That is
+// not the same as there being none.
+func TestVMwareNothingLeftToSee(t *testing.T) {
+	f, state := singleHost(t), map[string]string{}
+	at := func(d time.Duration) map[string]any {
+		target := f.target(state)
+		target.Now = pveNow.Add(d)
+		facts, _, err := f.read(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return facts
+	}
+	at(0)
+	f.objects["VirtualMachine"], f.objects["Datastore"] = nil, nil
+	facts := at(time.Hour)
+	if _, there := facts["guests"]; there || fmt.Sprint(facts[unreadKey]) != "[datastores guests]" || !strings.Contains(fmt.Sprint(facts["problems"]), "does it still have the role Read-only") {
+		t.Fatalf("taken for none: %v", facts)
+	}
+	for _, d := range []time.Duration{8, 9} {
+		facts = at(d * 24 * time.Hour)
+		if g, there := facts["guests"].([]any); !there || len(g) != 0 || facts[unreadKey] != nil {
+			t.Errorf("a week later there are none: %v", facts)
+		}
 	}
 }
 
@@ -928,8 +1072,8 @@ func TestVMwareSmallParts(t *testing.T) {
 		}
 	}
 	n, bad := vmwSensors(vmwNode{}, vmwNode{})
-	if n != 0 || bad != nil {
-		t.Errorf("no sensors: %d %v", n, bad)
+	if len(n) != 0 || bad != nil {
+		t.Errorf("no sensors: %v %v", n, bad)
 	}
 }
 

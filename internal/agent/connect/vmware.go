@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -44,6 +45,9 @@ const (
 
 	vmwLoginTries = 2 // ESXi locks after five wrong passwords, a hardened one after three
 	vmwLoginWait  = time.Hour
+	vmwLoginRest  = 20 * time.Minute // for all connectors with one account together; ESXi unlocks after 15
+	vmwGoneFor    = 7 * 24 * time.Hour
+	vmwSilentFor  = 24 * time.Hour
 	vmwByeTimeout = 5 * time.Second
 )
 
@@ -156,7 +160,7 @@ func (vmware) Read(ctx context.Context, t Target) (Reading, error) {
 	if err != nil {
 		return Reading{}, err
 	}
-	r := &vmwReading{ctx: ctx, c: c, content: content, now: now, facts: map[string]any{}, metrics: map[string]float64{}, names: map[vmwRef]string{}}
+	r := &vmwReading{ctx: ctx, c: c, content: content, now: now, state: state, facts: map[string]any{}, metrics: map[string]float64{}, names: map[vmwRef]string{}}
 	switch content.About.API {
 	case "HostAgent":
 	case "VirtualCenter":
@@ -165,7 +169,7 @@ func (vmware) Read(ctx context.Context, t Target) (Reading, error) {
 		return Reading{}, errors.New("this is neither an ESXi host nor a vCenter")
 	}
 
-	session, err := r.login(cred.User, cred.Password, state)
+	session, err := r.login(cred.User, cred.Password, t.Logins, base+"\x00"+strings.ToLower(cred.User))
 	if err != nil {
 		return Reading{}, err
 	}
@@ -179,27 +183,39 @@ func (vmware) Read(ctx context.Context, t Target) (Reading, error) {
 	return Reading{Facts: r.facts, Metrics: r.metrics}, nil
 }
 
-// vmwRefusals is what is remembered of logins the host refused.
+// vmwRefusals is what is remembered of logins that failed.
 type vmwRefusals struct {
-	At int64 `json:"at"`
-	N  int   `json:"n"`
+	At   int64 `json:"at"`
+	N    int   `json:"n"`              // refused
+	Open bool  `json:"open,omitempty"` // the last one got no answer, and may have been refused
 }
 
 const vmwRefusedKey = "login_refused"
 
+func vmwRefused(state map[string]string) (was vmwRefusals) {
+	_ = json.Unmarshal([]byte(state[vmwRefusedKey]), &was)
+	return was
+}
+
+var errVMWRest = errors.New("the host refused two logins of this account just now: the next one in a few minutes, so that the account is not locked")
+
 // vmwMayTry keeps the account from being locked. ESXi and vCenter lock one after a few
 // wrong passwords, and the loop comes back every few minutes. So a refused login is
 // tried once more after an hour, in case the host was only starting, and then not again
-// until somebody saves the credential anew, which is when the runner forgets the state.
+// until somebody types the password anew, which is when the runner forgets the state. A
+// login nobody answered may have been a wrong one too: it is tried again, but every hour.
 func vmwMayTry(state map[string]string, now time.Time) error {
-	var was vmwRefusals
-	_ = json.Unmarshal([]byte(state[vmwRefusedKey]), &was)
+	was := vmwRefused(state)
 	since := now.Sub(time.Unix(was.At, 0))
 	switch {
 	case was.N >= vmwLoginTries:
-		return fmt.Errorf("%w: no further try until it is saved again, so that the account is not locked", ErrAuth)
-	case was.N > 0 && since >= 0 && since < vmwLoginWait: // below zero the clock was set back
+		return fmt.Errorf("%w: no further try until the password is typed in again, so that the account is not locked", ErrAuth)
+	case since < 0 || since >= vmwLoginWait: // below zero the clock was set back
+		return nil
+	case was.N > 0:
 		return fmt.Errorf("%w: one more try an hour later, so that the account is not locked", ErrAuth)
+	case was.Open:
+		return errors.New("the host did not answer the login: one more try an hour later, so that the account is not locked if the password is wrong")
 	}
 	return nil
 }
@@ -229,34 +245,58 @@ type vmwReading struct {
 	vcenter  bool
 	facts    map[string]any
 	metrics  map[string]float64
+	state    map[string]string // the reader's memory
 	names    map[vmwRef]string // of the hosts
 	problems []string
 	unread   []string
 }
 
-// login opens a session and returns its key. A refusal is remembered, everything else
-// that goes wrong is not the password's fault and is tried again at the usual pace.
-func (r *vmwReading) login(user, password string, state map[string]string) (string, error) {
+// login opens a session and returns its key. The try is remembered before it is made: a
+// refusal may come after the time is up, or never. What was clearly not about the
+// password is taken back, and tried again at the usual pace.
+func (r *vmwReading) login(user, password string, all *Logins, account string) (string, error) {
+	if all.recent(account, r.now, vmwLoginRest) >= vmwLoginTries {
+		return "", errVMWRest // another connector has the same account, or it was typed wrong twice
+	}
+	before, was := r.state[vmwRefusedKey], vmwRefused(r.state)
+	remember := func(now vmwRefusals) {
+		b, _ := json.Marshal(now)
+		r.state[vmwRefusedKey] = string(b)
+	}
+	undo := all.try(account, r.now)
+	remember(vmwRefusals{At: r.now.Unix(), N: was.N, Open: true})
 	session, err := vmwAsk[struct {
 		Key string `xml:"key"`
 	}](r.ctx, r.c, vmwLogin, r.content.Sessions.element("_this")+vmwEl("userName", user)+vmwEl("password", password))
 	if err == nil {
-		delete(state, vmwRefusedKey)
+		undo()
+		delete(r.state, vmwRefusedKey)
 		return strings.TrimSpace(session.Key), nil
 	}
+	forget := func() {
+		undo()
+		if r.state[vmwRefusedKey] = before; before == "" {
+			delete(r.state, vmwRefusedKey)
+		}
+	}
 	var f *vmwFault
+	var op *net.OpError
 	switch {
+	case errors.As(err, &op) && op.Op == "dial":
+		forget() // it never left the box
+		return "", err
 	case !errors.As(err, &f):
 		r.logout() // it may have opened a session and the answer was lost
 		return "", err
 	case f.Kind == "InvalidLogin" || f.Kind == "PasswordExpired" || f.Status == http.StatusUnauthorized || f.Status == http.StatusForbidden:
-		var was vmwRefusals
-		_ = json.Unmarshal([]byte(state[vmwRefusedKey]), &was)
-		b, _ := json.Marshal(vmwRefusals{At: r.now.Unix(), N: was.N + 1})
-		state[vmwRefusedKey] = string(b)
-		return "", vmwMayTry(state, r.now)
-	case f.Kind == "NoPermission":
+		remember(vmwRefusals{At: r.now.Unix(), N: was.N + 1})
+		return "", vmwMayTry(r.state, r.now)
+	case f.Kind == "NoPermission": // the password is right
+		undo()
+		delete(r.state, vmwRefusedKey)
 		return "", errors.New("the account may not log in: it has no role on this host yet; give it the role Read-only")
+	case f.Kind != "" || f.Status == http.StatusServiceUnavailable || f.Status == http.StatusNotFound:
+		forget()
 	}
 	f.Text = "" // what a host says to a login may name the account
 	return "", f
@@ -317,8 +357,9 @@ func (r *vmwReading) mayOnlyLook(session string) error {
 	looks, unclear := false, false
 	var others []int
 	judge := func(o vmwObject) {
-		unclear = unclear || o.refused("effectiveRole")
-		for _, n := range o.val("effectiveRole").Kids {
+		roles, told := o.get("effectiveRole")
+		unclear = unclear || !told || len(roles.Kids) == 0
+		for _, n := range roles.Kids {
 			role, err := strconv.Atoi(n.str())
 			unclear = unclear || err != nil
 			looks = looks || role == vmwLookingRoles[0]

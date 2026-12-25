@@ -117,7 +117,7 @@ func (c *pveClient) get(path string, out any) error {
 	var env struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4<<20)).Decode(&env); err != nil {
+	if err := decodeAnswer(resp.Body, &env); err != nil {
 		return fmt.Errorf("%s: %w", plain, err)
 	}
 	if len(env.Data) == 0 || string(env.Data) == "null" {
@@ -483,7 +483,7 @@ func pveNodes(res []pveResource, metrics map[string]float64) ([]pveNodeFact, []s
 
 // pveGuests lists the guests, sorted by id, and counts the templates.
 func pveGuests(res []pveResource) ([]pveGuestFact, int) {
-	var guests []pveGuestFact
+	guests := []pveGuestFact{} // none is an answer too, and not null
 	templates := 0
 	for _, r := range res {
 		if (r.Type != "qemu" && r.Type != "lxc") || r.VMID <= 0 {

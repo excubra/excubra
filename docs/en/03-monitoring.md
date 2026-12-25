@@ -133,7 +133,8 @@ that are full or lost, old snapshots, releases without support and a licence tha
 3. If the customer has a vCenter, one connector there is enough. The hosts need none of their own.
 
 The password was changed? Then **Zugang ändern** on the connector. After two refused logins the box stops
-trying, so that VMware does not lock the account
+trying, so that VMware does not lock the account. It goes on when somebody types the password anew, even if it
+is the same one
 ([ADR-0041](../adr/0041-vmware-is-read-with-an-account-that-only-looks.md)).
 
 ### UniFi

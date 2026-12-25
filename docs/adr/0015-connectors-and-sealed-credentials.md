@@ -1,6 +1,6 @@
 # ADR-0015: Connectors read devices from the box; credentials are sealed to the box
 
-Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6), 2026-12-22 (§7, §8), 2026-12-23 (§9)
+Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6), 2026-12-22 (§7, §8), 2026-12-23 (§9), 2026-12-25 (§10)
 
 ## Context
 
@@ -118,6 +118,13 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    VDOMs other than the token's, local-in policies (the firewall's own administration is
    `fgt.admin_on_wan`). A schedule is named, not evaluated. Written from the documented
    field names of FortiOS 7.2 and 7.4 and tested against invented answers.
+10. **One device cannot take the box down.** An answer is at most 4 MiB and at most 100,000
+   values in its lists: four megabytes of `{}` are a million rows and gigabytes in memory,
+   and the agent is stopped at 256 MB, with everything it watches. An error is at most 300
+   characters and cleaned before it is kept, because part of it is the device's own words,
+   and the server refuses a heartbeat above 1 MiB with all that is in it. Refused logins of a
+   device that locks accounts are counted for all connectors of the box together
+   (ADR-0041 §2).
 
 ## Rejected
 

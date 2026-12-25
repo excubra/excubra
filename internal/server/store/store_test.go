@@ -666,7 +666,7 @@ func TestDeviceGuests(t *testing.T) {
 		"bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"},
 		"bc:24:11:00:00:99": {Ref: "qemu/199@pve1", Name: "nie-gesehen"}, // a guest the box has not seen
 		"":                  {Ref: "qemu/200@pve1", Name: "ohne-karte"},
-	}, "", DeviceGuest{})
+	}, true, "", DeviceGuest{})
 	must(t, err)
 	if n != 2 || count() != devices {
 		t.Fatalf("%d devices noted, %d devices in all (were %d): a guest nobody has seen must not become a device", n, count(), devices)
@@ -681,18 +681,18 @@ func TestDeviceGuests(t *testing.T) {
 		t.Fatalf("the hypervisor is nobody's guest: %+v", d)
 	}
 	// the device the connector hangs on is the node that answers, and is called what the node is called
-	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, pve.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"})
+	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, true, pve.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"})
 	must(t, err)
 	if d, _ := s.Device(ctx, pve.ID); n != 3 || d.GuestRef != "node/pve1" || d.GuestName != "pve1" {
 		t.Fatalf("the node: %d %+v", n, d)
 	}
-	if _, err := s.SetDeviceGuests(ctx, "con_pve", "site_a", nil, elsewhere.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"}); err != nil {
+	if _, err := s.SetDeviceGuests(ctx, "con_pve", "site_a", nil, true, elsewhere.ID, DeviceGuest{Ref: "node/pve1", Name: "pve1"}); err != nil {
 		t.Fatal(err)
 	}
 	if d, _ := s.Device(ctx, elsewhere.ID); d.GuestName != "" {
 		t.Fatalf("a device at another site was called the node: %+v", d)
 	}
-	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, "", DeviceGuest{})
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve1", Name: "dc01"}, "bc:24:11:00:00:12": {Ref: "lxc/102@pve2", Name: "app01"}}, true, "", DeviceGuest{})
 	must(t, err)
 	// a sighting does not wash the note off
 	if d := seen("site_a", "bc:24:11:00:00:10", "10.0.0.21"); d.GuestName != "dc01" || d.IP != "10.0.0.21" {
@@ -700,7 +700,7 @@ func TestDeviceGuests(t *testing.T) {
 	}
 
 	// the next reading: the container is gone, the VM was renamed
-	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu"}}, "", DeviceGuest{})
+	n, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu"}}, true, "", DeviceGuest{})
 	must(t, err)
 	if d, _ := s.Device(ctx, ct.ID); n != 1 || d.GuestConnector != "" || d.GuestName != "" || d.GuestRef != "" {
 		t.Fatalf("a guest that is gone keeps its note: %d %+v", n, d)
@@ -712,7 +712,7 @@ func TestDeviceGuests(t *testing.T) {
 	// its replica waits on another hypervisor with the same address: only when it runs, it is the device
 	replica := func(off bool) string {
 		t.Helper()
-		_, err := s.SetDeviceGuests(ctx, "con_esx", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "vmware/7@esx2", Name: "dc01_replica", Off: off}}, "", DeviceGuest{})
+		_, err := s.SetDeviceGuests(ctx, "con_esx", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "vmware/7@esx2", Name: "dc01_replica", Off: off}}, true, "", DeviceGuest{})
 		must(t, err)
 		d, _ := s.Device(ctx, vm.ID)
 		return d.GuestName
@@ -723,18 +723,43 @@ func TestDeviceGuests(t *testing.T) {
 	if got := replica(false); got != "dc01_replica" {
 		t.Fatalf("after the failover: %s", got)
 	}
-	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, "", DeviceGuest{})
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, true, "", DeviceGuest{})
 	must(t, err)
 	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01_replica" {
 		t.Fatalf("and now the first one is off: %+v", d)
 	}
-	_, err = s.SetDeviceGuests(ctx, "con_esx", "site_a", nil, "", DeviceGuest{})
+	_, err = s.SetDeviceGuests(ctx, "con_esx", "site_a", nil, true, "", DeviceGuest{})
 	must(t, err)
-	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, "", DeviceGuest{})
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu", Off: true}}, true, "", DeviceGuest{})
 	must(t, err)
 	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01-neu" {
 		t.Fatalf("a machine that is off is still named where nobody else does: %+v", d)
 	}
+
+	// one host read by itself and through its vCenter: whoever named the device first keeps it, as long as it reads
+	must(t, s.UpdateConnectorReading(ctx, "box_1", wire.ConnectorReport{ID: "con_pve", OK: true}, t0))
+	on := map[string]DeviceGuest{"bc:24:11:00:00:10": {Ref: "qemu/100@pve2", Name: "dc01-neu"}}
+	for range 3 {
+		_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", on, true, "", DeviceGuest{})
+		must(t, err)
+		if got := replica(false); got != "dc01-neu" {
+			t.Fatalf("two that both see it running take the name from each other: %s", got)
+		}
+	}
+	// a list that was cut to size: what is not in it is not gone
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", nil, false, "", DeviceGuest{})
+	must(t, err)
+	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01-neu" {
+		t.Fatalf("a cut list took the name: %+v", d)
+	}
+	must(t, s.UpdateConnectorReading(ctx, "box_1", wire.ConnectorReport{ID: "con_pve", Error: "HTTP 500"}, t0))
+	if got := replica(false); got != "dc01_replica" {
+		t.Fatalf("the first host is gone, and the machine runs on the second: %s", got)
+	}
+	_, err = s.SetDeviceGuests(ctx, "con_esx", "site_a", nil, true, "", DeviceGuest{})
+	must(t, err)
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", on, true, "", DeviceGuest{})
+	must(t, err)
 
 	// the connector goes, and what it said goes with it
 	must(t, s.DeleteConnector(ctx, "con_pve"))

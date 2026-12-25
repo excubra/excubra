@@ -143,14 +143,17 @@ func unifiFirmware(in Input, devices []map[string]any) (Finding, bool) {
 			names = append(names, name)
 		}
 	}
-	if len(names) == 0 {
-		return Finding{}, false
-	}
 	n := len(names)
 	if all, ok := number(in.Facts["updates"]); ok {
 		n = max(n, int(all)) // more than the list had room for
 	}
+	if n == 0 {
+		return Finding{}, false
+	}
 	title, which := "Firmware-Update für ein UniFi-Gerät", enumerate(names)
+	if len(names) == 0 {
+		which = "Welche es sind, zeigt UniFi Network"
+	}
 	if n > 1 {
 		title = fmt.Sprintf("Firmware-Updates für %d UniFi-Geräte", n)
 	}

@@ -5,6 +5,7 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -13,12 +14,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/excubra/excubra/internal/observed"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -43,7 +47,59 @@ type Target struct {
 	// cursors, a refused login); the runner keeps it per connector and drops it on
 	// removal and when the address or the credential is a new one.
 	State map[string]string
-	Now   time.Time
+	// Logins is shared by all connectors of the box; nil counts nothing.
+	Logins *Logins
+	Now    time.Time
+}
+
+// Logins counts the logins a device refused, or never answered, for all connectors of the
+// box together: two of them with the same account must not lock it between them.
+type Logins struct {
+	mu sync.Mutex
+	at map[string][]time.Time // address and account → when
+}
+
+// recent says how many there were within a time, on either side of a clock that was set.
+func (l *Logins) recent(account string, now time.Time, within time.Duration) int {
+	if l == nil {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, t := range l.at[account] {
+		if d := now.Sub(t); d.Abs() < within {
+			n++
+		}
+	}
+	return n
+}
+
+// try counts one, before it is sent. The function it returns takes it back.
+func (l *Logins) try(account string, now time.Time) (undo func()) {
+	if l == nil {
+		return func() {}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.at == nil {
+		l.at = map[string][]time.Time{}
+	}
+	for k, list := range l.at {
+		if list = slices.DeleteFunc(list, func(t time.Time) bool { return now.Sub(t).Abs() > maxInterval }); len(list) == 0 {
+			delete(l.at, k)
+		} else {
+			l.at[k] = list
+		}
+	}
+	l.at[account] = append(l.at[account], now)
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if i := slices.Index(l.at[account], now); i >= 0 {
+			l.at[account] = slices.Delete(l.at[account], i, i+1)
+		}
+	}
 }
 
 // unreadKey is where the facts name the parts a reader asked for and did not get, in
@@ -89,6 +145,7 @@ type Runner struct {
 	latest    map[string]wire.ConnectorReport
 	sentFacts map[string]string            // connector id → hash of the facts the server acknowledged
 	pending   map[string]string            // connector id → hash handed out in the last Reports()
+	logins    Logins                       // refused, of all connectors
 	lastFacts string                       // the connector whose facts were handed out last: the next one's turn comes first
 	state     map[string]map[string]string // connector id → the reader's memory between reads
 }
@@ -201,8 +258,9 @@ func (r *Runner) ReadOnce(ctx context.Context, cfg wire.ConnectorConfig) {
 		if ctx.Err() != nil {
 			return // the connector was changed or removed meanwhile; the device did not fail
 		}
-		rep.Error = err.Error()
-		r.Log.Warn("connector", "kind", cfg.Kind, "device", cfg.DeviceID, "err", err)
+		// the words are in part the device's own, and the heartbeat has room for so much
+		rep.Error = observed.Text(err.Error(), observed.MaxDetail)
+		r.Log.Warn("connector", "kind", cfg.Kind, "device", cfg.DeviceID, "err", rep.Error)
 	} else {
 		rep.OK = true
 		rep.Metrics = reading.Metrics
@@ -253,7 +311,7 @@ func (r *Runner) read(ctx context.Context, cfg wire.ConnectorConfig) (Reading, s
 		r.state[cfg.ID] = state
 	}
 	r.mu.Unlock()
-	reading, err := reader.Read(cctx, Target{URL: cfg.URL, Secret: secret, Client: client, State: state, Now: r.Now()})
+	reading, err := reader.Read(cctx, Target{URL: cfg.URL, Secret: secret, Client: client, State: state, Logins: &r.logins, Now: r.Now()})
 	return reading, seen.get(), err
 }
 
@@ -384,9 +442,58 @@ func getJSON(ctx context.Context, client *http.Client, url string, headers map[s
 	case resp.StatusCode >= 300:
 		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, req.URL.Path)
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 4<<20))
-	if err := dec.Decode(out); err != nil {
+	if err := decodeAnswer(resp.Body, out); err != nil {
 		return fmt.Errorf("%s: %w", req.URL.Path, err)
 	}
 	return nil
+}
+
+// Bounds of one JSON answer.
+const (
+	maxAnswer = 4 << 20
+	maxValues = 100_000 // in all of its lists together
+)
+
+var errTooMuch = errors.New("more values than expected")
+
+// decodeAnswer decodes the JSON a device sent. Bytes alone do not bound what comes of it:
+// four megabytes of "{}" are a million rows, and gigabytes in memory.
+func decodeAnswer(body io.Reader, out any) error {
+	b, err := io.ReadAll(http.MaxBytesReader(nil, io.NopCloser(body), maxAnswer))
+	if err != nil {
+		return err
+	}
+	if listed(b) > maxValues {
+		return errTooMuch
+	}
+	return json.NewDecoder(bytes.NewReader(b)).Decode(out)
+}
+
+// listed counts the values in the lists of a JSON document, near enough: a list that is
+// empty counts as one.
+func listed(b []byte) int {
+	n, quoted := 0, false
+	var in []byte // the brackets that are open
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case quoted:
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				quoted = false
+			}
+		case c == '"':
+			quoted = true
+		case c == '[' || c == '{':
+			if in = append(in, c); c == '[' {
+				n++
+			}
+		case (c == ']' || c == '}') && len(in) > 0:
+			in = in[:len(in)-1]
+		case c == ',' && len(in) > 0 && in[len(in)-1] == '[':
+			n++
+		}
+	}
+	return n
 }

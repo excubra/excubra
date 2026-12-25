@@ -27,6 +27,9 @@ const (
 	vmwMaxRead   = 64 << 20 // and in all answers of one reading
 	vmwMaxDepth  = 128      // nested elements; a chain of 32 snapshots, VMware's limit, needs about 45
 	vmwMaxPages  = 300      // parts one question may come in
+
+	vmwMaxNodes     = 100_000   // elements in one answer: an empty one takes four bytes on the wire and a hundred in memory
+	vmwMaxReadNodes = 1_500_000 // and in all answers of one reading; a thousand machines need about 600,000
 )
 
 // vmwMethod is a method of the API.
@@ -82,6 +85,7 @@ type vmwClient struct {
 	base    string
 	version string
 	left    int64 // bytes this reading may still take in
+	nodes   int   // elements it has taken in
 }
 
 // newVMWClient talks to one host: the session's cookie stays with it, and a redirect is
@@ -152,7 +156,7 @@ func (c *vmwClient) do(req *http.Request, out any) (int, error) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return resp.StatusCode, nil
 	}
-	flat := &vmwFlat{d: xml.NewDecoder(&vmwBody{r: resp.Body, c: c, left: vmwMaxAnswer})}
+	flat := &vmwFlat{c: c, d: xml.NewDecoder(&vmwBody{r: resp.Body, c: c, left: vmwMaxAnswer})}
 	if err := xml.NewTokenDecoder(flat).Decode(out); err != nil {
 		return resp.StatusCode, fmt.Errorf("answer: %w", err)
 	}
@@ -177,10 +181,11 @@ func (b *vmwBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// vmwFlat refuses a document that is nested deeper than any answer is.
+// vmwFlat refuses a document that is nested deeper than any answer is, or has more in it.
 type vmwFlat struct {
-	d     *xml.Decoder
-	depth int
+	c        *vmwClient
+	d        *xml.Decoder
+	depth, n int
 }
 
 func (f *vmwFlat) Token() (xml.Token, error) {
@@ -189,6 +194,10 @@ func (f *vmwFlat) Token() (xml.Token, error) {
 	case xml.StartElement:
 		if f.depth++; f.depth > vmwMaxDepth {
 			return nil, errors.New("nested too deep")
+		}
+		f.n++
+		if f.c.nodes++; f.n > vmwMaxNodes || f.c.nodes > vmwMaxReadNodes {
+			return nil, errors.New("more elements than expected")
 		}
 	case xml.EndElement:
 		f.depth--
@@ -206,7 +215,8 @@ func vmwAsk[T any](ctx context.Context, c *vmwClient, method vmwMethod, args str
 				Text   string `xml:"faultstring"`
 				Detail struct {
 					Kinds []struct {
-						Type string `xml:"type,attr"`
+						XMLName xml.Name
+						Type    string `xml:"type,attr"`
 					} `xml:",any"`
 				} `xml:"detail"`
 			} `xml:"Fault"`
@@ -234,6 +244,9 @@ func vmwAsk[T any](ctx context.Context, c *vmwClient, method vmwMethod, args str
 			_, kind, prefixed := strings.Cut(k.Type, ":")
 			if !prefixed {
 				kind = k.Type
+			}
+			if kind == "" { // <InvalidLoginFault> says as much as its type does
+				kind = strings.TrimSuffix(k.XMLName.Local, "Fault")
 			}
 			if vmwFaultKind.MatchString(kind) {
 				f.Kind = kind

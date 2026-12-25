@@ -140,7 +140,8 @@ volle oder verlorene Datastores, alte Snapshots, Versionen ohne Support und eine
 3. Hat der Kunde ein vCenter, genügt ein Konnektor dort. Die Hosts brauchen keinen eigenen.
 
 Das Passwort wurde geändert? Dann im Konnektor **Zugang ändern**. Nach zwei abgelehnten Anmeldungen
-versucht es die Box nicht weiter, damit VMware das Konto nicht sperrt
+versucht es die Box nicht weiter, damit VMware das Konto nicht sperrt. Weiter geht es, sobald jemand das
+Passwort neu eintippt, auch wenn es dasselbe ist
 ([ADR-0041](../adr/0041-vmware-is-read-with-an-account-that-only-looks.md)).
 
 ### UniFi

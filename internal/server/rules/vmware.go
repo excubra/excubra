@@ -247,7 +247,7 @@ func vmwUnread(in Input, f Finding, missing map[string]bool) bool {
 		return missing["hosts"] || cutAt("hosts", hosts, vmwAway) || slices.ContainsFunc(hosts, func(h map[string]any) bool { return text(h["name"]) == f.Key && h["state"] == "unknown" })
 	case "vmw.sensor":
 		host, sensor, _ := strings.Cut(f.Key, "/")
-		if missing["hosts"] || missing["sensors@"+host] || cutAt("hosts", hosts, func(h map[string]any) bool { return h["state"] != "connected" || len(list(h["sensors_bad"])) > 0 }) {
+		if missing["hosts"] || missing["sensors@"+host] || missing["sensor@"+f.Key] || cutAt("hosts", hosts, func(h map[string]any) bool { return h["state"] != "connected" || len(list(h["sensors_bad"])) > 0 }) {
 			return true
 		}
 		return slices.ContainsFunc(hosts, func(h map[string]any) bool {

@@ -467,7 +467,7 @@ func TestTheLivePacket(t *testing.T) {
 		t.Errorf("network: %+v", pk.Network)
 	}
 	// an access point is not told to be a virtual machine because UniFi names it
-	_, err := f.st.SetDeviceGuests(ctx, "con_u", "site_a", map[string]store.DeviceGuest{liar.MAC: {Ref: store.UniFiRef + "ap", Name: "AP Halle"}}, "", store.DeviceGuest{})
+	_, err := f.st.SetDeviceGuests(ctx, "con_u", "site_a", map[string]store.DeviceGuest{liar.MAC: {Ref: store.UniFiRef + "ap", Name: "AP Halle"}}, true, "", store.DeviceGuest{})
 	must(t, err)
 	// nor by calling itself something else afterwards
 	f.device("site_a", 66, "pc-7")

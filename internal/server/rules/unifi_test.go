@@ -137,6 +137,8 @@ func TestUniFiRules(t *testing.T) {
 		}},
 		{name: "one update", change: func(by devs, _ map[string]any) { by[uHall]["update"], by[uHall]["version"] = true, "7.0.66" },
 			want: "unifi.firmware", sev: Low, says: "Switch Halle (7.0.66). In"},
+		{name: "updates that the list had no room for", change: func(_ devs, facts map[string]any) { facts["updates"], facts["devices_cut"] = 10, true },
+			want: "unifi.firmware", sev: Low, says: "Welche es sind, zeigt UniFi Network."},
 		{name: "a network that is switched off, one with a password", change: func(_ devs, facts map[string]any) {
 			facts["wifi"] = []any{map[string]any{"id": "a", "name": "Aus", "security": "OPEN", "enabled": false}, map[string]any{"id": "b", "name": "Zu", "security": "WPA3_PERSONAL", "enabled": true}}
 		}},

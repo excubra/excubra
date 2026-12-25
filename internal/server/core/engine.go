@@ -1279,10 +1279,13 @@ func (e *Engine) absorbConnectors(ctx context.Context, box store.Box, reports []
 	}
 }
 
+func isList(v any) bool { _, ok := v.([]any); return ok }
+
 // guestsOf reads the guests of a hypervisor out of its connector's facts, by
 // the addresses of their network cards. Where two guests carry the same address
-// — a clone that was never given its own — the one with the lower id keeps it,
-// so the answer does not change from reading to reading.
+// — a replica, or a clone that was never given its own — the one that is not switched off
+// keeps it, and then the one with the lower id, so the answer does not change from reading
+// to reading.
 func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 	out := map[string]store.DeviceGuest{}
 	list, _ := facts["guests"].([]any)
@@ -1314,7 +1317,15 @@ func guestsOf(facts map[string]any) map[string]store.DeviceGuest {
 		}
 		guests = append(guests, g)
 	}
-	sort.SliceStable(guests, func(i, j int) bool { return guests[i].id < guests[j].id })
+	slices.SortStableFunc(guests, func(a, b guest) int {
+		switch {
+		case a.g.Off && !b.g.Off:
+			return 1
+		case !a.g.Off && b.g.Off:
+			return -1
+		}
+		return a.id - b.id
+	})
 	for _, g := range guests {
 		for _, mac := range g.macs {
 			if _, taken := out[mac]; !taken {
@@ -1429,15 +1440,16 @@ func (e *Engine) evaluateRules(ctx context.Context, connectorID string, metrics 
 			return // without them, a device that is off on purpose would be reported
 		}
 		if names, ok := unifiNames(facts); ok {
-			if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, names, "", store.DeviceGuest{}); err != nil {
+			if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, names, facts["devices_cut"] != true, "", store.DeviceGuest{}); err != nil {
 				e.Log.Error("device names", "connector", c.ID, "err", err)
 			}
 		}
 	}
 	found := rules.Evaluate(in)
-	if _, read := facts["guests"].([]any); read && (c.Kind == wire.ConnectorProxmox || c.Kind == wire.ConnectorVMware) {
-		// guests name the devices the box has seen; they never make one (ADR-0027 §6)
-		if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, guestsOf(facts), c.DeviceID, hostOf(facts)); err != nil {
+	if guests, read := facts["guests"]; read && (c.Kind == wire.ConnectorProxmox || c.Kind == wire.ConnectorVMware) && (guests == nil || isList(guests)) {
+		// guests name the devices the box has seen; they never make one (ADR-0027 §6). A node
+		// without any is null from a box before 0.22.
+		if _, err := e.Store.SetDeviceGuests(ctx, c.ID, c.SiteID, guestsOf(facts), facts["guests_cut"] != true, c.DeviceID, hostOf(facts)); err != nil {
 			e.Log.Error("device guests", "connector", c.ID, "err", err)
 		}
 	}

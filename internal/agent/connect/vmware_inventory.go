@@ -57,13 +57,50 @@ func (r *vmwReading) read() error {
 	return nil
 }
 
+// vmwHostRow is a host as it is read. What comes back about one is large, so it becomes
+// this at once and is not kept.
+type vmwHostRow struct {
+	id                       vmwRef
+	fact                     vmwHostFact
+	cpu, cpuAll, mem, memAll float64
+	said                     map[string]string // what each sensor says
+	mute, refused            bool              // neither list of sensors came
+}
+
 // hosts lists the ESXi hosts: one, or those of the vCenter. What moves goes to the
 // metrics, so that the facts stay the same while nothing happens.
 func (r *vmwReading) hosts() ([]vmwHostFact, error) {
 	const sensors, elements = "runtime.healthSystemRuntime.systemHealthInfo.numericSensorInfo", "runtime.healthSystemRuntime.hardwareStatusInfo"
-	var rows []vmwObject
+	var rows []vmwHostRow
 	whole, err := r.entities("HostSystem", []string{"name", "runtime.connectionState", "runtime.powerState", "runtime.inMaintenanceMode", "runtime.bootTime",
-		"summary.hardware", "summary.config.product", "summary.quickStats", sensors, elements}, 5, vmwReadHosts, func(o vmwObject) { rows = append(rows, o) })
+		"summary.hardware", "summary.config.product", "summary.quickStats", sensors, elements}, 5, vmwReadHosts, func(o vmwObject) {
+		h := vmwHostRow{id: o.Obj, fact: vmwHostFact{Name: vmwName(o), State: vmwWord(o.val("runtime.connectionState"), "unknown", "connected", "disconnected", "notResponding"), Maintenance: o.val("runtime.inMaintenanceMode").yes(),
+			Standby: o.val("runtime.powerState").str() == "standBy"}}
+		hw, product, use := o.val("summary.hardware"), o.val("summary.config.product"), o.val("summary.quickStats")
+		h.fact.Model = observed.Text(strings.TrimSpace(hw.at("vendor").str()+" "+hw.at("model").str()), pveNameLen)
+		h.fact.Version, h.fact.Build = observed.Text(product.at("version").str(), 20), observed.Text(product.at("build").str(), 20)
+		cores, _ := hw.at("numCpuCores").num()
+		mhz, _ := hw.at("cpuMhz").num()
+		bytes, _ := hw.at("memorySize").num()
+		h.fact.Cores, h.fact.MemGB = int(min(cores, 1<<20)), pveGB(pveNum(bytes))
+		if at, ok := o.val("runtime.bootTime").time(); ok {
+			h.fact.Boot = at.Truncate(time.Minute).Format(time.RFC3339)
+		}
+		if h.fact.State == "connected" { // otherwise it is what the vCenter last heard, and not how the host is now
+			if v, ok := use.at("overallCpuUsage").num(); ok {
+				h.cpu, h.cpuAll = v, cores*mhz
+			}
+			if v, ok := use.at("overallMemoryUsage").num(); ok {
+				h.mem, h.memAll = v*(1<<20), bytes
+			}
+			numeric, a := o.get(sensors)
+			status, b := o.get(elements)
+			h.mute, h.refused = !a && !b, o.refused(sensors)
+			h.said, h.fact.Bad = vmwSensors(numeric, status)
+			h.fact.Sensors = len(h.said)
+		}
+		rows = append(rows, h)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -75,53 +112,43 @@ func (r *vmwReading) hosts() ([]vmwHostFact, error) {
 		r.miss("hosts", fmt.Errorf("more than %d, the rest is not read", vmwReadHosts))
 		r.facts["hosts_cut"] = true
 	}
-	name := vmwNames(rows)
+	vmwTell(rows, func(h *vmwHostRow) (*string, string) { return &h.fact.Name, h.id.ID })
 	var out []vmwHostFact
-	var used, all, mem, memAll float64
-	online := 0
-	for i, o := range rows {
-		h := vmwHostFact{Name: name[i], State: vmwWord(o.val("runtime.connectionState"), "unknown", "connected", "disconnected", "notResponding"), Maintenance: o.val("runtime.inMaintenanceMode").yes(),
-			Standby: o.val("runtime.powerState").str() == "standBy"}
-		r.names[o.Obj] = h.Name
-		hw, product, use := o.val("summary.hardware"), o.val("summary.config.product"), o.val("summary.quickStats")
-		h.Model = observed.Text(strings.TrimSpace(hw.at("vendor").str()+" "+hw.at("model").str()), pveNameLen)
-		h.Version, h.Build = observed.Text(product.at("version").str(), 20), observed.Text(product.at("build").str(), 20)
-		cores, _ := hw.at("numCpuCores").num()
-		mhz, _ := hw.at("cpuMhz").num()
-		bytes, _ := hw.at("memorySize").num()
-		h.Cores, h.MemGB = int(min(cores, 1<<20)), pveGB(pveNum(bytes))
-		if at, ok := o.val("runtime.bootTime").time(); ok {
-			h.Boot = at.Truncate(time.Minute).Format(time.RFC3339)
-		}
-		if h.State != "connected" {
-			// the vCenter still shows what it last heard; it is not how the host is now
-			r.unread = append(r.unread, "sensors@"+h.Name)
-			out = append(out, h)
+	var cpu, cpuAll, mem, memAll float64
+	online, silent := 0, 0
+	for _, h := range rows {
+		name := h.fact.Name
+		r.names[h.id] = name
+		out = append(out, h.fact)
+		if h.fact.State != "connected" {
+			r.unread = append(r.unread, "sensors@"+name)
 			continue
 		}
 		online++
-		if v, ok := use.at("overallCpuUsage").num(); ok && cores*mhz > 0 {
-			r.metrics["node_cpu_pct."+h.Name] = vmwPct(v, cores*mhz)
-			used, all = used+v, all+cores*mhz
+		if h.cpuAll > 0 {
+			r.metrics["node_cpu_pct."+name] = vmwPct(h.cpu, h.cpuAll)
+			cpu, cpuAll = cpu+h.cpu, cpuAll+h.cpuAll
 		}
-		if v, ok := use.at("overallMemoryUsage").num(); ok && bytes > 0 {
-			r.metrics["node_mem_pct."+h.Name] = vmwPct(v*(1<<20), bytes)
-			mem, memAll = mem+v*(1<<20), memAll+bytes
+		if h.memAll > 0 {
+			r.metrics["node_mem_pct."+name] = vmwPct(h.mem, h.memAll)
+			mem, memAll = mem+h.mem, memAll+h.memAll
 		}
-		numeric, a := o.get(sensors)
-		status, b := o.get(elements)
-		if !a && !b {
-			r.unread = append(r.unread, "sensors@"+h.Name) // a virtual host has none, one that just started has none yet
-			if o.refused(sensors) {
-				r.problems = append(r.problems, "sensors@"+h.Name+": not permitted")
+		if h.mute {
+			r.unread = append(r.unread, "sensors@"+name) // a virtual host has none, one that just started has none yet
+			if h.refused {
+				r.problems = append(r.problems, "sensors@"+name+": not permitted")
+			}
+			continue
+		}
+		for _, sensor := range r.silent(name, h.said) {
+			if silent++; silent <= vmwAllSensors {
+				r.unread = append(r.unread, "sensor@"+name+"/"+sensor)
 			}
 		}
-		h.Sensors, h.Bad = vmwSensors(numeric, status)
-		out = append(out, h)
 	}
 	r.metrics["nodes"], r.metrics["nodes_online"] = float64(len(out)), float64(online)
-	if all > 0 {
-		r.metrics["cpu_pct"] = vmwPct(used, all)
+	if cpuAll > 0 {
+		r.metrics["cpu_pct"] = vmwPct(cpu, cpuAll)
 	}
 	if memAll > 0 {
 		r.metrics["mem_pct"] = vmwPct(mem, memAll)
@@ -133,6 +160,58 @@ func (r *vmwReading) hosts() ([]vmwHostFact, error) {
 	return out, nil
 }
 
+// silent are the sensors of a host that were not green and now say nothing, neither good
+// nor bad: "unknown", or gone from the list, as after the host's management restarted.
+// That is no repair. After a day it is taken for one: the part is out.
+func (r *vmwReading) silent(host string, said map[string]string) []string {
+	key := "sensors/" + host
+	was, now := map[string]int64{}, map[string]int64{} // sensor → silent since, 0 while it speaks
+	_ = json.Unmarshal([]byte(r.state[key]), &was)
+	var out []string
+	for name, state := range said {
+		if state != "green" && len(now) < vmwAllSensors {
+			now[name] = 0
+		}
+	}
+	for name, since := range was {
+		if said[name] != "" || len(now) >= 2*vmwAllSensors {
+			continue
+		}
+		at := time.Unix(since, 0)
+		if since == 0 || at.After(r.now) {
+			at = r.now
+		}
+		if r.now.Sub(at) < vmwSilentFor {
+			now[name] = at.Unix()
+			out = append(out, name)
+		}
+	}
+	if len(now) == 0 {
+		delete(r.state, key)
+	} else if b, err := json.Marshal(now); err == nil {
+		r.state[key] = string(b)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// vanished says that there were some at the last readings and now there are none at all.
+// An account that lost its role on a folder sees it empty, like one that is empty.
+func (r *vmwReading) vanished(part string, n int) bool {
+	key := "had/" + part
+	if n > 0 {
+		r.state[key] = strconv.FormatInt(r.now.Unix(), 10)
+		return false
+	}
+	at, err := strconv.ParseInt(r.state[key], 10, 64)
+	if err != nil || r.now.Sub(time.Unix(at, 0)).Abs() >= vmwGoneFor {
+		delete(r.state, key)
+		return false
+	}
+	r.miss(part, errors.New("there were some, and now the account sees none: does it still have the role Read-only on them?"))
+	return true
+}
+
 // vmwNamed says whether a host has a name that tells it from others: a fresh one is
 // called localhost, and a vCenter may know a host by its address.
 func vmwNamed(name string) bool {
@@ -140,24 +219,24 @@ func vmwNamed(name string) bool {
 	return err != nil && name != "" && !strings.HasPrefix(strings.ToLower(name), "localhost")
 }
 
-// vmwNames are the names of objects. Where two are called the same, in two data centres,
-// each carries its number, because findings and curves are kept by name.
-func vmwNames(rows []vmwObject) []string {
-	out := make([]string, len(rows))
+// vmwName is what an object is called, or its number.
+func vmwName(o vmwObject) string {
+	return cmp.Or(observed.Text(vmwUnescape.Replace(o.val("name").str()), pveNameLen), observed.Text(o.Obj.ID, pveNameLen))
+}
+
+// vmwTell keeps apart what is called the same, in two data centres: each carries its
+// number then, because findings and curves are kept by name.
+func vmwTell[T any](rows []T, of func(*T) (name *string, id string)) {
 	count := map[string]int{}
-	for i, o := range rows {
-		out[i] = observed.Text(vmwUnescape.Replace(o.val("name").str()), pveNameLen)
-		if out[i] == "" {
-			out[i] = observed.Text(o.Obj.ID, pveNameLen)
-		}
-		count[out[i]]++
+	for i := range rows {
+		name, _ := of(&rows[i])
+		count[*name]++
 	}
-	for i, o := range rows {
-		if count[out[i]] > 1 {
-			out[i] += " (" + observed.Text(o.Obj.ID, 30) + ")"
+	for i := range rows {
+		if name, id := of(&rows[i]); count[*name] > 1 {
+			*name += " (" + observed.Text(id, 30) + ")"
 		}
 	}
-	return out
 }
 
 // vmwWord is one of the words the API knows for a state, or what stands for none of them.
@@ -171,12 +250,12 @@ func vmwWord(n vmwNode, other string, words ...string) string {
 // vmwPct is a share in per cent, within what a share can be.
 func vmwPct(part, of float64) float64 { return min(pveRound(part/of*100), 100) }
 
-// vmwSensors reads what the host's hardware says about itself: how many sensors say
-// anything, and those that are not green, the red ones first. The two lists overlap.
+// vmwSensors reads what the host's hardware says about itself: what each sensor says that
+// says anything, and those that are not green, the red ones first. The two lists overlap.
 //
 // A sensor is called "Power Supply 2 --- Failure detected": behind the dashes stands
 // what it reads, which changes, while the sensor stays the same one.
-func vmwSensors(numeric, status vmwNode) (int, []vmwSensorFact) {
+func vmwSensors(numeric, status vmwNode) (map[string]string, []vmwSensorFact) {
 	worst := map[string]string{}
 	add := func(name, state string) {
 		name, _, _ = strings.Cut(name, " --- ")
@@ -209,42 +288,54 @@ func vmwSensors(numeric, status vmwNode) (int, []vmwSensorFact) {
 	slices.SortFunc(bad, func(a, b vmwSensorFact) int {
 		return cmp.Or(strings.Compare(a.State, b.State), strings.Compare(a.Name, b.Name))
 	})
-	return len(worst), bad
+	return worst, bad[:min(len(bad), vmwAllSensors)]
 }
 
 // stores lists the datastores: those that cannot be reached first, then the fullest.
 func (r *vmwReading) stores() []vmwStoreFact {
-	var rows []vmwObject
-	whole, err := r.entities("Datastore", []string{"name", "summary.type", "summary.capacity", "summary.freeSpace", "summary.accessible", "summary.maintenanceMode"}, 100, vmwReadStores, func(o vmwObject) { rows = append(rows, o) })
+	type row struct {
+		id   string
+		fact vmwStoreFact
+		pct  float64
+	}
+	var rows []row
+	silent := 0
+	whole, err := r.entities("Datastore", []string{"name", "summary.type", "summary.capacity", "summary.freeSpace", "summary.accessible", "summary.maintenanceMode"}, 100, vmwReadStores, func(o vmwObject) {
+		reach, known := o.get("summary.accessible")
+		if !known || vmwWord(reach, "", "true", "false") == "" {
+			silent++
+			return
+		}
+		mode := o.val("summary.maintenanceMode").str()
+		s := row{id: o.Obj.ID, fact: vmwStoreFact{Name: vmwName(o), Type: observed.Text(o.val("summary.type").str(), 20), Accessible: reach.yes(), Maintenance: mode != "" && mode != "normal"}}
+		size, _ := o.val("summary.capacity").num()
+		free, ok := o.val("summary.freeSpace").num()
+		if s.fact.Accessible && ok && size > 0 { // the numbers of one that cannot be reached mean nothing
+			s.pct = vmwPct(size-min(free, size), size)
+			n := int(math.Round(s.pct))
+			s.fact.UsedPct, s.fact.SizeGB = &n, pveGB(pveNum(size))
+		}
+		rows = append(rows, s)
+	})
 	if err != nil {
 		r.miss("datastores", err)
+		return nil
+	}
+	if r.vanished("datastores", len(rows)+silent) {
 		return nil
 	}
 	if !whole {
 		r.miss("datastores", fmt.Errorf("more than %d, the rest is not read", vmwReadStores))
 		r.facts["datastores_cut"] = true
 	}
-	r.facts["datastores_total"] = len(rows)
-	name := vmwNames(rows)
+	r.facts["datastores_total"] = len(rows) + silent
+	vmwTell(rows, func(s *row) (*string, string) { return &s.fact.Name, s.id })
 	out := []vmwStoreFact{}
 	pct := map[string]float64{}
-	silent := 0
-	for i, o := range rows {
-		reach, known := o.get("summary.accessible")
-		if !known || vmwWord(reach, "", "true", "false") == "" {
-			silent++
-			continue
+	for _, s := range rows {
+		if out = append(out, s.fact); s.fact.UsedPct != nil {
+			pct[s.fact.Name] = s.pct
 		}
-		mode := o.val("summary.maintenanceMode").str()
-		s := vmwStoreFact{Name: name[i], Type: observed.Text(o.val("summary.type").str(), 20), Accessible: reach.yes(), Maintenance: mode != "" && mode != "normal"}
-		size, _ := o.val("summary.capacity").num()
-		free, ok := o.val("summary.freeSpace").num()
-		if s.Accessible && ok && size > 0 { // the numbers of one that cannot be reached mean nothing
-			p := vmwPct(size-min(free, size), size)
-			n := int(math.Round(p))
-			s.UsedPct, s.SizeGB, pct[s.Name] = &n, pveGB(pveNum(size)), p
-		}
-		out = append(out, s)
 	}
 	if silent > 0 {
 		r.miss("datastores", fmt.Errorf("the host does not say of %d whether they can be reached", silent))
@@ -317,6 +408,9 @@ func (r *vmwReading) guests() []vmwGuestFact {
 	})
 	if err != nil {
 		r.miss("guests", err)
+		return nil
+	}
+	if r.vanished("guests", len(out)+templates+strange) {
 		return nil
 	}
 	if !whole {

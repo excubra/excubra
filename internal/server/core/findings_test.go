@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +86,48 @@ func TestAKindTheBoxDoesNotKnow(t *testing.T) {
 	must(t, err)
 	if !strings.Contains(c.LastError, "Update") {
 		t.Errorf("the console says %q", c.LastError)
+	}
+}
+
+// What a hypervisor calls its machines, the devices are called: also when the last machine
+// is gone, when the list had no room for all, and when a replica has the same address.
+func TestDevicesAreCalledWhatTheHypervisorCallsThem(t *testing.T) {
+	f := newEngine(t)
+	ctx := context.Background()
+	device := func(mac, ip string) string {
+		d, _, _, err := f.st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: mac, IP: ip}, t0)
+		must(t, err)
+		return d.ID
+	}
+	host, fs := device("02:00:00:00:00:01", "192.0.2.1"), device("02:00:00:00:00:02", "192.0.2.2")
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_1", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_1", DeviceID: host, Kind: wire.ConnectorProxmox,
+		URL: "https://192.0.2.1:8006", Sealed: "x", SealedAt: t0, IntervalS: 300, CreatedAt: t0}))
+	read := func(facts string) (string, string) {
+		t.Helper()
+		f.now = f.now.Add(time.Minute)
+		box, err := f.st.Box(ctx, "box_1")
+		must(t, err)
+		_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0"},
+			Connectors: []wire.ConnectorReport{{ID: "con_1", DeviceID: host, Kind: wire.ConnectorProxmox, OK: true, CollectedAt: f.now, Facts: json.RawMessage(facts)}}})
+		must(t, err)
+		h, err := f.st.Device(ctx, host)
+		must(t, err)
+		d, err := f.st.Device(ctx, fs)
+		must(t, err)
+		return h.GuestName, d.GuestName
+	}
+	const mac = `"mac":["02:00:00:00:00:02"]`
+	for _, c := range []struct{ name, facts, host, guest string }{
+		{"a machine", `{"node":"pve1","guests":[{"id":100,"kind":"qemu","name":"fs","status":"running",` + mac + `}]}`, "pve1", "fs"},
+		{"it did not fit into the list", `{"node":"pve1","guests_cut":true,"guests":[{"id":101,"kind":"qemu","name":"erp","status":"running","mac":["02:00:00:00:00:09"]}]}`, "pve1", "fs"},
+		{"the guests did not come", `{"node":"pve1","_unread":["guests"]}`, "pve1", "fs"},
+		{"the last one is gone, an older box says null", `{"node":"pve1-neu","guests":null}`, "pve1-neu", ""},
+		{"a replica with a lower number waits", `{"node":"pve1","guests":[{"id":12,"kind":"qemu","name":"fs_replica","status":"stopped",` + mac + `},{"id":40,"kind":"qemu","name":"fs","status":"running",` + mac + `}]}`, "pve1", "fs"},
+		{"both run", `{"node":"pve1","guests":[{"id":40,"kind":"qemu","name":"fs","status":"running",` + mac + `},{"id":12,"kind":"qemu","name":"klon","status":"running",` + mac + `}]}`, "pve1", "klon"},
+		{"none", `{"node":"pve1","guests":[]}`, "pve1", ""},
+	} {
+		if h, g := read(c.facts); h != c.host || g != c.guest {
+			t.Errorf("%s: the host is called %q and the machine %q, want %q and %q", c.name, h, g, c.host, c.guest)
+		}
 	}
 }

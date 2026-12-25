@@ -149,6 +149,8 @@ func TestVMwareUnread(t *testing.T) {
 
 		{"the part was replaced", "vmw.sensor", "a/PSU 1", `{"hosts":[{"name":"a","state":"connected","sensors":40}]}`, false},
 		{"the host does not say how its parts are", "vmw.sensor", "a/PSU 1", `{"_unread":["sensors@a"],"hosts":[{"name":"a","state":"notResponding"}]}`, true},
+		{"a sensor says nothing any more", "vmw.sensor", "a/PSU 1", `{"_unread":["sensor@a/PSU 1"],"hosts":[{"name":"a","state":"connected"}]}`, true},
+		{"another sensor says nothing any more", "vmw.sensor", "a/PSU 1", `{"_unread":["sensor@a/PSU 2"],"hosts":[{"name":"a","state":"connected"}]}`, false},
 		{"another host does not say", "vmw.sensor", "a/PSU 1", `{"_unread":["sensors@b"],"hosts":[{"name":"a","state":"connected"}]}`, false},
 		{"more sensors than fit", "vmw.sensor", "a/PSU 1", `{"hosts":[{"name":"a","state":"connected","sensors_cut":true}]}`, true},
 
