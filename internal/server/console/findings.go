@@ -70,6 +70,7 @@ func whyLapsed(a store.Ack, severity string) string {
 type findingsData struct {
 	Open     []findingView `json:"open"`
 	Resolved []findingView `json:"resolved,omitempty"`
+	Older    int           `json:"older,omitempty"` // resolved before that, and not in the answer
 }
 
 // boxAddr is where a box stands: its site and its own address in the LAN there.
@@ -187,15 +188,25 @@ func (s *Server) apiFindings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, findingsData{Open: s.viewFindings(ctx, fs)})
 }
 
-// apiDeviceFindings lists a device's open findings and those resolved in the last 30 days.
+// apiDeviceFindings lists a device's open findings and those resolved in the last 30 days,
+// or with all=1 every one EX0 still knows.
 func (s *Server) apiDeviceFindings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	fs, err := s.Store.FindingsForDevice(ctx, r.PathValue("id"), s.Now().Add(-30*24*time.Hour))
+	fs, err := s.Store.FindingsForDevice(ctx, r.PathValue("id"), time.Time{})
 	if err != nil {
 		s.fail(w, r, err, http.StatusInternalServerError)
 		return
 	}
 	d := findingsData{Open: []findingView{}, Resolved: []findingView{}}
+	if recent := s.Now().Add(-30 * 24 * time.Hour); r.URL.Query().Get("all") != "1" {
+		fs = slices.DeleteFunc(fs, func(f store.Finding) bool {
+			old := f.ResolvedAt != nil && f.ResolvedAt.Before(recent)
+			if old {
+				d.Older++
+			}
+			return old
+		})
+	}
 	for _, v := range s.viewFindings(ctx, fs) {
 		if v.ResolvedAt == nil {
 			d.Open = append(d.Open, v)

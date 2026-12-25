@@ -126,6 +126,36 @@ func TestFindingsFollowTheReadings(t *testing.T) {
 	}
 }
 
+// What was resolved long ago is not in the way, but it is there for whoever has to show it.
+func TestResolvedFindingsStayToBeShown(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	f.login(t)
+	seedDownHost(t, f)
+	now := time.Now()
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_x", "site_x", wire.Sighting{MAC: "00:11:22:33:44:50", IP: "10.0.0.50", LastSeen: now}, now)
+	must(t, err)
+	for i, ago := range []int{200, 60, 3} {
+		at := now.AddDate(0, 0, -ago)
+		rule := []string{"scan.telnet", "scan.ftp", "scan.vnc"}[i]
+		_, err := f.st.SyncDeviceFindings(ctx, dev.ID, "scan", []store.Finding{{ID: "fnd_" + rule, TenantID: "ten_x", SiteID: "site_x", DeviceID: dev.ID, ConnectorID: "scan", Rule: rule, Severity: "high", Title: rule, Evidence: json.RawMessage("{}")}}, at.Add(-time.Hour))
+		must(t, err)
+		_, err = f.st.SyncDeviceFindings(ctx, dev.ID, "scan", nil, at)
+		must(t, err)
+	}
+	var d struct {
+		Open, Resolved []struct{ Rule string }
+		Older          int
+	}
+	for path, want := range map[string][2]int{"/findings": {1, 2}, "/findings?all=1": {3, 0}} {
+		d.Resolved, d.Older = nil, 0
+		_, _, body := f.getJSON("/api/devices/" + dev.ID + path)
+		must(t, json.Unmarshal([]byte(body), &d))
+		if len(d.Open) != 0 || len(d.Resolved) != want[0] || d.Older != want[1] {
+			t.Errorf("%s: %+v", path, d)
+		}
+	}
+}
+
 // A finding on our own box says so: it is the operator's to look after, and the
 // list for the customer keeps it apart.
 func TestFindingsKnowOurOwnBox(t *testing.T) {
