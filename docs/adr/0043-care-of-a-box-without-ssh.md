@@ -84,7 +84,7 @@ On 2026-09-12 a change to NetBird cut a customer's LAN off. So:
    the same is checked again. The result says which of the three it was.
 
 A box on which NetBird ran before EX0 is somebody else's network device ("guest",
-`provision-box.sh`). There both updates are refused.
+`provision-box.sh`). There all three words are refused, and its screen stays as it is.
 
 ### 5. The PIN of the day
 

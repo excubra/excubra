@@ -13,7 +13,7 @@ import (
 // Why a box cannot do a job of its root helper (ADR-0043). They are sentences for people.
 var (
 	ErrNoHelper  = errors.New("Auf dieser Box fehlt der Teil dafür. Der Installer muss einmal neu laufen.")
-	ErrGuestBox  = errors.New("Auf dieser Maschine lief NetBird schon vor EX0. Ihre Pakete gehören nicht uns.")
+	ErrGuestBox  = errors.New("Auf dieser Maschine lief NetBird schon vor EX0. Updates und Neustart macht, wem sie gehört.")
 	ErrContainer = errors.New("Die Box läuft in einem Container, neu starten muss ihn der Host.")
 )
 
@@ -36,7 +36,7 @@ func CanDo(b store.Box, kind string) error {
 		return nil
 	case b.Care == nil:
 		return ErrNoHelper
-	case b.Care.Guest && kind != wire.TaskReboot:
+	case b.Care.Guest:
 		return ErrGuestBox
 	case kind == wire.TaskReboot && b.System != nil && b.System.Info != nil && b.System.Info.Container != "":
 		return ErrContainer

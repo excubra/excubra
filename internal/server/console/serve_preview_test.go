@@ -454,7 +454,7 @@ func seedSyslog(t *testing.T, f *fixture, from time.Time, span time.Duration) {
 			report.Limited, report.Lost = 340, 12
 		}
 		_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: time.Now(), Agent: wire.AgentInfo{Version: "v0.22.0", UptimeS: 25060},
-			Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: "192.168.20.5"}, Syslog: report})
+			Box: wire.BoxInfo{DiskTotalBytes: 4_100_000_000, DiskFreeBytes: 3_000_000_000, LANIP: "192.168.20.5"}, Syslog: report, Care: careOf(box)})
 		must(t, err)
 	}
 	b := wire.SyslogBatch{Key: core.SyslogKey(site), Epoch: "abcdef0123456789", Seq: previewSeq, Senders: wire.SyslogSenders{

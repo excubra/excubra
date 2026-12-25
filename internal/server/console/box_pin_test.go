@@ -93,15 +93,17 @@ func TestJobsOfTheRootHelper(t *testing.T) {
 	}
 	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", Guest: true})
 	must(t, err)
-	if b := job(wire.TaskNetbirdUpdate); !strings.Contains(b, "schon vor EX0") {
-		t.Fatalf("a guest: %s", b)
-	}
-	if b := job(wire.TaskReboot); !strings.Contains(b, "Box neu starten: Die Box holt") {
-		t.Fatalf("restart: %s", b)
+	for _, k := range []string{wire.TaskOSUpdate, wire.TaskNetbirdUpdate, wire.TaskReboot} {
+		if b := job(k); !strings.Contains(b, "schon vor EX0") {
+			t.Fatalf("a guest: %s: %s", k, b)
+		}
 	}
 	_, err = f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0"})
 	must(t, err)
 	if b := job(wire.TaskOSUpdate); !strings.Contains(b, "Linux aktualisieren: Die Box holt") {
 		t.Fatalf("update: %s", b)
+	}
+	if b := job(wire.TaskReboot); !strings.Contains(b, "Box neu starten: Die Box holt") {
+		t.Fatalf("restart: %s", b)
 	}
 }

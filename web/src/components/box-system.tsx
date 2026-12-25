@@ -74,7 +74,7 @@ export function BoxSystem({ box, tasks, onDone }: { box: BoxRow; tasks: BoxTask[
         {(nb.length > 0 || i?.netbird) && <Fact k="NetBird">
           {nb.length ? nb.map(([who, v]) => <span key={who} className="block">{grey(who)} <span className="font-mono text-[13px]">{v}</span></span>) : <span className="font-mono text-[13px]">{i?.netbird}</span>}
           {other && <span className="block text-xs text-muted-foreground">installiert <span className="font-mono">{i.netbird}</span></span>}
-          {i?.netbird_available && <span className="block text-xs text-muted-foreground">verfügbar <span className="font-mono">{i.netbird_available}</span></span>}
+          {i?.netbird_available && <span className="block text-xs text-muted-foreground"><span className="font-mono">{i.netbird_available}</span> {box.Care && i.netbird_available !== box.Care.netbird ? "von uns noch nicht geprüft" : "verfügbar"}</span>}
         </Fact>}
         {box.Role !== "outpost" && i && <BoxCare box={box} tasks={tasks} onDone={onDone} />}
       </CardContent>

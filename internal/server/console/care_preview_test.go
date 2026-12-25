@@ -41,3 +41,11 @@ func seedCare(t *testing.T, f *fixture) {
 		}
 	}
 }
+
+// careOf repeats what a box said last, for a heartbeat that is about something else.
+func careOf(b store.Box) *wire.CareReport {
+	if b.Care == nil {
+		return nil
+	}
+	return &b.Care.CareReport
+}
