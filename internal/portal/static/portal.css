@@ -57,6 +57,9 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem
 .asof { display: flex; align-items: center; gap: .4rem; }
 .asof a { display: inline-flex; align-items: center; gap: .35rem; margin-left: .5rem; padding: .4rem 0; color: var(--ink); text-underline-offset: 3px; }
 footer .contact { margin-left: auto; }
+.legal { display: inline-flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.legal a { padding: .4rem 0; color: inherit; text-underline-offset: 3px; }
+.legal a:hover { color: var(--ink); }
 .contact { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 /* ---------- parts ---------- */
@@ -170,6 +173,7 @@ input.code { font-size: 1.4rem; letter-spacing: .3em; text-align: center; font-v
 .door .logo { display: flex; align-items: center; gap: .9rem; color: var(--ink-2); font-size: .9rem; }
 .door .logo span { padding-left: .9rem; border-left: 1px solid var(--line); }
 .door .aside { margin: 0; }
+.door .legal { margin-top: 1rem; font-size: .875rem; color: var(--ink-2); }
 .help { padding-top: 1.1rem; border-top: 1px solid var(--line); font-size: .9rem; color: var(--ink-2); }
 .help .contact { margin-top: .6rem; }
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }

@@ -31,11 +31,12 @@ func TestPortalInTheConsole(t *testing.T) {
 	post("/api/tenants", url.Values{"slug": {"p"}, "name": {"Muster GmbH"}}, http.StatusOK)
 	post("/api/tenants/ten_p/portal", url.Values{"on": {"1"}}, http.StatusBadRequest) // no portal yet
 	post("/api/settings/portal", url.Values{"url": {"http://portal.muster.example/x"}}, http.StatusBadRequest)
-	post("/api/settings/portal", url.Values{"url": {"https://portal.muster.example"}, "phone": {"+49 221 1234"}}, http.StatusOK)
+	post("/api/settings/portal", url.Values{"url": {"https://portal.muster.example"}, "phone": {"+49 221 1234"}, "imprint": {"https://muster.example/impressum"}}, http.StatusOK)
 	var set struct {
-		Available bool
-		URL, Key  string
-		Customers int
+		Available               bool
+		URL, Key                string
+		Phone, Imprint, Privacy string
+		Customers               int
 	}
 	read := func(path string, into any) string {
 		t.Helper()
@@ -45,7 +46,8 @@ func TestPortalInTheConsole(t *testing.T) {
 		}
 		return body
 	}
-	if read("/api/settings/portal", &set); !set.Available || set.URL != "https://portal.muster.example" || len(set.Key) != 44 {
+	if read("/api/settings/portal", &set); !set.Available || set.URL != "https://portal.muster.example" || len(set.Key) != 44 ||
+		set.Phone != "+49 221 1234" || set.Imprint != "https://muster.example/impressum" || set.Privacy != "" {
 		t.Errorf("settings: %+v", set)
 	}
 	form := url.Values{"name": {"Kim Muster"}, "mail": {"kim@muster.example"}}
@@ -98,7 +100,7 @@ func TestThePortalInTheOverview(t *testing.T) {
 	if strings.Contains(says(), "portal_failing") {
 		t.Error("a problem without a portal")
 	}
-	if _, _, err := f.con.Portal.Save(t.Context(), web.URL, "", ""); err != nil {
+	if _, _, err := f.con.Portal.Save(t.Context(), portal.Settings{URL: web.URL}); err != nil {
 		t.Fatal(err)
 	}
 	f.con.Portal.Round(t.Context())

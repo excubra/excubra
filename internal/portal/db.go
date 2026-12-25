@@ -138,7 +138,7 @@ func (d *DB) SetRoster(ctx context.Context, seq int64, r portalwire.Roster) erro
 			_, err := tx.ExecContext(ctx, q, args...)
 			return err
 		}
-		for k, v := range map[string]string{"operator": r.Operator, "phone": r.Phone, "mail": r.Mail} {
+		for k, v := range map[string]string{"operator": r.Operator, "phone": r.Phone, "mail": r.Mail, "imprint": r.Imprint, "privacy": r.Privacy} {
 			if err := exec(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
 				return err
 			}
@@ -241,8 +241,9 @@ func (d *DB) SetReport(ctx context.Context, seq int64, r portalwire.Report) erro
 
 // ---- what a customer reads ----------------------------------------------------------------
 
-// Operator is who runs this, and whom a customer asks.
-type Operator struct{ Name, Phone, Mail string }
+// Operator is who runs this, whom a customer asks, and where the operator's imprint and
+// privacy notice are.
+type Operator struct{ Name, Phone, Mail, Imprint, Privacy string }
 
 // Operator returns it as the last roster said.
 func (d *DB) Operator(ctx context.Context) (Operator, error) {
@@ -264,6 +265,10 @@ func (d *DB) Operator(ctx context.Context) (Operator, error) {
 			o.Phone = v
 		case "mail":
 			o.Mail = v
+		case "imprint":
+			o.Imprint = v
+		case "privacy":
+			o.Privacy = v
 		}
 	}
 	return o, rows.Err()

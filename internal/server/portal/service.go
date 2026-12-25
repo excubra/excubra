@@ -34,10 +34,12 @@ import (
 
 // Settings of the portal. The key's name makes the store seal it.
 const (
-	settingURL   = "portal.url"
-	settingKey   = "portal.sign_key"
-	settingPhone = "portal.phone"
-	settingMail  = "portal.mail"
+	settingURL     = "portal.url"
+	settingKey     = "portal.sign_key"
+	settingPhone   = "portal.phone"
+	settingMail    = "portal.mail"
+	settingImprint = "portal.imprint"
+	settingPrivacy = "portal.privacy"
 )
 
 const (
@@ -301,6 +303,9 @@ func (s *Service) sendRoster(ctx context.Context, to string, key ed25519.Private
 	r := &portalwire.Roster{Operator: operator.Name(ctx, s.Store), Customers: []portalwire.Named{}, Accounts: []portalwire.Account{}}
 	var err error
 	if r.Phone, r.Mail, err = s.Contact(ctx); err != nil {
+		return err
+	}
+	if r.Imprint, r.Privacy, err = s.Legal(ctx); err != nil {
 		return err
 	}
 	for _, t := range in {
@@ -571,6 +576,16 @@ func (s *Service) Contact(ctx context.Context) (phone, address string, err error
 	return phone, address, err
 }
 
+// Legal returns the addresses of the pages that say who is behind the portal and what it
+// does with data. The portal links them from every page, also in front of the door.
+func (s *Service) Legal(ctx context.Context) (imprint, privacy string, err error) {
+	if imprint, err = s.Store.Setting(ctx, settingImprint); err != nil {
+		return "", "", err
+	}
+	privacy, err = s.Store.Setting(ctx, settingPrivacy)
+	return imprint, privacy, err
+}
+
 // PublicKey is what the portal has to know to believe this server.
 func (s *Service) PublicKey(ctx context.Context) (string, error) {
 	k, err := s.key(ctx)
@@ -616,26 +631,48 @@ func Address(raw string) (string, error) {
 	return u.Scheme + "://" + portalwire.Host(u), nil
 }
 
-// Save stores where the portal is and whom its customers ask. Another portal knows nothing
+// pageAddress is a page somebody can open from anywhere, or "".
+func pageAddress(raw, what string) (string, error) {
+	if raw = strings.TrimSpace(raw); raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(raw) > 300 {
+		return "", Refused("Die Adresse für " + what + " beginnt mit https://.")
+	}
+	return u.String(), nil
+}
+
+// Settings is what an operator says about the portal: where it is, whom its customers ask,
+// and where its imprint and its privacy notice are.
+type Settings struct{ URL, Phone, Mail, Imprint, Privacy string }
+
+// Save stores it. Another portal knows nothing
 // yet and gets everything; the one before is emptied, and left says that it did not hear of
 // it: what it has is still there.
-func (s *Service) Save(ctx context.Context, address, phone, mailTo string) (saved string, left bool, err error) {
-	address, err = Address(address)
+func (s *Service) Save(ctx context.Context, set Settings) (saved string, left bool, err error) {
+	address, err := Address(set.URL)
 	if err != nil {
 		return "", false, err
 	}
-	if phone = observed.Text(phone, 40); strings.Trim(phone, "0123456789 +-/()") != "" {
+	if set.Phone = observed.Text(set.Phone, 40); strings.Trim(set.Phone, "0123456789 +-/()") != "" {
 		return "", false, Refused("In die Telefonnummer gehören nur Ziffern.")
 	}
-	if mailTo = strings.TrimSpace(mailTo); mailTo != "" {
-		if mailTo, err = MailAddress(mailTo); err != nil {
+	if set.Mail = strings.TrimSpace(set.Mail); set.Mail != "" {
+		if set.Mail, err = MailAddress(set.Mail); err != nil {
 			return "", false, err
 		}
+	}
+	if set.Imprint, err = pageAddress(set.Imprint, "das Impressum"); err != nil {
+		return "", false, err
+	}
+	if set.Privacy, err = pageAddress(set.Privacy, "den Datenschutz"); err != nil {
+		return "", false, err
 	}
 	defer s.halt()()
 	defer s.Soon()
 	ctx = context.WithoutCancel(ctx) // begun is done, also when the browser is gone
-	for k, v := range map[string]string{settingPhone: phone, settingMail: mailTo} {
+	for k, v := range map[string]string{settingPhone: set.Phone, settingMail: set.Mail, settingImprint: set.Imprint, settingPrivacy: set.Privacy} {
 		if err := s.Store.SetSetting(ctx, k, v); err != nil {
 			return "", false, err
 		}

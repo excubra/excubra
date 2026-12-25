@@ -82,7 +82,7 @@ func seedPortal(t *testing.T, f *fixture) {
 	go func() { _ = http.ListenAndServe(addr, site.Handler()) }()
 	time.Sleep(200 * time.Millisecond)
 
-	_, _, err = svc.Save(ctx, "http://"+addr, "+49 221 123456", "hilfe@muster-it.example")
+	_, _, err = svc.Save(ctx, serverportal.Settings{URL: "http://" + addr, Phone: "+49 221 123456", Mail: "hilfe@muster-it.example", Imprint: "https://muster-it.example/impressum", Privacy: "https://muster-it.example/datenschutz"})
 	must(t, err)
 	must(t, f.st.SetSetting(ctx, "operator.name", "Muster IT GmbH"))
 	links := map[string]string{}

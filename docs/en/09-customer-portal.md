@@ -23,6 +23,9 @@ in a conversation, as the prevention list.
 
 - The **contract** with the customer (data processing) has to name the portal and where it stands.
 - A small server with Debian; 1 core and 1 GB are enough. Not the EX0 server.
+- Two pages on your own website: an **imprint** (required in Germany) and a **privacy notice**. The notice
+  covers the portal too: name, mail address and last sign-in of a person, the extracts from EX0 and the
+  cookies of signing in. One of them remembers the browser for 180 days; there are no others.
 - A name like `portal.muster.example` that points to it. Only ports 80 and 443 are open, SSH for the
   technicians only.
 
@@ -62,8 +65,9 @@ portal.muster.example {
    Another proxy has to write the visitor's address into `X-Forwarded-For` as the last entry, or the portal
    lets nobody in. If it stands on another machine, its address belongs into `EXCUBRA_PORTAL_PROXY`.
 6. `systemctl reload caddy`. The sign-in page is now at `https://portal.muster.example`.
-7. Enter the address in the console, with a phone number and a mail address for questions. After a minute it
-   says "verbunden".
+7. Enter the address in the console, with a phone number and a mail address for questions, and the addresses
+   of the imprint (Impressum) and the privacy notice (Datenschutz). The portal links both on every page, also
+   in front of the sign-in. After a minute it says "verbunden".
 
 ## Inviting a customer
 

@@ -24,6 +24,9 @@ Kunde bekommt sie im Gespräch, als Präventionsliste.
 
 - Der **Vertrag** mit dem Kunden (Auftragsverarbeitung) muss das Portal und seinen Standort nennen.
 - Ein kleiner Server mit Debian, 1 Kern und 1 GB reichen. Nicht der EX0-Server.
+- Zwei Seiten auf der eigenen Website: **Impressum** und **Datenschutzerklärung**. Die Erklärung nennt auch
+  das Portal: Name, Mailadresse und letzte Anmeldung der Person, die Auszüge aus EX0 und die Cookies der
+  Anmeldung. Eines davon merkt sich 180 Tage lang den Browser, andere Cookies gibt es nicht.
 - Ein Name wie `portal.muster.example`, der auf ihn zeigt. Offen sind nur die Ports 80 und 443, SSH nur
   für die Technik.
 
@@ -64,8 +67,9 @@ portal.muster.example {
    sonst lässt das Portal niemanden hinein. Steht er auf einer anderen Maschine, gehört ihre Adresse in
    `EXCUBRA_PORTAL_PROXY`.
 6. `systemctl reload caddy`. Unter `https://portal.muster.example` steht jetzt die Anmeldung.
-7. In der Konsole die Adresse eintragen, dazu Telefon und Mail für Rückfragen. Nach einer Minute steht
-   dort „verbunden“.
+7. In der Konsole die Adresse eintragen, dazu Telefon und Mail für Rückfragen und die Adressen von
+   Impressum und Datenschutzerklärung. Das Portal verlinkt beide auf jeder Seite, auch vor der Anmeldung.
+   Nach einer Minute steht dort „verbunden“.
 
 ## Einen Kunden einladen
 

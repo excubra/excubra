@@ -25,7 +25,7 @@ import { fmtShort } from "@/lib/format"
 
 /** Where the customers' portal stands, and whether it hears this server. */
 export function PortalCard({ d, onSaved }: { d: PortalData; onSaved: () => void }) {
-  const fresh = () => ({ url: d.url, phone: d.phone, mail: d.mail })
+  const fresh = () => ({ url: d.url, phone: d.phone, mail: d.mail, imprint: d.imprint, privacy: d.privacy })
   const [v, setV] = useState(fresh)
   const run = useRun(onSaved)
   return (
@@ -42,6 +42,8 @@ export function PortalCard({ d, onSaved }: { d: PortalData; onSaved: () => void 
             <div className="grid gap-4 sm:grid-cols-2">
               <Field id="po-phone" label="Telefon für Kunden"><Input id="po-phone" type="tel" value={v.phone} onChange={(e) => setV({ ...v, phone: e.target.value })} placeholder="+49 221 1234" /></Field>
               <Field id="po-mail" label="Mail für Kunden"><Input id="po-mail" type="email" autoComplete="off" value={v.mail} onChange={(e) => setV({ ...v, mail: e.target.value })} placeholder="hilfe@muster.example" /></Field>
+              <Field id="po-imprint" label="Impressum"><Input id="po-imprint" type="url" inputMode="url" autoComplete="off" spellCheck={false} value={v.imprint} onChange={(e) => setV({ ...v, imprint: e.target.value })} placeholder="https://muster.example/impressum" /></Field>
+              <Field id="po-privacy" label="Datenschutz"><Input id="po-privacy" type="url" inputMode="url" autoComplete="off" spellCheck={false} value={v.privacy} onChange={(e) => setV({ ...v, privacy: e.target.value })} placeholder="https://muster.example/datenschutz" /></Field>
             </div>
             {d.url && <Confirm title="Portal trennen?" action="Trennen" onConfirm={() => run.mutate({ path: "/api/settings/portal/disconnect" })} trigger={<Button type="button" variant="ghost" size="sm" className="justify-self-start text-destructive"><Unplug />Portal trennen</Button>}>Das Portal wird geleert. Kunden sehen dort nichts mehr und kommen nicht mehr hinein.</Confirm>}
           </FormDialog>
@@ -51,6 +53,7 @@ export function PortalCard({ d, onSaved }: { d: PortalData; onSaved: () => void 
           <a href={d.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 justify-self-start font-mono wrap-anywhere underline-offset-2 hover:underline">{d.url}<ExternalLink className="size-3.5 shrink-0" /></a>
           <span>{d.customers === 1 ? "1 Kunde" : `${d.customers} Kunden`}{d.lastOk && <> · zuletzt angekommen <Ago t={d.lastOk} /></>}</span>
           {(d.phone || d.mail) && <span className="flex flex-wrap gap-x-4 gap-y-1">{d.phone && <span className="inline-flex items-center gap-1.5"><Phone className="size-3.5" />{d.phone}</span>}{d.mail && <span className="inline-flex items-center gap-1.5 wrap-anywhere"><Mail className="size-3.5 shrink-0" />{d.mail}</span>}</span>}
+          {(!d.imprint || !d.privacy) && <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400"><TriangleAlert className="size-3.5 shrink-0" />{!d.imprint && !d.privacy ? "Impressum und Datenschutz fehlen" : !d.imprint ? "Impressum fehlt" : "Datenschutz fehlt"}</span>}
           {d.version && <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1"><Package className="size-3.5" />Version {d.version}
             {d.behind && (d.gaveUp === d.behind ? <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400"><TriangleAlert className="size-3.5" />Update auf {d.behind} ist gescheitert</span>
               : d.build ? <span className="flex items-center gap-1"><RefreshCw className="size-3.5" />holt sich {d.behind}</span>

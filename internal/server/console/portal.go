@@ -19,6 +19,8 @@ type portalView struct {
 	Key       string     `json:"key"` // public: what the portal has to know
 	Phone     string     `json:"phone"`
 	Mail      string     `json:"mail"`
+	Imprint   string     `json:"imprint"`
+	Privacy   string     `json:"privacy"`
 	Customers int        `json:"customers"`
 	LastOK    *time.Time `json:"lastOk"`
 	Error     string     `json:"error"`
@@ -60,7 +62,9 @@ func (s *Server) apiPortal(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if v.URL, err = s.Portal.URL(ctx); err == nil {
 		if v.Phone, v.Mail, err = s.Portal.Contact(ctx); err == nil {
-			v.Key, err = s.Portal.PublicKey(ctx)
+			if v.Imprint, v.Privacy, err = s.Portal.Legal(ctx); err == nil {
+				v.Key, err = s.Portal.PublicKey(ctx)
+			}
 		}
 	}
 	if err != nil {
@@ -111,7 +115,8 @@ func (s *Server) portalFailed(w http.ResponseWriter, r *http.Request, err error,
 }
 
 func (s *Server) portalSave(w http.ResponseWriter, r *http.Request) {
-	url, left, err := s.Portal.Save(r.Context(), r.PostForm.Get("url"), r.PostForm.Get("phone"), r.PostForm.Get("mail"))
+	f := r.PostForm
+	url, left, err := s.Portal.Save(r.Context(), portal.Settings{URL: f.Get("url"), Phone: f.Get("phone"), Mail: f.Get("mail"), Imprint: f.Get("imprint"), Privacy: f.Get("privacy")})
 	if s.portalFailed(w, r, err, "/settings") {
 		return
 	}

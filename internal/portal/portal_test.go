@@ -119,6 +119,7 @@ const (
 func (f *fixture) roster() portalwire.Roster {
 	until := f.now.Add(7 * 24 * time.Hour)
 	return portalwire.Roster{Operator: "Muster IT", Phone: "+49 221 1234", Mail: "hilfe@muster.example",
+		Imprint: "https://muster.example/impressum", Privacy: "https://muster.example/datenschutz",
 		Customers: []portalwire.Named{{ID: "ten_a", Name: "Muster GmbH"}, {ID: "ten_b", Name: "Beispiel AG"}},
 		Accounts: []portalwire.Account{
 			{ID: "pac_kim", Customer: "ten_a", Name: "Kim Muster", Mail: "kim@muster.example", Invite: auth.HashSetupCode(kimsCode), Until: until, Open: true},
@@ -281,6 +282,15 @@ func TestACustomerLooks(t *testing.T) {
 	if a := kim.get("/"); a.to != "/anmelden" {
 		t.Fatalf("without a session: %d %q", a.status, a.to)
 	}
+	// who is behind it and what it does with data is said before anybody signs in
+	legal := []string{`href="https://muster.example/impressum"`, `href="https://muster.example/datenschutz"`}
+	for _, path := range []string{"/anmelden", "/einladung/" + kimsCode, "/einladung/falsch", "/gibt-es-nicht"} {
+		for _, w := range legal {
+			if a := kim.get(path); !strings.Contains(a.body, w) {
+				t.Errorf("%s does not link %s", path, w)
+			}
+		}
+	}
 	if a := kim.get("/einladung/" + kimsCode); a.status != http.StatusOK || !strings.Contains(a.body, "Zugang einrichten") {
 		t.Fatalf("invitation: %d %s", a.status, a.body)
 	}
@@ -297,7 +307,7 @@ func TestACustomerLooks(t *testing.T) {
 		if a.status != http.StatusOK {
 			t.Errorf("%s: %d", path, a.status)
 		}
-		for _, w := range want {
+		for _, w := range append(want, legal...) {
 			if !strings.Contains(a.body, w) {
 				t.Errorf("%s does not say %q", path, w)
 			}

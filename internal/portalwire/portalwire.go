@@ -91,6 +91,8 @@ type Roster struct {
 	Operator  string    `json:"operator"` // who runs EX0 for these customers, "" for nobody named
 	Phone     string    `json:"phone"`
 	Mail      string    `json:"mail"`
+	Imprint   string    `json:"imprint"` // addresses of the operator's own pages, "" for none
+	Privacy   string    `json:"privacy"`
 	Customers []Named   `json:"customers"`
 	Accounts  []Account `json:"accounts"`
 }

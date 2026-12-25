@@ -2,6 +2,7 @@ package portal
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -123,7 +124,11 @@ func (s *Server) write(w http.ResponseWriter, status int, name string, p page) {
 type messageData struct{ Title, Text string }
 
 func (s *Server) message(w http.ResponseWriter, status int, title, text string) {
-	s.write(w, status, "meldung", page{Title: title, Data: messageData{title, text}})
+	p := page{Title: title, Data: messageData{title, text}}
+	if op, err := s.DB.Operator(context.Background()); err == nil { // for its imprint; without the database there is none
+		p.Operator = Operator{Name: op.Name, Imprint: op.Imprint, Privacy: op.Privacy}
+	}
+	s.write(w, status, "meldung", p)
 }
 
 func (s *Server) broken(w http.ResponseWriter, r *http.Request, err error) {

@@ -84,7 +84,9 @@ long, what do I have, what did I book.
    booked function is not switched on. EX0 knows no prices and no contracts.
 
 9. **Pages without a script.** The portal is server-rendered; its policy allows no script,
-   no inline style and nothing foreign.
+   no inline style and nothing foreign. Every page, also the one to sign in, links the
+   operator's imprint and privacy notice, which stand on the operator's own website; the
+   console says when one is missing.
 
 10. **It updates itself, and cannot replace itself** (added 2026-12-25). The server runs the
     newer version first and names it in the signed head of its message: where the program

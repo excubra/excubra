@@ -220,7 +220,7 @@ func newWorld(t *testing.T) *world {
 	must(t, err)
 	d, at := w.newDoor()
 	w.d = d
-	_, _, err = w.svc.Save(ctx, at, "+49 221 1234", "hilfe@muster.example")
+	_, _, err = w.svc.Save(ctx, Settings{URL: at, Phone: "+49 221 1234", Mail: "hilfe@muster.example", Imprint: "https://muster.example/impressum", Privacy: "https://muster.example/datenschutz"})
 	must(t, err)
 	return w
 }
@@ -325,7 +325,8 @@ func TestWhatLeavesTheServer(t *testing.T) {
 	if ros == nil {
 		ros = ms[0].Roster
 	}
-	if len(ros.Accounts) != 1 || ros.Accounts[0].Mail != "kim@muster.example" || !ros.Accounts[0].Open || ros.Phone == "" {
+	if len(ros.Accounts) != 1 || ros.Accounts[0].Mail != "kim@muster.example" || !ros.Accounts[0].Open || ros.Phone == "" ||
+		ros.Imprint != "https://muster.example/impressum" || ros.Privacy != "https://muster.example/datenschutz" {
 		t.Errorf("roster: %+v", ros)
 	}
 }
@@ -561,7 +562,7 @@ func TestThePortalsProgram(t *testing.T) {
 	}
 	w.d.status = 0
 	_, url := w.newDoor()
-	_, _, err := w.svc.Save(ctx, url, "", "")
+	_, _, err := w.svc.Save(ctx, Settings{URL: url})
 	must(t, err)
 	if p, ok := w.svc.Runs(ctx); ok {
 		t.Errorf("another portal is said to run %+v", p)
@@ -603,9 +604,13 @@ func TestSettings(t *testing.T) {
 			t.Errorf("%q: %q %v", raw, got, err)
 		}
 	}
-	for _, c := range [][3]string{{"https://p.example", "ruf an", ""}, {"https://p.example", "", "Kim <kim@muster.example>"}} {
-		if _, _, err := w.svc.Save(ctx, c[0], c[1], c[2]); err == nil {
-			t.Errorf("stored %q", c)
+	for _, c := range []Settings{
+		{Phone: "ruf an"}, {Mail: "Kim <kim@muster.example>"},
+		{Imprint: "javascript:alert(1)"}, {Imprint: "http://muster.example/impressum"}, {Privacy: "muster.example/datenschutz"}, {Privacy: "https://a:b@muster.example/"},
+	} {
+		c.URL = "https://p.example"
+		if _, _, err := w.svc.Save(ctx, c); err == nil {
+			t.Errorf("stored %+v", c)
 		}
 	}
 	if raw, _ := w.st.Setting(ctx, settingKey); raw == "" || strings.Contains(w.key, raw) || !store.SecretSetting(settingKey) {
@@ -950,7 +955,7 @@ func TestAnotherPortal(t *testing.T) {
 	must(t, w.svc.SetCustomer(ctx, "ten_m", true))
 	w.round()
 	next, at := w.newDoor()
-	if _, left, err := w.svc.Save(ctx, at, "", ""); left || err != nil {
+	if _, left, err := w.svc.Save(ctx, Settings{URL: at}); left || err != nil {
 		t.Fatalf("saved: %v %v", left, err)
 	}
 	if last := w.d.got[len(w.d.got)-1]; last.Roster == nil || len(last.Roster.Customers) != 0 || len(last.Roster.Accounts) != 0 {
@@ -968,7 +973,7 @@ func TestAnotherPortal(t *testing.T) {
 	slow := httptest.NewServer(tarpit(func() {
 		once.Do(func() {
 			go func() {
-				_, left, err := w.svc.Save(ctx, thirdAt, "", "")
+				_, left, err := w.svc.Save(ctx, Settings{URL: thirdAt})
 				if err == nil && !left {
 					err = errors.New("a portal that says nothing heard it")
 				}

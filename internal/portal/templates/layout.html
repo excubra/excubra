@@ -3,6 +3,7 @@
 {{define "sign"}}<span class="sign {{.Tone}}">{{template "icon" .Icon}}{{.Text}}</span>{{end -}}
 {{define "bars"}}<svg class="bars" viewBox="0 0 {{.Width}} 28" preserveAspectRatio="none" role="img" aria-label="{{.Label}}">{{range .Bars}}<rect class="{{.Class}}" x="{{.X}}" width="3" height="28"><title>{{.Title}}</title></rect>{{end}}</svg>{{end -}}
 {{define "contact"}}{{if or .Phone .Mail}}<div class="contact">{{if .Phone}}<a class="btn" href="{{tel .Phone}}">{{template "icon" "tel"}}{{.Phone}}</a>{{end}}{{if .Mail}}<a class="btn" href="mailto:{{.Mail}}">{{template "icon" "mail"}}{{.Mail}}</a>{{end}}</div>{{end}}{{end -}}
+{{define "legal"}}{{if or .Imprint .Privacy}}<span class="legal">{{with .Imprint}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">Impressum</a>{{end}}{{with .Privacy}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">Datenschutz</a>{{end}}</span>{{end}}{{end -}}
 <!doctype html>
 <html lang="de">
 <head>
@@ -32,13 +33,14 @@
 </main>
 <footer>
 {{if .AsOf}}<span class="asof{{if .Stale}} old{{end}}">{{template "icon" "clock"}}Stand {{.AsOf}}<a href="">{{template "icon" "refresh"}}Aktualisieren</a></span>{{end}}
-{{with .Operator}}{{if .Name}}<span>{{.Name}}</span>{{end}}{{template "contact" .}}{{end}}
+{{with .Operator}}{{if .Name}}<span>{{.Name}}</span>{{end}}{{template "legal" .}}{{template "contact" .}}{{end}}
 </footer>
 </body>{{else}}<body class="door">
 <main id="inhalt">
 <div class="logo">{{template "wordmark"}}{{with .Operator.Name}}<span>{{.}}</span>{{end}}</div>
 {{template "main" .}}
 </main>
+{{template "legal" .Operator}}
 </body>{{end}}
 </html>
 
