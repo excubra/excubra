@@ -373,8 +373,8 @@ if wanted C1; then
     if [ "$(docker exec ex0box-C1 stat -c '%U %a' /usr/local/lib/excubra/excubra /var/lib/excubra-care/state.json | tr '\n' ' ')" != "root 755 root 644 " ]; then fail C1 "who owns the helper's program and its state"
     elif R="$(replaceable C1)"; [ -n "$R" ]; then fail C1 "root runs what the agent can replace: $R"
     elif docker exec ex0box-C1 systemctl is-enabled excubra-menu.service >/dev/null 2>&1; then fail C1 "a container has a menu on a screen it does not have"
-    elif ! task "$B" reboot | grep -q Container; then fail C1 "a container is told to restart"
-    elif ! task "$B" os-update | grep -q queued; then fail C1 "the server does not take the task: $(task "$B" os-update)"
+    elif R="$(task "$B" reboot || true)"; [[ "$R" != *Container* ]]; then fail C1 "a container is told to restart: $R"
+    elif R="$(task "$B" os-update || true)"; [[ "$R" != *queued* ]]; then fail C1 "the server does not take the task: $R"
     elif R="$(result "$B" os-update)"; [[ "$R" != 1\|* ]]; then fail C1 "the update: $R"
     elif [ "$(docker exec ex0box-C1 sh -c 'LC_ALL=C apt-get -s --with-new-pkgs upgrade | grep -c ^Inst' || true)" != 0 ]; then fail C1 "updates are left after: $R"
     else echo "   the box: $R"; pass C1; fi

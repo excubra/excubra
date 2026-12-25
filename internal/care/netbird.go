@@ -225,17 +225,12 @@ func (r *Runner) connected(ctx context.Context, unit string) bool {
 
 // settled waits until everything is as it was before the update.
 func (r *Runner) settled(ctx context.Context, st netbirdStep) error {
-	var why error
-	for t := time.Duration(0); t <= settleTime; t += settleStep {
-		if why = r.asBefore(ctx, st); why == nil {
-			return nil
+	for end := r.Now().Add(settleTime); ; r.Wait(ctx, settleStep) {
+		why := r.asBefore(ctx, st)
+		if why == nil || r.Now().After(end) {
+			return why
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		r.Wait(ctx, settleStep)
 	}
-	return why
 }
 
 func (r *Runner) asBefore(ctx context.Context, st netbirdStep) error {
