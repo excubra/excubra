@@ -362,7 +362,7 @@ nbversion() { docker exec "ex0box-$1" dpkg-query -W -f '${Version}' netbird; }
 # the terminal is gone a moment later (the screen's menu never ends by itself)
 types() {
   local n="$1" prog="$2"; shift 2
-  { sleep 2; for k in "$@"; do printf '%b' "$k"; sleep 1.5; done; } | docker exec -i "ex0box-$n" timeout $((2 * $# + 4)) script -qc "$prog" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
+  { sleep 2; for k in "$@"; do printf '%b' "$k"; sleep 1.5; done; } | docker exec -i "ex0box-$n" timeout $((2 * $# + 4)) script -qc "$prog" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r' || true
 }
 
 if wanted C1; then
