@@ -25,6 +25,12 @@ type lockState struct {
 	Ahead int64 `json:"ahead,omitempty"` // seconds the box's clock was before the server's then, never less than 0
 }
 
+// tries is the count alone, as it lies in memory while the disk takes nothing.
+type tries struct {
+	Wrong int       `json:"wrong"`
+	Until time.Time `json:"until,omitzero"`
+}
+
 const (
 	freeTries  = 5
 	firstPause = time.Minute
@@ -34,7 +40,8 @@ const (
 // readLock reads the state. A count that did not fit on the disk lies in memory, and is
 // the newer one.
 func readLock(p Paths) lockState {
-	var l, m lockState
+	var l lockState
+	var m tries
 	b, err := readBounded(p.pinFile(), 4096)
 	if err != nil || json.Unmarshal(b, &l) != nil {
 		return lockState{}
@@ -64,7 +71,7 @@ func keepTries(p Paths, l lockState) error {
 	if writeLock(p, l) == nil {
 		return nil
 	}
-	b, err := json.Marshal(lockState{Wrong: l.Wrong, Until: l.Until})
+	b, err := json.Marshal(tries{l.Wrong, l.Until})
 	if err != nil {
 		return err
 	}
