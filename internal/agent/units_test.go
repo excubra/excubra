@@ -212,7 +212,7 @@ func TestTheInstallerCutsItsOwnConnectionLast(t *testing.T) {
 	for _, running := range []bool{true, false} {
 		dir := t.TempDir()
 		here := filepath.Join(dir, "here")
-		for _, d := range []string{here, filepath.Join(dir, "etc", "systemd", "system"), filepath.Join(dir, "lib"), filepath.Join(dir, "state")} {
+		for _, d := range []string{here, filepath.Join(dir, "etc", "systemd", "system"), filepath.Join(dir, "lib"), filepath.Join(dir, "state"), filepath.Join(dir, "cmds")} {
 			must(t, os.MkdirAll(d, 0o755))
 		}
 		image, _ := filepath.Glob(filepath.Join("..", "..", "image", "*"))
@@ -222,14 +222,14 @@ func TestTheInstallerCutsItsOwnConnectionLast(t *testing.T) {
 			}
 		}
 		calls := filepath.Join(dir, "calls")
-		vars := "HERE='" + here + "' LIB_DIR='" + dir + "/lib' BIN_DIR='" + dir + "/bin' STATE_DIR='" + dir + "/state' OPERATOR_PEER=1 OPERATOR_LAN_MODE=nat NETBIRD_SETUP_KEY= ENROLL_KEY=\n" +
-			"ufw_active() { return 1; }\nsleep() { :; }\nip() { :; }\n" +
+		vars := "HERE='" + here + "' LIB_DIR='" + dir + "/lib' BIN_DIR='" + dir + "/bin' STATE_DIR='" + dir + "/state' OPERATOR_PEER=1 OPERATOR_LAN_MODE=nat NETBIRD_SETUP_KEY= ENROLL_KEY= NETBIRD_GUEST=0 BINARY='" + filepath.Join(here, "provision-box.sh") + "'\n" +
+			"systemd-detect-virt() { return 1; }\nps() { :; }\nufw_active() { return 1; }\nsleep() { :; }\nip() { :; }\n" +
 			"systemctl() {\n  echo \"$*\" >> '" + calls + "'\n  case \"$*\" in\n    'is-active --quiet netbird-operator'*) " + map[bool]string{true: "return 0", false: "return 3"}[running] + " ;;\n" +
 			"    'restart netbird-operator-netns') " + map[bool]string{true: "kill -HUP $$", false: ":"}[running] + " ;;\n  esac\n}\n"
 		if running { // an installation from before
 			must(t, os.WriteFile(filepath.Join(dir, "etc", "systemd", "system", "netbird-operator-netns.service"), []byte("[Service]\n"), 0o600))
 		}
-		out, _ := part(t, "image/provision-box.sh", "install -d -m 0755 /etc/default", "# ---- the truth at the end", vars, "/etc/", dir+"/etc/", "/var/lib/", dir+"/var/lib/")
+		out, _ := part(t, "image/provision-box.sh", "install -d -m 0755 /etc/default", "# ---- the truth at the end", vars, "/etc/", dir+"/etc/", "/var/lib/", dir+"/var/lib/", "/usr/local/bin/", dir+"/cmds/")
 		b, _ := os.ReadFile(calls)
 		agent, peer := strings.Index(string(b), "restart excubra-agent\n"), strings.Index(string(b), "restart netbird-operator-netns\n")
 		if peer < 0 || agent < 0 || running != (agent < peer) {

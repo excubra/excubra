@@ -406,8 +406,8 @@ install -m 0644 "$HERE/excubra-agent-unit.path" /etc/systemd/system/excubra-agen
 install -m 0644 "$HERE/excubra-agent-unit.service" /etc/systemd/system/excubra-agent-unit.service
 # the box's root helper: updates, the restart at night, the menu on the screen (ADR-0043).
 # Its program is a copy that belongs to root: the agent can replace its own.
-install -T -m 0755 -o root -g root "$BINARY" "$LIB_DIR/excubra.new"
-mv -T "$LIB_DIR/excubra.new" "$LIB_DIR/excubra"
+install -m 0755 -o root -g root "$BINARY" "$LIB_DIR/excubra.new"
+mv -f "$LIB_DIR/excubra.new" "$LIB_DIR/excubra"
 install -m 0644 "$HERE/excubra-care.path" /etc/systemd/system/excubra-care.path
 install -m 0644 "$HERE/excubra-care.service" /etc/systemd/system/excubra-care.service
 install -m 0644 "$HERE/excubra-menu.service" /etc/systemd/system/excubra-menu.service
@@ -418,7 +418,7 @@ cat > "$LIB_DIR/ex0-menu.new" <<EOF
 exec $LIB_DIR/excubra care menu
 EOF
 chmod 0755 "$LIB_DIR/ex0-menu.new"
-mv -T "$LIB_DIR/ex0-menu.new" /usr/local/bin/ex0-menu
+mv -f "$LIB_DIR/ex0-menu.new" /usr/local/bin/ex0-menu
 systemctl daemon-reload
 # Before the agent starts, so that its first heartbeat can say what this box can do.
 systemctl enable excubra-care.path excubra-care.service >/dev/null 2>&1 || true
