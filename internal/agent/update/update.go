@@ -36,6 +36,9 @@ const (
 	rolledBackFile = "rolled-back"
 	newSuffix      = ".new"
 	prevSuffix     = ".prev"
+	// SignatureFile, in the state directory, holds the signature of the installed binary:
+	// the box's root helper checks it before it takes that binary over (ADR-0043).
+	SignatureFile = "release.sig"
 )
 
 // ErrRestart tells the caller the binary was swapped: exit with code 75 so systemd
@@ -182,6 +185,9 @@ func (u *Updater) Install(info wire.UpdateInfo) error {
 	if err := u.swap(candidate); err != nil {
 		_ = os.Remove(candidate)
 		return err
+	}
+	if err := durable.WriteFile(filepath.Join(filepath.Dir(u.Dir), SignatureFile), []byte(info.Signature+"\n"), 0o600); err != nil {
+		u.Log.Warn("update: keeping the signature", "err", err)
 	}
 	p := Pending{From: version.Version, To: info.Version, At: u.Now()}
 	if err := writeJSON(filepath.Join(u.Dir, pendingFile), p); err != nil {

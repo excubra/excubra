@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/excubra/excubra/internal/agent"
+	"github.com/excubra/excubra/internal/care"
 	"github.com/excubra/excubra/internal/portal"
 	"github.com/excubra/excubra/internal/server"
 	"github.com/excubra/excubra/internal/version"
@@ -18,6 +19,7 @@ const usage = `excubra — EX0 (Excubra Zero)
 
 usage:
   excubra agent  [enroll|run|selftest|forward] [flags]   the box-side agent
+  excubra care   [run|menu|status]                the box's updates and its screen, as root
   excubra server [run|user|key|backup|prune]     the central server
   excubra portal [run]                            the page the customers look at
   excubra version
@@ -32,6 +34,8 @@ func main() {
 	switch os.Args[1] {
 	case "agent":
 		err = agent.Main(os.Args[2:])
+	case "care":
+		err = care.Main(os.Args[2:])
 	case "server":
 		err = server.Main(os.Args[2:])
 	case "portal":
