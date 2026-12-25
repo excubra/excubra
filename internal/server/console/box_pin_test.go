@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/pin"
+	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
 
@@ -51,8 +52,7 @@ func TestThePINOfABox(t *testing.T) {
 	if _, on := ask(time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)); on == "" { // its clock is a little ahead
 		t.Fatal("no PIN for tomorrow")
 	}
-	// and none for later days: whoever leaves the company would take it along
-	for _, bad := range []string{"gestern", "2026-13-01", "0001-01-01", time.Now().UTC().AddDate(0, 0, 2).Format(time.DateOnly), "2199-01-01"} {
+	for _, bad := range []string{"gestern", "2026-13-01", "0001-01-01", "2200-01-01"} {
 		if status, _ := f.postJSON("/api/boxes/box_x/pin", url.Values{"day": {bad}}, f.csrf); status != 400 {
 			t.Errorf("day %q: %d", bad, status)
 		}
@@ -109,5 +109,28 @@ func TestJobsOfTheRootHelper(t *testing.T) {
 	}
 	if b := job(wire.TaskReboot); !strings.Contains(b, "Box neu starten: Die Box holt") {
 		t.Fatalf("restart: %s", b)
+	}
+}
+
+// A PIN for a day to come cannot be taken back from a technician who leaves. An admin gets
+// it, for a box whose clock is far ahead.
+func TestThePINOfADayToCome(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	now := time.Now()
+	_, err := f.st.TakeBoxCare(context.Background(), "box_x", &wire.CareReport{Version: "0.22.0", PIN: true}, now, nil)
+	must(t, err)
+	next := url.Values{"day": {now.UTC().AddDate(0, 0, 3).Format(time.DateOnly)}}
+	if status, body := f.postJSON("/api/boxes/box_x/pin", next, f.csrf); status != 200 {
+		t.Fatalf("an admin: %d %s", status, body)
+	}
+	tech := f.browser()
+	tech.setUp(f.invite("bert", store.UserTechniker).Code, now)
+	if status, body, _ := tech.post("/api/boxes/box_x/pin", next, true); status != 400 || !strings.Contains(body, "nur einem Admin") {
+		t.Fatalf("a technician: %d %s", status, body)
+	}
+	if status, body, _ := tech.post("/api/boxes/box_x/pin", url.Values{}, true); status != 200 || !strings.Contains(body, `"pin"`) {
+		t.Fatalf("today's for a technician: %d %s", status, body)
 	}
 }

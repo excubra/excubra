@@ -697,6 +697,11 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 	}
 	ctx = context.WithoutCancel(ctx)
 	now := e.Now()
+	// First of all: when this fails the box sends the heartbeat again, and nothing of it may
+	// have been counted yet.
+	if err := e.absorbCare(ctx, box.ID, hb.Care, now); err != nil {
+		return wire.HeartbeatResponse{}, err
+	}
 
 	if _, ok := e.m.Box(box.ID); !ok {
 		e.m.PutBox(state.Box{ID: box.ID})
@@ -719,9 +724,6 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 		e.Log.Error("box system", "box", box.ID, "err", err) // about the box, not about what it watches
 	}
 	e.absorbNotesAndResults(ctx, box.ID, hb, now)
-	if err := e.absorbCare(ctx, box.ID, hb.Care, now); err != nil {
-		return wire.HeartbeatResponse{}, err
-	}
 	if hb.Agent.SealKey != "" {
 		if err := e.Store.SetBoxSealKey(ctx, box.ID, hb.Agent.SealKey); err != nil {
 			e.Log.Error("seal key", "box", box.ID, "err", err)
