@@ -139,15 +139,18 @@ func (r *Runner) run(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	r.resume(ctx)
+	// Whoever stops the service waits for the job that has begun: a package that is half
+	// installed is worse than a box that needs a few minutes to shut down.
+	job := context.WithoutCancel(ctx)
+	r.resume(job)
 	for ctx.Err() == nil {
 		req, fromScreen, ok := r.next()
 		if !ok {
 			return nil
 		}
-		r.do(ctx, req, fromScreen)
+		r.do(job, req, fromScreen)
 	}
-	return ctx.Err()
+	return nil
 }
 
 // next is the first request that has not run yet. The menu's come first: somebody waits.

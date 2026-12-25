@@ -50,7 +50,7 @@ func (r *Runner) lists(ctx context.Context) (missing string, err error) {
 	return "", nil
 }
 
-const errGuest = sentence("Auf dieser Maschine lief NetBird schon vor EX0. Ihre Pakete gehören nicht uns.")
+const errGuest = sentence("Auf dieser Maschine lief NetBird schon vor EX0. Updates und Neustart macht, wem sie gehört.")
 
 func (r *Runner) osUpdate(ctx context.Context) (string, error) {
 	if r.guest() {
@@ -131,6 +131,9 @@ func (r *Runner) plannedRestart(ctx context.Context) *time.Time {
 }
 
 func (r *Runner) planRestart(ctx context.Context) (string, error) {
+	if r.guest() {
+		return "", errGuest
+	}
 	if c := r.machine(ctx).Container; c != "" {
 		return "", sentence("Die Box läuft in einem Container, neu starten muss ihn der Host.")
 	}

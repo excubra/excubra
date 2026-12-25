@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,10 +47,11 @@ type netbirdStep struct {
 	To    string `json:"to"`
 	Phase string `json:"phase"`
 	// how it was before, and how it has to be again
-	Customer bool   `json:"customer"`
-	Operator bool   `json:"operator"`
-	Route    string `json:"route,omitempty"`
-	Gateway  string `json:"gateway,omitempty"` // only if it answered
+	Runs     []string `json:"runs,omitempty"` // the daemons that ran
+	Customer bool     `json:"customer"`       // connected
+	Operator bool     `json:"operator"`
+	Route    string   `json:"route,omitempty"`
+	Gateway  string   `json:"gateway,omitempty"` // only if it answered
 }
 
 func (r *Runner) mark(st netbirdStep, step string) error {
@@ -83,6 +85,11 @@ func (r *Runner) netbirdUpdate(ctx context.Context) (string, error) {
 		return "", err
 	}
 	st := netbirdStep{From: have, To: NetbirdVersion, Phase: phaseReady, Customer: r.connected(ctx, customerUnit), Operator: r.connected(ctx, operatorUnit)}
+	for _, u := range []string{customerUnit, operatorUnit} {
+		if r.active(ctx, u) {
+			st.Runs = append(st.Runs, u)
+		}
+	}
 	var gw netip.Addr
 	if st.Route, gw = r.route(); gw.IsValid() && r.answers(ctx, gw.String()) {
 		st.Gateway = gw.String()
@@ -91,7 +98,7 @@ func (r *Runner) netbirdUpdate(ctx context.Context) (string, error) {
 	if err := r.mark(st, "NetBird "+st.To+" installieren"); err != nil {
 		return "", err // without the note there is no way back after a power cut
 	}
-	why := r.put(ctx, st.To)
+	why := r.put(ctx, st, st.To)
 	if why == nil {
 		r.step("Warten, bis das VPN wieder steht")
 		why = r.settled(ctx, st)
@@ -113,14 +120,12 @@ func (r *Runner) finishNetbird(ctx context.Context, st netbirdStep) (string, err
 }
 
 func (r *Runner) goBack(ctx context.Context, st netbirdStep, why string) (string, error) {
-	// the way back is not given up halfway because the service is told to stop
-	ctx = context.WithoutCancel(ctx)
 	st.Phase = phaseBack
 	if err := r.mark(st, "Zurück auf NetBird "+st.From); err != nil {
 		r.Log.Error("care: state", "err", err)
 	}
 	why = strings.TrimSuffix(why, ".")
-	if err := r.put(ctx, st.From); err != nil {
+	if err := r.put(ctx, st, st.From); err != nil {
 		return "", sentence(fmt.Sprintf("%s. Auch der Weg zurück auf %s ist gescheitert: %s. Bitte jetzt ansehen.", why, st.From, strings.TrimSuffix(err.Error(), ".")))
 	}
 	if err := r.settled(ctx, st); err != nil {
@@ -169,7 +174,7 @@ func (r *Runner) dropPackages() { _ = os.RemoveAll(r.P.packageDir()) }
 
 // put installs one of the two packages and restarts the technicians' client. The
 // customer's is restarted by the package itself.
-func (r *Runner) put(ctx context.Context, v string) error {
+func (r *Runner) put(ctx context.Context, st netbirdStep, v string) error {
 	f := r.packageFile(v)
 	if f == "" {
 		return sentence("Das Paket von NetBird " + v + " fehlt")
@@ -182,7 +187,7 @@ func (r *Runner) put(ctx context.Context, v string) error {
 	if err != nil {
 		return said("NetBird "+v+" lässt sich nicht installieren", out, err)
 	}
-	if _, err := r.Exec(ctx, "systemctl", "is-enabled", "--quiet", operatorUnit); err == nil {
+	if slices.Contains(st.Runs, operatorUnit) {
 		if out, err := r.Exec(ctx, "systemctl", "restart", operatorUnit); err != nil {
 			return said("Der Techniker-Zugang startet nicht", out, err)
 		}
@@ -191,6 +196,11 @@ func (r *Runner) put(ctx context.Context, v string) error {
 }
 
 // ---- is it as it was? -----------------------------------------------------------------
+
+func (r *Runner) active(ctx context.Context, unit string) bool {
+	_, err := r.Exec(ctx, "systemctl", "is-active", "--quiet", unit)
+	return err == nil
+}
 
 // connected asks one of the clients whether it has its server.
 func (r *Runner) connected(ctx context.Context, unit string) bool {
@@ -229,8 +239,10 @@ func (r *Runner) settled(ctx context.Context, st netbirdStep) error {
 }
 
 func (r *Runner) asBefore(ctx context.Context, st netbirdStep) error {
-	if _, err := r.Exec(ctx, "systemctl", "is-active", "--quiet", customerUnit); err != nil {
-		return sentence("NetBird läuft nicht")
+	for _, u := range st.Runs {
+		if !r.active(ctx, u) {
+			return sentence("NetBird läuft nicht")
+		}
 	}
 	if route, _ := r.route(); route != st.Route {
 		return sentence("Der Weg ins Internet hat sich geändert")

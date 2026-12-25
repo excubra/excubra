@@ -240,9 +240,9 @@ func TestOSUpdateSaysWhatHappened(t *testing.T) {
 func TestAGuestsPackagesAreNotOurs(t *testing.T) {
 	b := newFakeBox(t)
 	b.write(b.r.P.ProvEnv, "A=1\nNETBIRD_GUEST=1\n")
-	b.ask(Request{"task_1", wire.TaskOSUpdate}, Request{"task_2", wire.TaskNetbirdUpdate})
+	b.ask(Request{"task_1", wire.TaskOSUpdate}, Request{"task_2", wire.TaskNetbirdUpdate}, Request{"task_3", wire.TaskReboot})
 	s := b.run()
-	if b.result(s, "task_1").OK || b.result(s, "task_2").OK || !s.Guest || b.called("apt") > 0 {
+	if b.result(s, "task_1").OK || b.result(s, "task_2").OK || b.result(s, "task_3").OK || !s.Guest || b.called("apt") > 0 || b.called("systemd-run") > 0 {
 		t.Fatalf("%+v, calls %v", s, b.calls)
 	}
 }
@@ -427,7 +427,7 @@ func TestAPowerCutDuringTheNetbirdUpdate(t *testing.T) {
 	}
 	must(t, change(b.r.P, func(s *State) {
 		s.Version = "x"
-		s.Job = &Job{ID: "task_1", Kind: wire.TaskNetbirdUpdate, Since: b.now, Netbird: &netbirdStep{From: "0.70.0", To: NetbirdVersion, Phase: phaseNew, Customer: true, Operator: true, Route: "eth0 192.168.0.1"}}
+		s.Job = &Job{ID: "task_1", Kind: wire.TaskNetbirdUpdate, Since: b.now, Netbird: &netbirdStep{From: "0.70.0", To: NetbirdVersion, Phase: phaseNew, Runs: []string{customerUnit, operatorUnit}, Customer: true, Operator: true, Route: "eth0 192.168.0.1"}}
 	}))
 	b.ask(Request{"task_1", wire.TaskNetbirdUpdate})
 	s := b.run()
