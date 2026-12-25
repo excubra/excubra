@@ -25,11 +25,15 @@ func (s *Server) boxPIN(w http.ResponseWriter, r *http.Request) {
 	day := pin.Day(s.Now())
 	if v := r.PostForm.Get("day"); v != "" {
 		t, err := time.Parse(time.DateOnly, v)
-		if err != nil || t.Year() < 1970 || t.Year() > 2199 {
+		if err != nil || t.Year() < 1970 {
 			s.flashErr(w, r, "Das ist kein Datum.", back)
 			return
 		}
-		day = pin.Day(t)
+		// A PIN for a day to come could not be taken back from whoever leaves the company.
+		if day = pin.Day(t); day > pin.Day(s.Now())+1 {
+			s.flashErr(w, r, "Für kommende Tage gibt es keine PIN. Zeigt die Box so ein Datum, geht ihre Uhr falsch: Sie stellt sich, sobald die Box wieder am Netz ist, oder im BIOS.", back)
+			return
+		}
 	}
 	secret, err := s.Store.ScreenSecret(r.Context(), boxID)
 	if err != nil {

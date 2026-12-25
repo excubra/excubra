@@ -719,7 +719,9 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 		e.Log.Error("box system", "box", box.ID, "err", err) // about the box, not about what it watches
 	}
 	e.absorbNotesAndResults(ctx, box.ID, hb, now)
-	e.absorbCare(ctx, box.ID, hb.Care, now)
+	if err := e.absorbCare(ctx, box.ID, hb.Care, now); err != nil {
+		return wire.HeartbeatResponse{}, err
+	}
 	if hb.Agent.SealKey != "" {
 		if err := e.Store.SetBoxSealKey(ctx, box.ID, hb.Agent.SealKey); err != nil {
 			e.Log.Error("seal key", "box", box.ID, "err", err)

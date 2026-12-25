@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/excubra/excubra/internal/pin"
 	"github.com/excubra/excubra/internal/wire"
@@ -29,18 +30,31 @@ func boxCare(js string) *BoxCare {
 	return &c
 }
 
-// TakeBoxCare keeps what the helper says and returns the actions that are new. A report
-// that is nil means the box has no helper (any more).
-func (s *Store) TakeBoxCare(ctx context.Context, boxID string, r *wire.CareReport) ([]wire.CareAction, error) {
-	var js string
-	if err := s.main.QueryRowContext(ctx, `SELECT care FROM boxes WHERE id = ?`, boxID).Scan(&js); err != nil {
+// TakeBoxCare keeps what the helper says, writes the actions that are new into the audit
+// log, in the words of says, and returns them. Both happen or neither does: an action the
+// box was told we have is gone there. A report that is nil means the box has no helper
+// (any more).
+func (s *Store) TakeBoxCare(ctx context.Context, boxID string, r *wire.CareReport, now time.Time, says func(wire.CareAction) string) ([]wire.CareAction, error) {
+	tx, err := s.main.BeginTx(ctx, nil)
+	if err != nil {
 		return nil, wrap("box care", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var js string
+	if err := tx.QueryRowContext(ctx, `SELECT care FROM boxes WHERE id = ?`, boxID).Scan(&js); err != nil {
+		return nil, wrap("box care", err)
+	}
+	save := func(care string) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE boxes SET care = ? WHERE id = ?`, care, boxID); err != nil {
+			return wrap("box care", err)
+		}
+		return wrap("box care", tx.Commit())
 	}
 	if r == nil {
 		if js == "" {
 			return nil, nil
 		}
-		return nil, s.exec1(ctx, "box care", `UPDATE boxes SET care = '' WHERE id = ?`, boxID)
+		return nil, save("")
 	}
 	next := BoxCare{CareReport: *r}
 	if old := boxCare(js); old != nil {
@@ -63,7 +77,15 @@ func (s *Store) TakeBoxCare(ctx context.Context, boxID string, r *wire.CareRepor
 	if string(b) == js {
 		return nil, nil
 	}
-	return fresh, s.exec1(ctx, "box care", `UPDATE boxes SET care = ? WHERE id = ?`, string(b), boxID)
+	for _, a := range fresh {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log (at, actor, action, target, summary) VALUES (?, ?, ?, ?, ?)`, ts(now), "box:"+boxID, "box.screen", boxID, says(a)); err != nil {
+			return nil, wrap("box care", err)
+		}
+	}
+	if err := save(string(b)); err != nil {
+		return nil, err
+	}
+	return fresh, nil
 }
 
 // ScreenSecret returns the secret of a box's PIN and makes one the first time.

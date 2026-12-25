@@ -98,24 +98,31 @@ func careText(a wire.CareAction) string {
 }
 
 // absorbCare keeps what the box's root helper says and writes down what somebody did at
-// the screen.
-func (e *Engine) absorbCare(ctx context.Context, boxID string, r *wire.CareReport, now time.Time) {
-	fresh, err := e.Store.TakeBoxCare(ctx, boxID, r)
-	if err != nil {
-		e.Log.Error("box care", "box", boxID, "err", err)
-		return
-	}
-	for _, a := range fresh {
+// the screen. An error means that something of it is not written down: the box must not
+// take the heartbeat for delivered then, or it would forget it.
+func (e *Engine) absorbCare(ctx context.Context, boxID string, r *wire.CareReport, now time.Time) error {
+	says := func(a wire.CareAction) string {
 		text := careText(a)
 		// an action can be older than its heartbeat: the box had no connection
 		if ago := now.Sub(a.At); sane(a.At) && (ago > 10*time.Minute || ago < -10*time.Minute) {
 			text += " (Uhr der Box: " + a.At.In(e.loc()).Format("02.01.2006 15:04") + ")"
 		}
-		_ = e.audit(ctx, "box:"+boxID, "box.screen", boxID, text)
+		return text
+	}
+	fresh, err := e.Store.TakeBoxCare(ctx, boxID, r, now, says)
+	if err != nil {
+		e.Log.Error("box care", "box", boxID, "err", err)
+		if r != nil && len(r.Actions) > 0 {
+			return err
+		}
+		return nil
+	}
+	for _, a := range fresh {
 		if a.Kind == wire.CareWrongPIN {
-			if err := e.Store.AddBoxNote(ctx, boxID, now, "Am Bildschirm der Box: "+text); err != nil {
+			if err := e.Store.AddBoxNote(ctx, boxID, now, "Am Bildschirm der Box: "+says(a)); err != nil {
 				e.Log.Error("box note", "box", boxID, "err", err)
 			}
 		}
 	}
+	return nil
 }

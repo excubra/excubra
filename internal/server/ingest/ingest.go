@@ -109,8 +109,13 @@ func (s *Server) boxLimited(limit *limiter, next http.HandlerFunc) http.Handler 
 			return
 		}
 		b, err := s.Store.Box(r.Context(), boxID)
-		if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusUnauthorized, wire.ErrUnauthorized, "unknown box")
+			return
+		}
+		if err != nil { // our trouble, not the box's: told "unknown", it would let anybody enroll it (ADR-0043)
+			s.Log.Error("ingest: box", "box", boxID, "err", err)
+			writeErr(w, http.StatusInternalServerError, wire.ErrInternal, "try again")
 			return
 		}
 		if b.RevokedAt != nil {

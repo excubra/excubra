@@ -27,7 +27,7 @@ func seedCare(t *testing.T, f *fixture) {
 			at := time.Date(now.Year(), now.Month(), now.Day()+1, 4, 45, 0, 0, time.Local)
 			r.RestartAt = &at
 		}
-		_, err := f.st.TakeBoxCare(ctx, b.ID, r)
+		_, err := f.st.TakeBoxCare(ctx, b.ID, r, now, nil)
 		must(t, err)
 		for i, d := range []struct {
 			kind, detail string

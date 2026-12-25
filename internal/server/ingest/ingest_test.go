@@ -1956,3 +1956,17 @@ func TestOutsideRoundsCloseOnlyWhatTheyAsked(t *testing.T) {
 		t.Fatalf("closed for good: %q, %d findings", got, len(rdp()))
 	}
 }
+
+// Trouble in the database is not "unknown box": told that, a box would let whoever stands
+// before it enroll it without a PIN (ADR-0043).
+func TestTroubleOfTheServerIsNotTheBoxes(t *testing.T) {
+	f := newFixture(t)
+	_, c, status := f.enroll(f.key.String())
+	if status != 200 {
+		t.Fatalf("enroll: %d", status)
+	}
+	_ = f.st.Close()
+	if status, body := f.do(c, "POST", "/v1/heartbeat", wire.Heartbeat{SentAt: f.now}, nil); status != 500 || !strings.Contains(string(body), wire.ErrInternal) {
+		t.Fatalf("%d %s", status, body)
+	}
+}

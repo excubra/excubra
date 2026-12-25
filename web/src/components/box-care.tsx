@@ -44,6 +44,9 @@ export function BoxCare({ box, tasks, onDone }: { box: BoxRow; tasks: BoxTask[];
   )
 }
 
+/** No PIN for later days: nobody could take it back. */
+const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+
 /** The PIN of the box's screen. Looking at it is written down, so it is only fetched on a click. */
 function ScreenPIN({ box }: { box: BoxRow }) {
   const [open, setOpen] = useState(false)
@@ -58,8 +61,8 @@ function ScreenPIN({ box }: { box: BoxRow }) {
           <DialogHeader><DialogTitle>PIN für den Bildschirm der Box</DialogTitle><DialogDescription>{p ? `vom ${fmtDate(p.day)}, gilt bis ${fmtDateTime(p.until)}` : "wird geholt …"}</DialogDescription></DialogHeader>
           <div className="flex h-16 items-center justify-center gap-2 rounded-md bg-muted font-mono text-3xl tracking-widest" aria-live="polite">{p ? <>{p.pin.slice(0, 4)} {p.pin.slice(4)}<CopyId id={p.pin} label="PIN" /></> : <LoaderCircle className="size-5 animate-spin text-muted-foreground" />}</div>
           <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="pin-day" className="font-normal text-muted-foreground">Anderer Tag<Hint>Die Box nennt den Tag, nach dem sie geht. Geht ihre Uhr falsch, wähle hier diesen Tag.</Hint></Label>
-            <Input id="pin-day" type="date" className="w-40" value={p?.day ?? ""} onChange={(e) => e.target.value && m.mutate(e.target.value)} />
+            <Label htmlFor="pin-day" className="font-normal text-muted-foreground">Anderer Tag<Hint>Die Box nennt den Tag, nach dem sie geht. War sie lange ohne Netz, wähle hier diesen Tag.</Hint></Label>
+            <Input id="pin-day" type="date" className="w-40" max={tomorrow()} value={p?.day ?? ""} onChange={(e) => e.target.value && m.mutate(e.target.value)} />
           </div>
         </DialogContent>
       </Dialog>

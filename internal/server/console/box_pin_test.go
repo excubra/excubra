@@ -22,7 +22,7 @@ func TestThePINOfABox(t *testing.T) {
 	if status, body := f.postJSON("/api/boxes/box_x/pin", nil, f.csrf); status != 400 || !strings.Contains(body, "noch keine PIN") {
 		t.Fatalf("a PIN for a box without a menu: %d %s", status, body)
 	}
-	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", PIN: true})
+	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", PIN: true}, time.Now(), nil)
 	must(t, err)
 	secret, err := f.st.ScreenSecret(ctx, "box_x")
 	must(t, err)
@@ -48,7 +48,11 @@ func TestThePINOfABox(t *testing.T) {
 	if want, _ := pin.Code(secret, pin.Day(time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))); other != want || on != "2026-01-02" || other == today {
 		t.Fatalf("the PIN of another day: %s on %s", other, on)
 	}
-	for _, bad := range []string{"gestern", "2026-13-01", "0001-01-01"} {
+	if _, on := ask(time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)); on == "" { // its clock is a little ahead
+		t.Fatal("no PIN for tomorrow")
+	}
+	// and none for later days: whoever leaves the company would take it along
+	for _, bad := range []string{"gestern", "2026-13-01", "0001-01-01", time.Now().UTC().AddDate(0, 0, 2).Format(time.DateOnly), "2199-01-01"} {
 		if status, _ := f.postJSON("/api/boxes/box_x/pin", url.Values{"day": {bad}}, f.csrf); status != 400 {
 			t.Errorf("day %q: %d", bad, status)
 		}
@@ -68,8 +72,8 @@ func TestThePINOfABox(t *testing.T) {
 			t.Fatalf("the PIN stands in the audit log: %+v", e)
 		}
 	}
-	if n != 2 {
-		t.Fatalf("%d entries about two looks", n)
+	if n != 3 {
+		t.Fatalf("%d entries about three looks", n)
 	}
 	for _, p := range []string{"/api/boxes/box_x", "/api/boxes", "/api/sites/site_x"} {
 		if _, _, body := f.getJSON(p); strings.Contains(body, secret) || strings.Contains(body, today) {
@@ -91,14 +95,14 @@ func TestJobsOfTheRootHelper(t *testing.T) {
 	if b := job(wire.TaskOSUpdate); !strings.Contains(b, "Installer") {
 		t.Fatalf("without a helper: %s", b)
 	}
-	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", Guest: true})
+	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", Guest: true}, time.Now(), nil)
 	must(t, err)
 	for _, k := range []string{wire.TaskOSUpdate, wire.TaskNetbirdUpdate, wire.TaskReboot} {
 		if b := job(k); !strings.Contains(b, "schon vor EX0") {
 			t.Fatalf("a guest: %s: %s", k, b)
 		}
 	}
-	_, err = f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0"})
+	_, err = f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0"}, time.Now(), nil)
 	must(t, err)
 	if b := job(wire.TaskOSUpdate); !strings.Contains(b, "Linux aktualisieren: Die Box holt") {
 		t.Fatalf("update: %s", b)
