@@ -1,0 +1,11 @@
+# EX0: the agent leaves the box's root helper a request, one of three words
+# (ADR-0043). Part of the box package.
+[Unit]
+Description=EX0: the agent asks the box's root helper for something
+
+[Path]
+PathChanged=/var/lib/excubra-agent/care.request
+Unit=excubra-care.service
+
+[Install]
+WantedBy=multi-user.target

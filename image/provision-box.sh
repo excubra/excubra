@@ -404,7 +404,39 @@ install -m 0644 "$HERE/excubra-agent.service" /etc/systemd/system/excubra-agent.
 install -m 0755 -o root -g root "$HERE/excubra-agent-unit.sh" "$LIB_DIR/excubra-agent-unit.sh"
 install -m 0644 "$HERE/excubra-agent-unit.path" /etc/systemd/system/excubra-agent-unit.path
 install -m 0644 "$HERE/excubra-agent-unit.service" /etc/systemd/system/excubra-agent-unit.service
+# the box's root helper: updates, the restart at night, the menu on the screen (ADR-0043).
+# Its program is a copy that belongs to root: the agent can replace its own.
+install -T -m 0755 -o root -g root "$BINARY" "$LIB_DIR/excubra.new"
+mv -T "$LIB_DIR/excubra.new" "$LIB_DIR/excubra"
+install -m 0644 "$HERE/excubra-care.path" /etc/systemd/system/excubra-care.path
+install -m 0644 "$HERE/excubra-care.service" /etc/systemd/system/excubra-care.service
+install -m 0644 "$HERE/excubra-menu.service" /etc/systemd/system/excubra-menu.service
+cat > "$LIB_DIR/ex0-menu.new" <<EOF
+#!/bin/sh
+# The menu of the box's screen for whoever is root already (ADR-0043).
+[ "\$(id -u)" = 0 ] || { echo "ex0-menu: nur für root" >&2; exit 1; }
+exec $LIB_DIR/excubra care menu
+EOF
+chmod 0755 "$LIB_DIR/ex0-menu.new"
+mv -T "$LIB_DIR/ex0-menu.new" /usr/local/bin/ex0-menu
 systemctl daemon-reload
+# Before the agent starts, so that its first heartbeat can say what this box can do.
+systemctl enable excubra-care.path excubra-care.service >/dev/null 2>&1 || true
+systemctl start excubra-care.path 2>/dev/null || true
+systemctl start excubra-care.service 2>/dev/null || echo "   (der Helfer für Updates startet nicht: systemctl status excubra-care)"
+# The screen: only on a machine that is ours and has one.
+if [ "$NETBIRD_GUEST" = 0 ] && ! systemd-detect-virt --container --quiet; then
+  systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+  systemctl enable excubra-menu.service >/dev/null 2>&1 || true
+  # somebody who is logged in there, perhaps to run this script, keeps the screen
+  if ps -t tty1 -o comm= 2>/dev/null | grep -qvE 'agetty|excubra'; then
+    echo "   (das Menü am Bildschirm kommt nach dem nächsten Neustart)"
+  else
+    systemctl restart excubra-menu.service 2>/dev/null || true
+  fi
+else
+  systemctl disable --now excubra-menu.service >/dev/null 2>&1 || true
+fi
 systemctl enable excubra-agent excubra-agent-unit.path excubra-agent-unit.service >/dev/null 2>&1 || systemctl enable excubra-agent >/dev/null
 systemctl start excubra-agent-unit.path 2>/dev/null || true
 systemctl restart excubra-agent

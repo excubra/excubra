@@ -1,0 +1,21 @@
+# EX0: the root helper of the box (ADR-0043): Linux updates, NetBird, a planned
+# restart. It runs when the agent or the menu asks for something, and at every start:
+# then it ends what a power cut interrupted. The program is root's own copy; it
+# replaces itself with a newer release only if that is signed.
+[Unit]
+Description=EX0: updates and restarts of this box
+After=local-fs.target network-online.target netbird.service netbird-operator.service
+# the agent may ask as often as it likes; that must not switch the helper off
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/excubra/excubra care run
+# a job that has begun is brought to its end, also while the box shuts down: only the
+# helper itself hears that it should stop
+KillMode=mixed
+TimeoutStartSec=3h
+TimeoutStopSec=15min
+
+[Install]
+WantedBy=multi-user.target

@@ -9,6 +9,9 @@
 # What it covers:
 #   T…  provision-box.sh on a machine of its own, with a build of the working tree
 #       (T2, T3, T8 and T9 go on with the machine of T1 and need it)
+#   C…  the root helper (ADR-0043): a Linux update asked for by the server, NetBird with
+#       its way back, the menu with its PIN (C2 to C4 go on with C1 and need it). The
+#       screen itself and the restart at night need a machine and are not part of this.
 #   P…  ex0-box-pct.sh end to end on a pretend Proxmox (pve-stubs: the "container"
 #       is the machine itself), with ex0-box.sh downloading the latest signed
 #       release and the scripts of this checkout (EX0_RAW_BASE)
@@ -121,7 +124,7 @@ fresh() {
 pkg() {
   docker exec "ex0box-$1" mkdir -p /root/pkg
   local f
-  for f in provision-box.sh netbird-operator-netns.sh netbird-operator-netns.service netbird-operator.service netbird-operator-ssh.service excubra-agent-unit.sh excubra-agent-unit.path excubra-agent-unit.service; do
+  for f in provision-box.sh netbird-operator-netns.sh netbird-operator-netns.service netbird-operator.service netbird-operator-ssh.service excubra-agent-unit.sh excubra-agent-unit.path excubra-agent-unit.service excubra-care.path excubra-care.service excubra-menu.service; do
     docker cp -q "image/$f" "ex0box-$1:/root/pkg/$f"
   done
   docker cp -q deploy/systemd/excubra-agent.service "ex0box-$1:/root/pkg/excubra-agent.service"
@@ -331,6 +334,133 @@ if wanted T7; then
     elif enr /root/other; then fail T7 "another key pair got in with the used key"
     elif ! has "$W/T7.log" "key_invalid"; then fail T7 "the stranger was not told the key is used: $(tail -1 "$W/T7.log")"
     else pass T7; fi
+  fi
+fi
+
+# ---- care of the box without SSH (ADR-0043) -----------------------------------------------
+# task <box id> <kind>: the console's button. result <box id> <kind>: "1|what the box said",
+# waited for; a box asks once a minute.
+task() { "$W/excubra" server box task "$1" "$2" --env-file "$W/server.env" 2>&1; }
+sql() { python3 -c 'import sqlite3,sys; r=sqlite3.connect(f"file:{sys.argv[1]}?mode=ro",uri=True).execute(sys.argv[2],sys.argv[3:]).fetchone(); print("|".join("" if c is None else str(c) for c in r) if r else "")' "$W/data/main.db" "$@"; }
+result() {
+  local r
+  for _ in $(seq 1 100); do
+    r="$(sql "SELECT ok, detail FROM box_tasks WHERE box_id = ? AND kind = ? AND done_at IS NOT NULL ORDER BY issued_at DESC LIMIT 1" "$1" "$2")"
+    [ -z "$r" ] || { echo "$r"; return 0; }
+    sleep 3
+  done
+  echo "no answer in five minutes"
+}
+# helper <name> <word>: the job as the menu asks for it, waited for; prints what it says
+helper() {
+  docker exec "ex0box-$1" sh -c "echo 'screen_$RANDOM $2' > /run/excubra-care/request; systemctl start excubra-care.service"
+  said "$1"
+}
+said() { docker exec "ex0box-$1" cat /var/lib/excubra-care/state.json | python3 -c 'import json,sys; r=json.load(sys.stdin)["done"][-1]; print("%d|%s" % (r["ok"], r["detail"]))'; }
+nbversion() { docker exec "ex0box-$1" dpkg-query -W -f '${Version}' netbird; }
+# types <name> <program> <keys…>: somebody at a terminal, one key or line a second
+types() {
+  local n="$1" prog="$2"; shift 2
+  { sleep 2; for k in "$@"; do printf '%b' "$k"; sleep 1.5; done; } | docker exec -i "ex0box-$n" script -qc "$prog" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
+}
+
+if wanted C1; then
+  echo "== C1: the console has the box update its Linux; a restart it leaves to the host"
+  fresh C1; pkg C1
+  if provision C1 --enroll-key "$(newkey site_werk)" --hostname ex0-test-c1 --ssh-key "$PUB"; then
+    B="$(boxid C1)"
+    for _ in $(seq 1 60); do [ -n "$(sql "SELECT json_extract(care,'\$.version') FROM boxes WHERE id = ? AND json_extract(system,'\$.info.container') != ''" "$B")" ] && break; sleep 3; done
+    if [ "$(docker exec ex0box-C1 stat -c '%U %a' /usr/local/lib/excubra/excubra /var/lib/excubra-care/state.json | tr '\n' ' ')" != "root 755 root 644 " ]; then fail C1 "who owns the helper's program and its state"
+    elif R="$(replaceable C1)"; [ -n "$R" ]; then fail C1 "root runs what the agent can replace: $R"
+    elif docker exec ex0box-C1 systemctl is-enabled excubra-menu.service >/dev/null 2>&1; then fail C1 "a container has a menu on a screen it does not have"
+    elif ! task "$B" reboot | grep -q Container; then fail C1 "a container is told to restart"
+    elif ! task "$B" os-update | grep -q queued; then fail C1 "the server does not take the task: $(task "$B" os-update)"
+    elif R="$(result "$B" os-update)"; [[ "$R" != 1\|* ]]; then fail C1 "the update: $R"
+    elif [ "$(docker exec ex0box-C1 sh -c 'LC_ALL=C apt-get -s --with-new-pkgs upgrade | grep -c ^Inst' || true)" != 0 ]; then fail C1 "updates are left after: $R"
+    else echo "   the box: $R"; pass C1; fi
+  else fail C1 "exit $? — $(tail -1 "$W/C1.log")"; fi
+
+  if wanted C2; then
+    echo "== C2: a NetBird from before is brought to the version of this release, and stays held"
+    WANT="$(docker exec ex0box-C1 /usr/local/lib/excubra/excubra care status | python3 -c 'import json,sys; print(json.load(sys.stdin)["netbird"])')"
+    OLD="$(docker exec ex0box-C1 sh -c "apt-cache madison netbird | awk '{print \$3}' | grep -A1 -x '$WANT' | tail -1")"
+    docker exec ex0box-C1 sh -c "apt-get -y -qq --allow-downgrades --allow-change-held-packages install netbird=$OLD >/dev/null 2>&1"
+    if [ -z "$OLD" ] || [ "$(nbversion C1)" != "$OLD" ] || [ "$OLD" = "$WANT" ]; then fail C2 "no older version to start from: $OLD, wanted before $WANT"
+    elif R="$(helper C1 netbird-update)"; [ "$R" != "1|NetBird $OLD → $WANT." ]; then fail C2 "$R"
+    elif [ "$(nbversion C1)" != "$WANT" ]; then fail C2 "says $R, has $(nbversion C1)"
+    elif ! docker exec ex0box-C1 apt-mark showhold | grep -qx netbird; then fail C2 "the package is not held"
+    elif R="$(helper C1 netbird-update)"; [ "$R" != "1|NetBird ist schon auf $WANT." ]; then fail C2 "once more: $R"
+    else pass C2; fi
+  fi
+
+  if wanted C3; then
+    echo "== C3: a NetBird that does not connect goes back by itself — also after a power cut (four minutes)"
+    # Packages of our own: the old one says it is connected, the new one never is.
+    docker exec -i ex0box-C1 bash -s "$WANT" <<'SH'
+set -e
+mkdir -p /srv/repo && cd /srv/repo && rm -f /etc/apt/sources.list.d/netbird.list
+echo 'deb [trusted=yes] file:/srv/repo ./' > /etc/apt/sources.list.d/fake.list
+: > Packages
+for v in 0.10.0 "$1"; do
+  d="$(mktemp -d)"; chmod 755 "$d"; mkdir -p "$d/usr/bin" "$d/DEBIAN"
+  up=true; [ "$v" = 0.10.0 ] || up=false
+  cat > "$d/usr/bin/netbird" <<EOF
+#!/bin/sh
+case "\$*" in
+  *"service run"*) exec sleep infinity ;;
+  *"status --json"*) echo '{"management":{"connected":$up}}' ;;
+  version) echo $v ;;
+esac
+EOF
+  printf '#!/bin/sh\nsystemctl restart netbird.service || true\n' > "$d/DEBIAN/postinst"
+  chmod 755 "$d/usr/bin/netbird" "$d/DEBIAN/postinst"
+  printf 'Package: netbird\nVersion: %s\nArchitecture: all\nMaintainer: test <test@example.net>\nDescription: pretends to be NetBird\n' "$v" > "$d/DEBIAN/control"
+  dpkg-deb -b "$d" "netbird_${v}_all.deb" >/dev/null
+  { cat "$d/DEBIAN/control"; echo "Filename: ./netbird_${v}_all.deb"; echo "Size: $(stat -c %s "netbird_${v}_all.deb")"; echo "SHA256: $(sha256sum "netbird_${v}_all.deb" | cut -d' ' -f1)"; echo; } >> Packages
+done
+apt-get update -qq
+apt-get -y -qq --allow-downgrades --allow-change-held-packages install netbird=0.10.0 >/dev/null
+printf '[Service]\nExecStart=/usr/bin/netbird service run\n' > /etc/systemd/system/netbird.service
+systemctl daemon-reload; systemctl restart netbird
+SH
+    BACK="Zurück auf 0.10.0, alles ist verbunden wie vorher."
+    # the power goes while the box waits for the new version to connect
+    docker exec ex0box-C1 sh -c "echo 'screen_cut netbird-update' > /run/excubra-care/request; systemctl start --no-block excubra-care.service"
+    for _ in $(seq 1 60); do [ "$(nbversion C1)" = "$WANT" ] && break; sleep 0.5; done
+    MID="$(nbversion C1)"
+    docker exec ex0box-C1 systemctl kill -s KILL excubra-care.service; sleep 1
+    docker exec ex0box-C1 sh -c "systemctl reset-failed excubra-care.service; systemctl start excubra-care.service"
+    R="$(said C1)"
+    if [ "$MID" != "$WANT" ]; then fail C3 "the update did not begin: $MID"
+    elif [[ "$R" != "0|Das Update wurde unterbrochen. $BACK" ]] || [ "$(nbversion C1)" != 0.10.0 ]; then fail C3 "after the power cut: $R, has $(nbversion C1)"
+    elif R="$(helper C1 netbird-update)"; [[ "$R" != "0|"*"verbindet sich nicht. $BACK" ]]; then fail C3 "$R"
+    elif [ "$(nbversion C1)" != 0.10.0 ] || ! docker exec ex0box-C1 systemctl is-active --quiet netbird; then fail C3 "says $R, has $(nbversion C1), netbird is $(docker exec ex0box-C1 systemctl is-active netbird || true)"
+    elif ! docker exec ex0box-C1 apt-mark showhold | grep -qx netbird; then fail C3 "the package is not held any more"
+    else echo "   the box: $R"; pass C3; fi
+  fi
+
+  if wanted C4; then
+    echo "== C4: the menu — the PIN of the day, a technician's key, a new enrollment"
+    SCREEN="/usr/local/lib/excubra/excubra care menu --screen"
+    for _ in $(seq 1 60); do docker exec ex0box-C1 test -s /var/lib/excubra-care/pin.json && break; sleep 3; done
+    # the PIN as the console computes it, by somebody else's program
+    PIN="$(docker exec ex0box-C1 cat /var/lib/excubra-care/pin.json | python3 -c 'import base64,hashlib,hmac,json,sys,time; k=base64.b64decode(json.load(sys.stdin)["secret"]); d=hmac.new(k,b"ex0-screen-pin:v1:%d" % (time.time()//86400),hashlib.sha256).digest(); print("%08d" % (int.from_bytes(d[:8],"big") % 10**8))')"
+    WRONG="$(printf '%08d' $(( (10#$PIN + 1) % 100000000 )))"
+    types C1 "$SCREEN" '\r' "$WRONG\r" '\033' > "$W/C4.wrong"
+    types C1 "$SCREEN" '\r' "$PIN\r" 4 t 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f anna\r' '\r' '\033' '0' > "$W/C4.right"
+    KEY2="$(newkey site_anbau)"
+    types C1 ex0-menu 5 t "$KEY2\r" '' '' '' '\r' 0 > "$W/C4.enroll"
+    NEW="$(boxid C1)"
+    for _ in $(seq 1 60); do NEW="$(boxid C1)"; [ -n "$(sql "SELECT id FROM audit_log WHERE action = 'box.screen' AND target = ? AND summary LIKE '%Neu angemeldet%'" "$NEW")" ] && break; sleep 3; done
+    if ! has "$W/C4.wrong" "Falsche PIN." || has "$W/C4.wrong" "Linux aktualisieren"; then fail C4 "a wrong PIN: $(tail -c 300 "$W/C4.wrong" | tr '\n' '|')"
+    elif ! has "$W/C4.right" "Linux aktualisieren"; then fail C4 "the right PIN does not open the menu: $(tail -c 300 "$W/C4.right" | tr '\n' '|')"
+    elif has "$W/C4.right" "$PIN"; then fail C4 "the PIN stands on the screen"
+    elif ! docker exec ex0box-C1 grep -q ' anna$' /root/.ssh/authorized_keys || [ "$(docker exec ex0box-C1 grep -c . /root/.ssh/authorized_keys)" != 2 ]; then fail C4 "the technician's key: $(tail -c 300 "$W/C4.right" | tr '\n' '|')"
+    elif [ "$NEW" = "$B" ] || ! has "$W/C4.enroll" "Angemeldet als $NEW."; then fail C4 "the new enrollment: $(tail -c 300 "$W/C4.enroll" | tr '\n' '|')"
+    elif ! mcp ex0_site '{"site_id":"site_anbau"}' | grep -qF "$NEW"; then fail C4 "the server does not have the box under its new name"
+    elif [ -z "$(sql "SELECT id FROM audit_log WHERE action = 'box.screen' AND target = ?" "$NEW")" ]; then fail C4 "the audit log does not know what happened at the screen"
+    elif docker exec ex0box-C1 sh -c 'journalctl --no-pager -o cat | grep -q "EX0:1:"'; then fail C4 "the enrollment key stands in the journal"
+    else pass C4; fi
   fi
 fi
 

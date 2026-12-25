@@ -78,7 +78,7 @@ main() {
     curl -fsSL -o "$f" "$REL/$f" || failed "could not download $f of release $TAG"
   done
   curl -fsSL -o release.pub "$RAW/internal/sig/release.pub" || failed "could not download the release public key"
-  for f in provision-box.sh netbird-operator-netns.sh netbird-operator-netns.service netbird-operator.service netbird-operator-ssh.service excubra-agent-unit.sh excubra-agent-unit.path excubra-agent-unit.service; do
+  for f in provision-box.sh netbird-operator-netns.sh netbird-operator-netns.service netbird-operator.service netbird-operator-ssh.service excubra-agent-unit.sh excubra-agent-unit.path excubra-agent-unit.service excubra-care.path excubra-care.service excubra-menu.service; do
     curl -fsSL -o "$f" "$RAW/image/$f" || failed "could not download image/$f of $TAG"
   done
   curl -fsSL -o excubra-agent.service "$RAW/deploy/systemd/excubra-agent.service" || failed "could not download the agent unit of $TAG"

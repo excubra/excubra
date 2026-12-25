@@ -1,0 +1,25 @@
+# EX0: the menu on the box's screen, in place of its first login prompt (ADR-0043 §3).
+# A login prompt is still there with Alt+F2. Not in a container: it has no screen.
+[Unit]
+Description=EX0: menu on the box's screen
+ConditionVirtualization=!container
+ConditionPathExists=/dev/tty1
+After=systemd-user-sessions.service getty@tty1.service
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/lib/excubra/excubra care menu --screen
+Environment=TERM=linux
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=getty.target
