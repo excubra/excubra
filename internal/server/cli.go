@@ -660,6 +660,9 @@ func boxCmd(args []string) error {
 		if box.RevokedAt != nil {
 			return fmt.Errorf("box %s is revoked", box.ID)
 		}
+		if err := core.CanDo(box, kind); err != nil {
+			return err
+		}
 		now := time.Now()
 		pending, err := st.PendingBoxTasks(ctx, box.ID, now)
 		if err != nil {
@@ -671,7 +674,7 @@ func boxCmd(args []string) error {
 				return nil
 			}
 		}
-		t := store.BoxTask{ID: id.New("task"), BoxID: box.ID, Kind: kind, IssuedAt: now, IssuedBy: "cli", ExpiresAt: now.Add(time.Hour)}
+		t := store.BoxTask{ID: id.New("task"), BoxID: box.ID, Kind: kind, IssuedAt: now, IssuedBy: "cli", ExpiresAt: now.Add(core.TaskLife(kind))}
 		if err := st.CreateBoxTask(ctx, t); err != nil {
 			return err
 		}
@@ -679,7 +682,7 @@ func boxCmd(args []string) error {
 		fmt.Printf("%s queued for %s (%s); the box picks it up with its next config pull\n", kind, box.ID, t.ID)
 		return nil
 	}
-	return fmt.Errorf("usage: excubra server box list | assign <box_id> <site_id> | unassign <box_id> | task <box_id> <sweep|recheck|update|restart> | role <box_id> box|outpost")
+	return fmt.Errorf("usage: excubra server box list | assign <box_id> <site_id> | unassign <box_id> | task <box_id> <sweep|recheck|update|restart|os-update|netbird-update|reboot> | role <box_id> box|outpost")
 }
 
 // backupCmd: excubra server backup <dir>

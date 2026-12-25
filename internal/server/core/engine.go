@@ -719,6 +719,7 @@ func (e *Engine) Heartbeat(ctx context.Context, box store.Box, hb wire.Heartbeat
 		e.Log.Error("box system", "box", box.ID, "err", err) // about the box, not about what it watches
 	}
 	e.absorbNotesAndResults(ctx, box.ID, hb, now)
+	e.absorbCare(ctx, box.ID, hb.Care, now)
 	if hb.Agent.SealKey != "" {
 		if err := e.Store.SetBoxSealKey(ctx, box.ID, hb.Agent.SealKey); err != nil {
 			e.Log.Error("seal key", "box", box.ID, "err", err)
@@ -915,6 +916,13 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 		}
 		for _, t := range pending {
 			cfg.Tasks = append(cfg.Tasks, wire.Task{ID: t.ID, Kind: t.Kind, IssuedAt: t.IssuedAt})
+		}
+		if box.Care != nil {
+			secret, err := e.Store.ScreenSecret(ctx, box.ID)
+			if err != nil { // the menu on its screen is no reason to leave the box without a config
+				e.Log.Error("screen secret", "box", box.ID, "err", err)
+			}
+			cfg.ScreenSecret = secret
 		}
 		if cfg.Assigned {
 			cons, err := e.Store.ConnectorsForBox(ctx, box.ID)
@@ -1195,6 +1203,9 @@ func (e *Engine) QueueTask(ctx context.Context, boxID, kind, actor string) (stor
 	if box.RevokedAt != nil {
 		return store.BoxTask{}, errors.New("core: the box is revoked")
 	}
+	if err := CanDo(box, kind); err != nil {
+		return store.BoxTask{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := e.Now()
@@ -1207,7 +1218,7 @@ func (e *Engine) QueueTask(ctx context.Context, boxID, kind, actor string) (stor
 			return t, ErrTaskPending
 		}
 	}
-	t := store.BoxTask{ID: id.New("task"), BoxID: boxID, Kind: kind, IssuedAt: now, IssuedBy: actor, ExpiresAt: now.Add(TaskTTL)}
+	t := store.BoxTask{ID: id.New("task"), BoxID: boxID, Kind: kind, IssuedAt: now, IssuedBy: actor, ExpiresAt: now.Add(TaskLife(kind))}
 	if err := e.Store.CreateBoxTask(ctx, t); err != nil {
 		return store.BoxTask{}, err
 	}

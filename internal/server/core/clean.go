@@ -155,6 +155,9 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 	if hb.Door6 != nil {
 		cleanDoor6(hb.Door6)
 	}
+	if hb.Care != nil {
+		cleanCare(hb.Care)
+	}
 
 	if d := hb.DNS; d != nil {
 		d.Listening, d.Error = observed.Text(d.Listening, 60), observed.Text(d.Error, observed.MaxLine)
@@ -175,6 +178,9 @@ func CleanHeartbeat(hb *wire.Heartbeat) {
 	}
 }
 
+// sane says whether a time a box sent is one the server can keep.
+func sane(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2200 }
+
 // cleanSystem bounds what the box says about its own Linux. The words come from files
 // of the box, which are the customer's network as much as everything else: a version
 // is a few characters, a count is a count, and a time is one the server can keep.
@@ -192,7 +198,6 @@ func cleanSystem(s *wire.SystemInfo) {
 	if u := s.Updates; u != nil {
 		u.Pending, u.Security = min(max(u.Pending, 0), maxPackages), min(max(u.Security, 0), maxPackages)
 	}
-	sane := func(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2200 }
 	if !sane(s.CollectedAt) {
 		s.CollectedAt = time.Time{}
 	}

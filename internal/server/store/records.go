@@ -152,6 +152,8 @@ type Box struct {
 	// Syslog is the log collector's last report (ADR-0030), nil from an agent that
 	// has none yet.
 	Syslog *wire.SyslogReport
+	// Care is what the box's root helper said last (ADR-0043), nil on a box without one.
+	Care *BoxCare
 }
 
 // BlockedDomain is one entry of the DNS blocklist.
