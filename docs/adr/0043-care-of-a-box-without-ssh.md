@@ -74,7 +74,8 @@ whoever is root already, `ex0-menu` is the same menu without a PIN.
   heartbeat: which key (its fingerprint and name), which update, how often a PIN was
   wrong. The box keeps it until the server has written it down. Without a connection it
   keeps 200 and lets go of "menu opened" and the like. A key it never lets go of: when
-  nothing else is left, no key can be changed until the server knows of the others.
+  nothing else is left, no key can be changed until the server knows of the others. It is
+  written down before the key is changed, and if that fails nothing is changed.
 - After five minutes without a key pressed the PIN is asked for again, also while a job
   runs: whoever waits for it may go on looking. A restart is possible during a job; the
   box gives it a quarter of an hour to end.
@@ -107,14 +108,16 @@ A box on which NetBird ran before EX0 is somebody else's network device ("guest"
 - The console shows it to a technician who asks for it, and writes down who did. No API,
   no session (MCP), no customer's page and no report contains it.
 - **A day that is over does not come back.** With every heartbeat the box learns what the
-  server's clock says. It remembers the day and how far its own clock is off, so the PIN
-  goes by the right day also when the line is down, and never by one before the last
-  contact, whatever the firmware's clock says.
+  server's clock says. It remembers the day, and how far its own clock is ahead, so the
+  PIN goes by the right day also when the line is down. It never goes by a day before the
+  last contact, whatever the firmware's clock says.
 - The menu names the day it goes by, and the console computes the PIN of that day.
   Technicians get none later than tomorrow: nobody could take it back when one leaves. An
   admin does, for the box whose clock is wrong in a way nobody thought of.
 - After five wrong ones the menu waits a minute, then two, four, up to fifteen, across
-  restarts. That is less than a hundred tries a day at a hundred million PINs.
+  restarts. That is less than a hundred tries a day at a hundred million PINs. A try is
+  counted before the PIN is looked at. While the disk takes nothing the count stays in
+  memory, and where it cannot be kept at all nobody gets in.
 - **Without a PIN** one can enroll a box that has no identity, or whose identity the
   server refuses: such a box has no PIN anybody could look up, and without an enrollment
   key nothing happens. SSH keys always need it. A refused box goes back only to the server
