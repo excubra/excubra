@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +64,26 @@ func TestAPausedConnectorFindsNothing(t *testing.T) {
 	must(t, f.st.SetConnectorDisabled(ctx, "con_1", false))
 	if n := open(); n == 0 {
 		t.Fatal("switched on again it finds nothing")
+	}
+}
+
+// A box from before a kind of connector says so in the words of its program. People read
+// what to do.
+func TestAKindTheBoxDoesNotKnow(t *testing.T) {
+	f := newEngine(t)
+	ctx := context.Background()
+	dev, _, _, err := f.st.UpsertSighting(ctx, "ten_a", "site_a", wire.Sighting{MAC: "02:00:00:00:00:01", IP: "192.0.2.1"}, t0)
+	must(t, err)
+	must(t, f.st.CreateConnector(ctx, store.Connector{ID: "con_1", TenantID: "ten_a", SiteID: "site_a", BoxID: "box_1", DeviceID: dev.ID, Kind: wire.ConnectorSNMP,
+		URL: "snmp://192.0.2.1", Sealed: "x", SealedAt: t0, IntervalS: 300, CreatedAt: t0}))
+	box, err := f.st.Box(ctx, "box_1")
+	must(t, err)
+	_, err = f.eng.Heartbeat(ctx, box, wire.Heartbeat{SentAt: f.now, Agent: wire.AgentInfo{Version: "0.21.0"},
+		Connectors: []wire.ConnectorReport{{ID: "con_1", DeviceID: dev.ID, Kind: wire.ConnectorSNMP, Error: `unknown connector kind "snmp"`, CollectedAt: t0}}})
+	must(t, err)
+	c, err := f.st.Connector(ctx, "con_1")
+	must(t, err)
+	if !strings.Contains(c.LastError, "Update") {
+		t.Errorf("the console says %q", c.LastError)
 	}
 }

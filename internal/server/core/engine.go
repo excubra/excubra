@@ -1250,6 +1250,9 @@ func (e *Engine) absorbConnectors(ctx context.Context, box store.Box, reports []
 		if len(r.Facts) > wire.MaxConnectorFactsSize {
 			r.Facts = nil
 		}
+		if strings.HasPrefix(r.Error, "unknown connector kind") { // what an agent says of a kind made after it
+			r.Error = "Die Box kennt dieses Gerät noch nicht. Sie braucht zuerst ihr Update."
+		}
 		err := e.Store.UpdateConnectorReading(ctx, box.ID, r, now)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
