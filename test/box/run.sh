@@ -358,10 +358,11 @@ helper() {
 }
 said() { docker exec "ex0box-$1" cat /var/lib/excubra-care/state.json | python3 -c 'import json,sys; r=json.load(sys.stdin)["done"][-1]; print("%d|%s" % (r["ok"], r["detail"]))'; }
 nbversion() { docker exec "ex0box-$1" dpkg-query -W -f '${Version}' netbird; }
-# types <name> <program> <keys…>: somebody at a terminal, one key or line a second
+# types <name> <program> <keys…>: somebody at a terminal, one key or line after the other;
+# the terminal is gone a moment later (the screen's menu never ends by itself)
 types() {
   local n="$1" prog="$2"; shift 2
-  { sleep 2; for k in "$@"; do printf '%b' "$k"; sleep 1.5; done; } | docker exec -i "ex0box-$n" script -qc "$prog" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
+  { sleep 2; for k in "$@"; do printf '%b' "$k"; sleep 1.5; done; } | docker exec -i "ex0box-$n" timeout $((2 * $# + 4)) script -qc "$prog" /dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' | tr -d '\r'
 }
 
 if wanted C1; then

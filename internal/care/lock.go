@@ -34,7 +34,7 @@ func readLock(p Paths) lockState {
 }
 
 func writeLock(p Paths, l lockState) error {
-	b, err := json.Marshal(l)
+	b, err := json.Marshal(l) //nolint:gosec // root's own file, this is where it is kept
 	if err != nil {
 		return err
 	}

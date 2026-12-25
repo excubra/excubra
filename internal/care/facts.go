@@ -68,7 +68,7 @@ func vpnWord(w string) string {
 	case "not_configured":
 		return "nicht eingerichtet"
 	case "":
-		return "gibt es hier nicht"
+		return "keins"
 	default:
 		return "antwortet nicht"
 	}

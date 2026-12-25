@@ -42,7 +42,7 @@ func parseSSHKey(line string) (sshKey, bool) {
 	// where its parts end
 	var parts [][]byte
 	for rest := raw; len(rest) > 0; {
-		if len(rest) < 4 || uint64(binary.BigEndian.Uint32(rest)) > uint64(len(rest)-4) {
+		if len(rest) < 4 || int64(binary.BigEndian.Uint32(rest)) > int64(len(rest)-4) {
 			return sshKey{}, false
 		}
 		n := binary.BigEndian.Uint32(rest)
