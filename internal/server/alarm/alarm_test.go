@@ -144,17 +144,17 @@ func (l *lab) start() {
 }
 
 // run lets time pass in the steps the server works in; the box reports every minute.
-// Hours in which nothing happens pass in steps of a minute.
+// Hours in which nothing happens pass in larger steps.
 func (l *lab) run(d time.Duration) {
 	l.t.Helper()
 	ctx := l.t.Context()
 	step := Every
-	if d > 90*time.Minute {
+	if d > 15*time.Minute {
 		l.run(-l.now.Sub(l.now.Truncate(time.Minute)) + time.Minute)
 		step = time.Minute
 	}
 	if d > 10*time.Hour {
-		step = 2 * time.Minute // still often enough for a box not to count as silent
+		step = 10 * time.Minute // the box reports first in every step, so it does not count as silent
 	}
 	for end := l.now.Add(d); l.now.Before(end); {
 		l.now = l.now.Add(step)

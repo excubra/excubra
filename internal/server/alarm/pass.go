@@ -109,11 +109,12 @@ func (s *Service) judge(ctx context.Context, set Settings, now time.Time) ([]pro
 	if err != nil {
 		return nil, err
 	}
+	watched := s.watched(ctx)
 	out := make([]problem, 0, len(stored))
 	for _, sp := range stored {
 		p := problem{AlarmProblem: sp}
 		if p.Open() {
-			st, err := s.stand(ctx, sp, acks, now)
+			st, err := s.stand(ctx, sp, acks, watched, now)
 			if err != nil {
 				return nil, err
 			}
@@ -145,7 +146,7 @@ func (s *Service) note(ctx context.Context, p *problem, st standing, now time.Ti
 
 // stand asks how a problem stands. The event said it began; whether it lasts is up to
 // the engine and the findings, so an end nobody published is noticed too.
-func (s *Service) stand(ctx context.Context, p store.AlarmProblem, acks map[string]store.Ack, now time.Time) (standing, error) {
+func (s *Service) stand(ctx context.Context, p store.AlarmProblem, acks map[string]store.Ack, watched func(tenantID, deviceID string) (bool, error), now time.Time) (standing, error) {
 	switch p.Kind {
 	case KindHost:
 		return away(s.Engine.HostAway(p.TargetID, p.SiteID), acks, "host_down/"+p.TargetID), nil
@@ -156,14 +157,34 @@ func (s *Service) stand(ctx context.Context, p store.AlarmProblem, acks map[stri
 	case KindSecurity:
 		return s.security(ctx, p, acks, now)
 	case KindDevice:
-		return s.device(ctx, p, now)
+		return s.device(ctx, p, watched, now)
 	}
 	return standing{over: true}, nil
 }
 
+// watched says whether somebody watches a device. A flood of strangers asks once per
+// customer and pass, not once per stranger.
+func (s *Service) watched(ctx context.Context) func(tenantID, deviceID string) (bool, error) {
+	of := map[string]map[string]bool{}
+	return func(tenantID, deviceID string) (bool, error) {
+		if of[tenantID] == nil {
+			hosts, err := s.Store.Hosts(ctx, tenantID, "")
+			if err != nil {
+				return false, err
+			}
+			of[tenantID] = map[string]bool{}
+			for _, h := range hosts {
+				of[tenantID][h.DeviceID] = true
+			}
+		}
+		return of[tenantID][deviceID], nil
+	}
+}
+
 // device: an unknown device is news until somebody watches it or says that it does not
-// matter, and for a week at most: whoever only reads on Mondays has to hear about Saturday's. One that turned up during a maintenance was brought by whoever works there.
-func (s *Service) device(ctx context.Context, p store.AlarmProblem, now time.Time) (standing, error) {
+// matter, and for a week at most: whoever only reads on Mondays has to hear about
+// Saturday's. One that turned up during a maintenance was brought by whoever works there.
+func (s *Service) device(ctx context.Context, p store.AlarmProblem, watched func(tenantID, deviceID string) (bool, error), now time.Time) (standing, error) {
 	dev, err := s.Store.Device(ctx, p.TargetID)
 	if errors.Is(err, store.ErrNotFound) {
 		return standing{over: true}, nil
@@ -171,12 +192,11 @@ func (s *Service) device(ctx context.Context, p store.AlarmProblem, now time.Tim
 	if err != nil {
 		return standing{}, err
 	}
-	hosts, err := s.Store.Hosts(ctx, p.TenantID, "")
+	known, err := watched(p.TenantID, dev.ID)
 	if err != nil {
 		return standing{}, err
 	}
-	watched := slices.ContainsFunc(hosts, func(h store.Host) bool { return h.DeviceID == dev.ID })
-	return standing{over: dev.Ignored || watched || now.Sub(p.ReportedAt) > stale || s.Engine.SiteInMaintenance(p.TenantID, p.SiteID)}, nil
+	return standing{over: dev.Ignored || known || now.Sub(p.ReportedAt) > stale || s.Engine.SiteInMaintenance(p.TenantID, p.SiteID)}, nil
 }
 
 func away(a core.Away, acks map[string]store.Ack, key string) standing {
