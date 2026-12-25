@@ -397,6 +397,60 @@ func TestGetApart(t *testing.T) {
 	if _, err = c.Get(t.Context(), oids[:3]...); !errors.Is(err, ErrLogin) {
 		t.Errorf("got %v", err)
 	}
+
+	// one sensor the device stumbles over takes nothing else with it
+	a.Change(func(a *snmptest.Agent) { a.Error, a.Broken = nil, []string{oids[7].String()} })
+	if got, err = c.Get(t.Context(), oids...); err != nil || len(got) != 40 || got[7].Exists() || !got[6].Exists() || !got[8].Exists() {
+		t.Errorf("%v, %v", got, err)
+	}
+	// and if there was nothing else, it is an error and not an answer
+	if _, err = c.Get(t.Context(), oids[7]); err == nil || errors.Is(err, ErrLogin) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// A device that says nothing to a question for many rows is asked for one at a time, and
+// what it manages is known for the next conversation.
+func TestRowsAtOnce(t *testing.T) {
+	t.Parallel()
+	a := snmptest.New(t, objects(12))
+	a.Change(func(a *snmptest.Agent) {
+		a.Tamper = func(kind byte, p []byte) [][]byte {
+			if kind == pduGetBulk {
+				return nil
+			}
+			return [][]byte{p}
+		}
+	})
+	c := v2(t, a)
+	if c.Rows() != 0 {
+		t.Errorf("nobody asked for rows yet: %d", c.Rows())
+	}
+	for range 2 {
+		if rows, cut, err := c.Walk(t.Context(), ParseOID(table), 200); err != nil || cut || len(rows) != 12 {
+			t.Fatalf("%d rows, cut %v, %v", len(rows), cut, err)
+		}
+	}
+	bulks := 0
+	for _, k := range a.Asked() {
+		if k == pduGetBulk {
+			bulks++
+		}
+	}
+	if bulks != tries || c.Rows() != 1 {
+		t.Errorf("%d questions for many rows, %d at once", bulks, c.Rows())
+	}
+	a.Change(func(a *snmptest.Agent) { a.Tamper = nil })
+	next := dial(t, Config{Address: a.Addr(), Community: a.Community, Rows: c.Rows()})
+	if _, _, err := next.Walk(t.Context(), ParseOID(table), 200); err != nil || next.Rows() != 1 {
+		t.Errorf("the next conversation: %d at once, %v", next.Rows(), err)
+	}
+	// a device that is gone costs one question more, not three
+	a.Change(func(a *snmptest.Agent) { a.Tamper = func(byte, []byte) [][]byte { return nil } })
+	start := time.Now()
+	if _, _, err := dial(t, Config{Address: a.Addr(), Community: a.Community}).Walk(t.Context(), ParseOID(table), 200); !errors.Is(err, ErrSilent) || time.Since(start) > 12*time.Second {
+		t.Errorf("%v after %s", err, time.Since(start))
+	}
 }
 
 // A string of any length costs a kibibyte, and lengths that lie cost nothing.

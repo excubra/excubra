@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/agent/snmp"
 	"github.com/excubra/excubra/internal/agent/snmp/snmptest"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/wire"
@@ -188,7 +189,8 @@ func switchObjects() map[string]any {
 	}
 	up := map[int]int{1: 1000, 2: 1000, 3: 100, 5: 1000, 6: 1000, 9: 1000, 12: 100, 17: 1000, 23: 1000, 24: 10000}
 	o := portsOf(append(names, "vlan1", "Po1"), up, map[int]int{3: 4711})
-	o["1.3.6.1.2.1.2.2.1.7.20"] = 2 // switched off
+	o["1.3.6.1.2.1.2.2.1.8.4"], o["1.3.6.1.2.1.2.2.1.8.7"] = 5, 7 // waiting for something, and nothing below it
+	o["1.3.6.1.2.1.2.2.1.7.20"] = 2                               // switched off
 	o["1.3.6.1.2.1.31.1.1.1.17.26"] = 2
 	return join(basics("switch-muster", "MUSTER 24-Port Gigabit Switch, Version 1.2.3", 78), o)
 }
@@ -297,6 +299,14 @@ func TestSNMPSynology(t *testing.T) {
 	if again := readSNMP(t, tg); again.Facts["started"] != f["started"] {
 		t.Errorf("started %v, then %v", f["started"], again.Facts["started"])
 	}
+	// nor is it one that the number has 32 bits and begins again after 497 days
+	o := synologyNAS()
+	tg.Now = pveNow.Add(488 * 24 * time.Hour)
+	o["1.3.6.1.2.1.25.1.1.0"] = snmptest.Ticks((500*24*3600*100 + 1<<32) % (1 << 32))
+	a.Set(o)
+	if again := readSNMP(t, tg); again.Facts["started"] != f["started"] {
+		t.Errorf("started %v, after 500 days %v", f["started"], again.Facts["started"])
+	}
 }
 
 func TestSNMPQnap(t *testing.T) {
@@ -397,6 +407,107 @@ func TestSNMPUPS(t *testing.T) {
 	})
 }
 
+// A UPS that tests or calibrates its battery runs on it, and nobody has to get up. A
+// battery that gives out is no test, whatever the device calls it.
+func TestSNMPBatteryTest(t *testing.T) {
+	const apc, ups = "1.3.6.1.4.1.318.1.1.1.", "1.3.6.1.2.1.33.1."
+	for name, tc := range map[string]struct {
+		device func() map[string]any
+		set    map[string]any
+		want   string
+	}{
+		"RFC 1628, a test":                {rfcUPS, map[string]any{ups + "4.1.0": 5, ups + "7.3.0": 5}, "test"},
+		"RFC 1628, after the test":        {rfcUPS, map[string]any{ups + "4.1.0": 5, ups + "7.3.0": 1}, "battery"},
+		"RFC 1628, the battery is empty":  {rfcUPS, map[string]any{ups + "4.1.0": 5, ups + "7.3.0": 5, ups + "2.1.0": 4}, "battery"},
+		"a test that found nothing to do": {rfcUPS, map[string]any{ups + "7.3.0": 5}, "mains"},
+		"APC, a self-test":                {apcUPS, map[string]any{apc + "4.1.1.0": 3, apc + "7.2.3.0": 4}, "test"},
+		"APC, a calibration":              {apcUPS, map[string]any{apc + "4.1.1.0": 3, apc + "7.2.6.0": 3}, "test"},
+		"APC, the reason is a test":       {apcUPS, map[string]any{apc + "4.1.1.0": 3, apc + "3.2.5.0": 9}, "test"},
+		"APC, a blackout":                 {apcUPS, map[string]any{apc + "4.1.1.0": 3, apc + "7.2.3.0": 1, apc + "7.2.6.0": 1, apc + "3.2.5.0": 4}, "battery"},
+		"APC, the battery runs low":       {apcUPS, map[string]any{apc + "4.1.1.0": 3, apc + "7.2.3.0": 4, apc + "2.1.1.0": 3}, "battery"},
+		"APC restarts":                    {apcUPS, map[string]any{apc + "4.1.1.0": 8, ups + "4.1.0": 1}, "unknown"},
+	} {
+		_, tg := startSNMP(t, join(tc.device(), tc.set))
+		rd := readSNMP(t, tg)
+		if u, _ := rd.Facts["ups"].(map[string]any); u["source"] != tc.want || (u["battery_since"] != nil) != (tc.want == "battery") {
+			t.Errorf("%s: %v", name, u)
+		}
+	}
+}
+
+// What a device was an hour ago it is now, even if its own part is missing in one
+// answer. Another device at the same address is another device.
+func TestSNMPKnownDevice(t *testing.T) {
+	without := func(o map[string]any, prefix string) map[string]any {
+		for k := range o {
+			if strings.HasPrefix(k, prefix) {
+				delete(o, k)
+			}
+		}
+		return o
+	}
+	unread := func(rd Reading, rule, key string) bool {
+		return rules.Unread(rules.Input{Kind: wire.ConnectorSNMP, Facts: rd.Facts, Now: pveNow}, rules.Finding{Rule: rule, Key: key})
+	}
+	a, tg := startSNMP(t, synologyNAS())
+	readSNMP(t, tg)
+	a.Set(without(synologyNAS(), "1.3.6.1.4.1.6574."))
+	tg.Now = tg.Now.Add(5 * time.Minute)
+	rd := readSNMP(t, tg)
+	if rd.Facts["kind"] != "nas" || rd.Facts["volumes"] != nil || len(found(rd)) != 0 {
+		t.Errorf("without its own part: %v, %v", rd.Facts, found(rd))
+	}
+	for rule, key := range map[string]string{"snmp.disk_failing": "Drive 3", "snmp.raid_degraded": "Storage Pool 1", "snmp.volume_full": "Volume 1", "snmp.hardware": "fan", "snmp.update": ""} {
+		if !unread(rd, rule, key) {
+			t.Errorf("%s was settled by nothing", rule)
+		}
+	}
+	// after a week it is what it says it is
+	tg.Now = tg.Now.Add(8 * 24 * time.Hour)
+	if rd = readSNMP(t, tg); rd.Facts["kind"] != "device" {
+		t.Errorf("after a week: %v", rd.Facts["kind"])
+	}
+	// a switch took its place, with another object ID
+	a.Set(synologyNAS())
+	readSNMP(t, tg)
+	other := switchObjects()
+	other["1.3.6.1.2.1.1.2.0"] = snmptest.OID("1.3.6.1.4.1.99999.1")
+	a.Set(other)
+	if rd = readSNMP(t, tg); rd.Facts["kind"] != "switch" || unread(rd, "snmp.disk_failing", "Drive 3") {
+		t.Errorf("a switch: %v", rd.Facts["kind"])
+	}
+
+	a, tg = startSNMP(t, apcUPS())
+	readSNMP(t, tg)
+	a.Set(without(without(apcUPS(), "1.3.6.1.4.1.318."), "1.3.6.1.2.1.33."))
+	if rd = readSNMP(t, tg); rd.Facts["kind"] != "ups" || fmt.Sprint(rd.Facts[unreadKey]) != "[ups]" || !unread(rd, "snmp.ups_battery", "") {
+		t.Errorf("a UPS that shows nothing: %v", rd.Facts)
+	}
+}
+
+// Of a list that is longer than what is shown, what is shown counts.
+func TestSNMPLongLists(t *testing.T) {
+	raid := map[string]map[int]any{}
+	for i := range 40 {
+		raid[fmt.Sprint(i)] = map[int]any{2: fmt.Sprintf("Volume %d", i+1), 3: 1, 4: snmptest.Counter(50), 5: snmptest.Counter(1000)}
+	}
+	_, tg := startSNMP(t, join(synologyNAS(), tableOf("1.3.6.1.4.1.6574.3.1.1", raid)))
+	rd := readSNMP(t, tg)
+	if len(rowsOf(rd.Facts, "volumes")) != snmpMaxVolumes || fmt.Sprint(rd.Facts[unreadKey]) != "[volumes+]" || !strings.Contains(fmt.Sprint(rd.Facts["problems"]), "volumes: 40, only") {
+		t.Errorf("%d volumes, %v, %v", len(rowsOf(rd.Facts, "volumes")), rd.Facts[unreadKey], rd.Facts["problems"])
+	}
+	fixed := snmptest.OID("1.3.6.1.2.1.25.2.1.4")
+	rows := map[string]map[int]any{"1": {2: fixed, 3: "/daten", 4: 4096, 5: 5000000, 6: 4900000}}
+	for i := range 600 {
+		rows[fmt.Sprint(i+2)] = map[int]any{2: fixed, 3: fmt.Sprintf("/snap/x%d", i), 4: 4096, 5: 5000000, 6: 5000000}
+	}
+	_, tg = startSNMP(t, join(basics("server-muster", "x", 76), tableOf("1.3.6.1.2.1.25.2.3.1", rows)))
+	rd = readSNMP(t, tg)
+	if v := rowsOf(rd.Facts, "volumes"); len(v) != 1 || v[0]["used_pct"] != 98.0 || fmt.Sprint(rd.Facts[unreadKey]) != "[volumes+]" {
+		t.Errorf("%v, %v", v, rd.Facts[unreadKey])
+	}
+}
+
 func TestSNMPPrinter(t *testing.T) {
 	_, tg := startSNMP(t, printerObjects())
 	rd := readSNMP(t, tg)
@@ -427,7 +538,7 @@ func TestSNMPSwitch(t *testing.T) {
 	if rd.Facts["kind"] != "switch" || rd.Facts["ports_total"] != 24.0 || rd.Facts["ports_up"] != 10.0 || len(ports) != 24 {
 		t.Fatalf("%v", rd.Facts)
 	}
-	for i, want := range map[int]string{0: "map[mbit:1000 name:gi1 up:true]", 2: "map[errors:4711 mbit:100 name:gi3 up:true]", 3: "map[name:gi4 up:false]", 19: "map[name:gi20 off:true up:false]", 23: "map[mbit:10000 name:gi24 up:true]"} {
+	for i, want := range map[int]string{0: "map[mbit:1000 name:gi1 up:true]", 2: "map[errors:4711 mbit:100 name:gi3 up:true]", 3: "map[name:gi4 unknown:true up:false]", 6: "map[name:gi7 up:false]", 7: "map[name:gi8 up:false]", 19: "map[name:gi20 off:true up:false]", 23: "map[mbit:10000 name:gi24 up:true]"} {
 		if got := fmt.Sprint(ports[i]); got != want {
 			t.Errorf("port %d: %s", i+1, got)
 		}
@@ -447,6 +558,7 @@ func TestSNMPStorage(t *testing.T) {
 		"1": vol("C:\\ Label:System  Serial Number 1a2b3c4d", 4096, 60000000, 58500000),
 		"2": vol("D:\\ Label:  Serial Number 5e6f7a8b", 4096, -1294967296, 200000000),         // too large for the number
 		"3": vol("/", 4096, 5000000, 1000000), "4": vol("/srv/daten", 4096, 5000000, 1000000), // the same, mounted twice
+		"9": {2: fixed, 3: "/srv/archiv", 4: 4096, 5: 7000000}, "10": {2: fixed, 3: "/srv/neu", 4: 4096, 6: 7000000}, // one number of the two
 		"5": vol("/snap/core/1", 4096, 9000000, 9000000), "6": vol("/rom", 1024, 2000, 2000), "7": vol("/run/lock", 4096, 9000000, 9000000),
 		"8": {2: snmptest.OID("1.3.6.1.2.1.25.2.1.2"), 3: "Physical Memory", 4: 65536, 5: 500000, 6: 499000}})))
 	rd := readSNMP(t, tg)
@@ -454,7 +566,7 @@ func TestSNMPStorage(t *testing.T) {
 	for _, v := range rowsOf(rd.Facts, "volumes") {
 		got = append(got, fmt.Sprint(v["name"], "|", v["size_gb"], "|", v["used_pct"]))
 	}
-	if want := []string{"C:\\|229|97", "D:\\|<nil>|<nil>", "/|19|20"}; !slices.Equal(got, want) {
+	if want := []string{"C:\\|229|97", "D:\\|<nil>|<nil>", "/|19|20", "/srv/archiv|<nil>|<nil>", "/srv/neu|<nil>|<nil>"}; !slices.Equal(got, want) {
 		t.Errorf("volumes: %q", got)
 	}
 	if f := found(rd); !slices.Equal(f, []string{"snmp.volume_full/C:\\"}) {
@@ -489,6 +601,30 @@ func TestSNMPLogins(t *testing.T) {
 		a.Change(func(a *snmptest.Agent) { a.SHA1, a.SilentOnWrongDigest = true, true })
 		if readSNMP(t, tg); tg.State["hash"] != "sha1" {
 			t.Errorf("remembered %v", tg.State)
+		}
+	})
+	t.Run("the method changes on a device that says nothing about it", func(t *testing.T) {
+		t.Parallel()
+		a, tg := startSNMP(t, basics("alt-muster", "x", 72))
+		readSNMP(t, tg)
+		a.Change(func(a *snmptest.Agent) { a.SHA1, a.SilentOnWrongDigest = true, true })
+		if _, err := read(tg); !errors.Is(err, snmp.ErrSilent) || errors.Is(err, ErrAuth) || tg.State["hash"] != "" {
+			t.Errorf("%v, remembered %v", err, tg.State)
+		}
+		if readSNMP(t, tg); tg.State["hash"] != "sha1" {
+			t.Errorf("remembered %v", tg.State)
+		}
+	})
+	t.Run("a device that is switched off", func(t *testing.T) {
+		t.Parallel()
+		for _, state := range []map[string]string{{}, {"hash": "sha256"}} {
+			a, tg := startSNMP(t, nil)
+			tg.State = state
+			a.Change(func(a *snmptest.Agent) { a.Tamper = func(byte, []byte) [][]byte { return nil } })
+			before := len(state)
+			if _, err := read(tg); !errors.Is(err, snmp.ErrSilent) || errors.Is(err, ErrAuth) || len(tg.State) != before {
+				t.Errorf("%v, remembered %v", err, tg.State)
+			}
 		}
 	})
 	for name, c := range map[string]struct {

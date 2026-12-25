@@ -37,9 +37,12 @@ func snmp(in Input) []Finding {
 	out = append(out, snmpHardware(f)...)
 	out = append(out, snmpUPS(in)...)
 	if text(f["update"]) == "available" {
-		version := text(f["version"])
+		version, has := text(f["version"]), ""
+		if version != "" {
+			has = "Installiert ist " + version + ". "
+		}
 		out = append(out, Finding{Rule: "snmp.update", Severity: Low, Title: strings.TrimSpace("Update für " + text(f["vendor"]) + " " + text(f["model"])),
-			Detail:   fmt.Sprintf("Installiert ist %s. Im Wartungsfenster einspielen, vorher die Sicherung prüfen.", orDash(version)),
+			Detail:   has + "Im Wartungsfenster einspielen, vorher die Sicherung prüfen.",
 			Evidence: map[string]any{"version": version, "model": text(f["model"])}})
 	}
 	if weak, _ := f["default_community"].(bool); weak {
@@ -77,8 +80,12 @@ func snmpDisks(f map[string]any) []Finding {
 		evidence := map[string]any{"disk": name, "model": model, "state": state, "detail": detail}
 		switch state {
 		case "failed":
-			out = append(out, Finding{Rule: "snmp.disk_failing", Key: name, Severity: High, Title: "Platte " + name + " ist ausgefallen",
-				Detail: says + "Tauschen, bevor eine zweite ausfällt.", Evidence: evidence})
+			title, do := "Platte "+name+" ist ausgefallen", "Tauschen, bevor eine zweite ausfällt."
+			if detail == "critical" { // it still works
+				title, do = "Platte "+name+" ist in kritischem Zustand", "Tauschen, bevor sie ausfällt."
+			}
+			out = append(out, Finding{Rule: "snmp.disk_failing", Key: name, Severity: High, Title: title,
+				Detail: says + do, Evidence: evidence})
 		case "warn":
 			out = append(out, Finding{Rule: "snmp.disk_failing", Key: name, Severity: Medium, Title: "Platte " + name + " ist auffällig",
 				Detail: says + "Ersatz bereitlegen und im Speicher-Manager des Geräts nachsehen.", Evidence: evidence})
@@ -87,16 +94,26 @@ func snmpDisks(f map[string]any) []Finding {
 	return out
 }
 
-// snmpRAID looks at the pools and at the volumes on them. A volume is mentioned only
-// when no pool says the same: it is one matter, and it is repaired at the pool.
+// snmpRAID looks at the pools and at the volumes on them. Which volume is on which pool
+// the device does not say. A volume without its reserve has it from a pool without its
+// reserve, so the pool is enough: it is one matter, and it is repaired there. A volume
+// can break down by itself; it goes without saying only when every pool is broken.
 func snmpRAID(f map[string]any) []Finding {
 	var out []Finding
-	said := map[string]bool{}
+	degraded, crashed, pools := 0, 0, list(f["pools"])
+	for _, p := range pools {
+		switch text(p["state"]) {
+		case "degraded":
+			degraded++
+		case "crashed":
+			crashed++
+		}
+	}
+	allCrashed := crashed > 0 && crashed == len(pools)
 	for _, part := range []string{"pools", "volumes"} {
-		states := map[string]bool{}
 		for _, p := range list(f[part]) {
 			name, state := orNamed(text(p["name"])), text(p["state"])
-			if said[state] || said["crashed"] && state == "degraded" {
+			if part == "volumes" && (allCrashed || state == "degraded" && degraded > 0) {
 				continue
 			}
 			evidence := map[string]any{"raid": name, "state": state, "detail": text(p["detail"]), "level": text(p["level"])}
@@ -106,18 +123,15 @@ func snmpRAID(f map[string]any) []Finding {
 					Detail: "Im Verbund fehlt eine Platte. Fällt noch eine aus, können die Daten weg sein. Defekte Platte tauschen und den Verbund reparieren.", Evidence: evidence})
 			case "crashed":
 				title := name + " ist ausgefallen"
-				if text(p["detail"]) == "read_only" {
+				switch text(p["detail"]) {
+				case "read_only":
 					title = name + " ist nur noch lesbar"
+				case "maybe_read_only":
+					title = name + " ist ausgefallen oder nur noch lesbar"
 				}
 				out = append(out, Finding{Rule: "snmp.raid_crashed", Key: name, Severity: High, Title: title,
 					Detail: "Nichts neu anlegen und nichts reparieren, bevor die Daten gesichert sind. Letzte Sicherung prüfen, dann den Support des Herstellers fragen.", Evidence: evidence})
-			default:
-				continue
 			}
-			states[state] = true
-		}
-		for s := range states {
-			said[s] = true
 		}
 	}
 	return out
@@ -161,9 +175,11 @@ func snmpUPS(in Input) []Finding {
 		out = append(out, Finding{Rule: "snmp.ups_load", Severity: Medium, Title: fmt.Sprintf("USV zu %d %% ausgelastet", int(load)),
 			Detail: "Kommt noch ein Gerät dazu, schaltet sie ab. Geräte umstecken oder eine größere USV nehmen.", Evidence: map[string]any{"load_pct": load}})
 	}
-	// one reading alone may have met a self-test or a flicker
-	since, known := parseTime(u["battery_since"])
-	if twice, _ := u["battery_twice"].(bool); text(u["source"]) == "battery" && (twice || known && in.Now.Sub(since) > SNMPUPSBatteryTime) {
+	// One reading alone may have met a flicker. How long it lasted counts from the reading:
+	// the server judges the same one again every minute, and it does not get worse by that.
+	since, _ := parseTime(u["battery_since"])
+	lasted, _ := number(u["battery_for_s"])
+	if twice, _ := u["battery_twice"].(bool); text(u["source"]) == "battery" && (twice || lasted > SNMPUPSBatteryTime.Seconds()) {
 		left := ""
 		if n, ok := number(u["minutes_left"]); ok {
 			left = fmt.Sprintf(" Der Akku reicht noch etwa %s.", plural(int(n), "Minute", "Minuten"))
@@ -172,59 +188,90 @@ func snmpUPS(in Input) []Finding {
 			Detail:   "Der Strom ist weg." + left + " Sicherung und Zuleitung prüfen und die Server rechtzeitig herunterfahren.",
 			Evidence: map[string]any{"since": stamp(since), "charge_pct": u["charge_pct"], "minutes_left": u["minutes_left"]}})
 	}
+	if text(u["source"]) == "off" {
+		out = append(out, Finding{Rule: "snmp.ups_off", Severity: High, Title: "USV gibt keinen Strom ab",
+			Detail:   "Ihr Ausgang ist aus. Was nur an ihr hängt, ist es auch. War der Akku leer, schaltet sie sich meist selbst wieder ein, sobald der Strom zurück ist.",
+			Evidence: map[string]any{"source": "off", "charge_pct": u["charge_pct"]}})
+	}
 	return out
 }
 
-// snmpUnread says whether a finding cannot be judged by this reading.
+// snmpUnread says whether a finding cannot be judged by this reading. A thing that is
+// named in it is judged by what it says there; of one that is not named nobody knows,
+// as long as its list may be incomplete.
 func snmpUnread(in Input, f Finding, missing map[string]bool) bool {
+	facts, nas, ups := in.Facts, snmpMayBe(in, "nas"), snmpMayBe(in, "ups")
+	named := func(part string) map[string]any {
+		for _, x := range list(facts[part]) {
+			if orNamed(text(x["name"])) == f.Key {
+				return x
+			}
+		}
+		return nil
+	}
+	gone := func(parts ...string) bool { // nothing is listed at all, or not everything
+		empty := true
+		for _, part := range parts {
+			empty = empty && len(list(facts[part])) == 0
+		}
+		return empty && nas
+	}
 	switch f.Rule {
 	case "snmp.default_community":
 		return false
 	case "snmp.update":
-		return missing["system"] || snmpNothing(in) || text(in.Facts["update"]) == "unknown"
-	}
-	if snmpNothing(in) {
-		return true
-	}
-	// a thing that is there and does not say how it is
-	silent := func(part string, silent func(map[string]any) bool) bool {
-		for _, x := range list(in.Facts[part]) {
-			if orNamed(text(x["name"])) == f.Key && silent(x) {
-				return true
+		said := text(facts["update"])
+		return said == "unknown" || said == "" && nas && text(facts["vendor"]) != "QNAP"
+	case "snmp.disk_failing":
+		if d := named("disks"); d != nil {
+			return missing["disks"] || text(d["state"]) == "unknown"
+		}
+		return missing["disks"] || missing["disks+"] || gone("disks")
+	case "snmp.raid_degraded", "snmp.raid_crashed":
+		for _, part := range []string{"pools", "volumes"} {
+			if p := named(part); p != nil {
+				return missing["raid"] || text(p["state"]) == "unknown"
 			}
 		}
-		return false
-	}
-	noState := func(x map[string]any) bool { return text(x["state"]) == "unknown" }
-	switch f.Rule {
-	case "snmp.disk_failing":
-		return missing["disks"] || silent("disks", noState)
-	case "snmp.raid_degraded", "snmp.raid_crashed":
-		return missing["raid"] || silent("pools", noState) || silent("volumes", noState)
+		return missing["raid"] || missing["raid+"] || missing["volumes+"] || gone("pools", "volumes")
 	case "snmp.volume_full":
-		return missing["raid"] || missing["volumes"] || silent("volumes", func(x map[string]any) bool { _, ok := number(x["used_pct"]); return !ok })
+		if v := named("volumes"); v != nil {
+			_, said := number(v["used_pct"])
+			return !said
+		}
+		return missing["raid"] || missing["raid+"] || missing["volumes"] || missing["volumes+"] || gone("volumes")
 	case "snmp.hardware":
-		return missing["system"]
+		parts, _ := facts["hardware"].(map[string]any)
+		return text(parts[f.Key]) == "" && nas
 	}
-	u, _ := in.Facts["ups"].(map[string]any)
-	if missing["ups"] || u == nil {
-		return missing["ups"]
+	u, _ := facts["ups"].(map[string]any)
+	if u == nil {
+		return missing["ups"] || ups
 	}
+	source, battery := text(u["source"]), text(u["battery"])
 	switch f.Rule {
 	case "snmp.ups_battery":
 		_, said := u["replace"].(bool)
-		return !said && text(u["battery"]) == ""
+		worn, _ := f.Evidence["replace"].(bool)
+		was := text(f.Evidence["battery"])
+		return missing["ups"] || worn && !said || (was == "fault" || was == "missing") && battery == "" || !said && battery == ""
 	case "snmp.ups_load":
 		_, said := number(u["load_pct"])
 		return !said
+	case "snmp.ups_off":
+		return source == "unknown"
 	case "snmp.ups_on_battery":
-		return text(u["source"]) == "unknown"
+		// Still so, and only this reading says it for the first time; or the battery gave
+		// out, and that is not the end of it.
+		return source == "unknown" || source == "battery" || source == "off"
 	}
 	return false
 }
 
-// snmpNothing says that the device answered and showed nothing of what it is: a card
-// that has just started, or a login whose view was cut down. Nothing is gone by that.
-func snmpNothing(in Input) bool {
-	return text(in.Facts["kind"]) == "device" && in.Facts["volumes"] == nil
+// snmpMayBe says whether the device is of this kind, or did not say this time what it is:
+// a card that has just started, or a login whose view was cut down. Nothing is gone by
+// that. A device that clearly is something else has no disks and no battery any more.
+func snmpMayBe(in Input, kind string) bool {
+	is := text(in.Facts["kind"])
+	return is == kind || is == "device" || is == ""
 }

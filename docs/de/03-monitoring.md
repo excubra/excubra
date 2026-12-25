@@ -172,7 +172,7 @@ Seite des Geräts **Konnektor → Verbinden → SNMP**. Was es ist, sagt das Ger
 
 - eine Platte, die ausgefallen ist oder nachlässt, und ein RAID ohne volle Reserve,
 - ein Volume, das zu 90 % voll ist,
-- eine USV, die auf Akku läuft, überlastet ist oder einen neuen Akku braucht,
+- eine USV, die auf Akku läuft, keinen Strom mehr abgibt, überlastet ist oder einen neuen Akku braucht,
 - Netzteil, Lüfter, Hitze und ein Update bei einem NAS von Synology.
 
 Toner, Papier und Ports ohne Kabel zeigt es nur an. Kann ein Gerät kein v3 mit AES, bleibt SNMP v2c. Dort

@@ -165,7 +165,7 @@ a user that may only read, with SHA and AES and two different passwords. Then, o
 
 - a disk that failed or is wearing out, and a RAID without its full reserve,
 - a volume that is 90 % full,
-- a UPS that runs on its battery, is overloaded or needs a new battery,
+- a UPS that runs on its battery, gives no power any more, is overloaded or needs a new battery,
 - power supply, fans, heat and an update for a NAS made by Synology.
 
 Toner, paper and ports without a cable are only shown. If a device does not know v3 with AES, SNMP v2c

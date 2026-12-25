@@ -45,6 +45,8 @@ type Agent struct {
 	Tamper func(kind byte, answer []byte) [][]byte
 	// Error lets a question fail with this status, by its kind and number of objects.
 	Error func(kind byte, objects int) int
+	// Broken are objects that end every GET they are part of with an error (genErr).
+	Broken []string
 
 	conn *net.UDPConn
 	mu   sync.Mutex
@@ -285,6 +287,11 @@ func (a *Agent) reply(raw []byte) (byte, []byte) {
 	if a.Error != nil {
 		if status := a.Error(kind, len(asked)); status != 0 {
 			return kind, put(0xA2, put(2, id), encode(status), encode(1), put(0x30))
+		}
+	}
+	for _, o := range asked {
+		if kind == 0xA0 && slices.ContainsFunc(a.Broken, func(b string) bool { return slices.Equal(parts(b), o) }) {
+			return kind, put(0xA2, put(2, id), encode(5), encode(1), put(0x30))
 		}
 	}
 	var out [][]byte

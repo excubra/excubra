@@ -50,7 +50,8 @@ does not show one.
 | methods | HMAC-SHA-256 or HMAC-SHA-1, AES-128-CFB | none |
 
 Which of the two hashes a device knows, few people can say. The box tries SHA-256, then
-SHA-1, and remembers what worked. MD5, DES and an exchange without encryption are not in
+SHA-1, and remembers what worked, until the device says nothing to it any more. A device
+that does not even say who it is counts as silent, not as a wrong login. MD5, DES and an exchange without encryption are not in
 the code. A device that knows nothing better is read with version 2c, and then the
 console says „unverschlüsselt“. That is the more honest word for it: a DES exchange
 looks safe and is not.
@@ -81,10 +82,21 @@ UDP answers can be forged by anybody in the network, so an answer counts only if
 | facts | 28 KiB; ports go first, then supplies, volumes, disks, pools |
 | the whole read | 25 of the 30 seconds a connector has |
 
-A list that was cut says so and counts as not read in full. After a silence nothing more
-is asked in that read. What did not come is named, and no finding closes because of it
-(ADR-0015 §8). A device that answers and shows nothing of what it is, as a card does that
-has just started, settles nothing either.
+After a silence nothing more is asked in that read, with one exception: a device that
+says nothing to a question for many rows is asked for one row, and if it answers that it
+is read row by row from then on. One object a device stumbles over takes nothing else
+with it.
+
+What did not come is named, and no finding closes because of it (ADR-0015 §8):
+
+- Of a list that was cut, what is shown is complete and is judged. Of what is not shown,
+  nobody knows whether it is gone.
+- A value that is missing on a thing that is there settles nothing about that value.
+- A device that was a NAS or a UPS within the last week, and does not say so this time, is
+  still one, and its parts count as not read. A device with another object ID is another
+  device.
+- A device that shows nothing of what it is, as a card does that has just started, settles
+  nothing either.
 
 ### 5. What is read
 
@@ -109,7 +121,13 @@ users that are logged in to a NAS.
 A number a document does not explain stays „unbekannt“, and no rule concludes anything
 from it. That is so for QNAP's sign that an update is there. A printer that says „some
 left“ (−3) or nothing (−1, −2) shows no percentage. For a box of waste toner the number is
-the room that is left.
+the room that is left. Of a port whose state is anything but up or down, the console says
+„unbekannt“ and not that nothing is plugged in.
+
+**A UPS that tests or calibrates its battery** says "battery" as its source, and only
+another number says why: the result of the test in RFC 1628, in APC's own table that of
+the test, of the calibration, and the reason for the last change to the battery. Then the
+source is "test", and no rule fires, unless the battery gives out.
 
 ### 6. Rules
 
@@ -122,13 +140,17 @@ Deterministic, in `internal/server/rules/snmp.go`, each tested by table:
 | `snmp.raid_crashed` | high | the array is gone or can only be read |
 | `snmp.volume_full` | medium ≥ 90 %, high ≥ 97 % | a volume is filling up |
 | `snmp.hardware` | medium | system partition, power supply, fan, processor fan, heat |
-| `snmp.ups_on_battery` | high | the power is gone: in two readings in a row, or for more than 5 minutes |
+| `snmp.ups_on_battery` | high | the power is gone: in two readings in a row, or for more than 5 minutes when it was read |
+| `snmp.ups_off` | high | the output of the UPS is off: what hangs on it alone is, too |
 | `snmp.ups_battery` | medium | the battery wants to be replaced, or is missing |
 | `snmp.ups_load` | medium > 90 % | the UPS is nearly overloaded |
 | `snmp.update` | low | an update for the device (Synology) |
 | `snmp.default_community` | medium | the device answers to `public` or `private` |
 
-A volume repeats what is wrong with its pool, and is then not mentioned a second time.
+A volume without its reserve repeats what is wrong with its pool, and is then not mentioned
+a second time. Which volume is on which pool the device does not say; one that broke down
+is left out only if every pool did. How long a UPS has been on its battery counts from the
+reading: the server judges the same one again with every heartbeat.
 Of the community the box reports only *that* it is one of the two words, never the word.
 
 **Shown, and no finding:** a port without a cable, errors on a port, an empty toner, a
@@ -164,6 +186,7 @@ Highest temperature, fullest volume, charge and load of the UPS go into the char
 - A box with an older agent answers `unknown connector kind "snmp"` until it is updated.
 - A device that has only MD5 or DES can be read with version 2c alone. Some models of
   QNAP seem to be among them.
+- A UPS that is switched off on purpose is a high finding until somebody acknowledges it.
 - The first read of a device that knows only SHA-1, and answers nothing to a wrong hash,
   takes nine seconds longer. After a restart of the agent the box tries again.
 - A failed power supply in a NAS with two is medium, not high: it still runs.

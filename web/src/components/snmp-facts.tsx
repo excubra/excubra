@@ -16,9 +16,9 @@ import { cn } from "@/lib/utils"
 type Disk = { name: string; model?: string; size_gb?: number; state: string; detail?: string; temp_c?: number; role?: string; life_pct?: number }
 type Pool = { name: string; level?: string; state: string; detail?: string }
 type Volume = { name: string; size_gb?: number; used_pct?: number; state?: string; detail?: string }
-type Ups = { source: string; battery_since?: string; battery_twice?: boolean; battery?: string; replace?: boolean; charge_pct?: number; minutes_left?: number; load_pct?: number; temp_c?: number }
+type Ups = { source: string; battery_since?: string; battery?: string; replace?: boolean; charge_pct?: number; minutes_left?: number; load_pct?: number; temp_c?: number }
 type Supply = { name: string; kind: string; color?: string; pct?: number; some?: boolean }
-type Port = { name: string; up: boolean; off?: boolean; mbit?: number; errors?: number }
+type Port = { name: string; up: boolean; off?: boolean; unknown?: boolean; mbit?: number; errors?: number }
 type Facts = {
   kind?: string; vendor?: string; model?: string; version?: string; update?: string; name?: string; description?: string; object_id?: string; started?: string
   security?: string; default_community?: boolean; temp_c?: number; hardware?: Record<string, string>
@@ -98,7 +98,7 @@ function RaidState({ s }: { s: { state?: string; detail?: string } }) {
     case "ok": return <StateBadge cls="ok" label={s.detail === "locked" ? "gesperrt" : "in Ordnung"} />
     case "busy": return <Badge variant="outline" className={AMBER_BADGE}>{BUSY[s.detail ?? ""] ?? "arbeitet"}</Badge>
     case "degraded": return <StateBadge cls="bad" label="ohne volle Reserve" />
-    case "crashed": return <StateBadge cls="bad" label={s.detail === "read_only" ? "nur lesbar" : "ausgefallen"} />
+    case "crashed": return <StateBadge cls="bad" label={s.detail === "read_only" ? "nur lesbar" : s.detail === "maybe_read_only" ? "ausgefallen oder nur lesbar" : "ausgefallen"} />
     default: return <StateBadge cls="unknown" label={s.detail === "abnormal" ? "auffällig" : s.detail || "unbekannt"} />
   }
 }
@@ -127,7 +127,7 @@ function Battery({ u, now }: { u: Ups; now: number }) {
   const fill = on ? "bg-destructive" : worn || low ? "bg-amber-500" : "bg-primary"
   const source: Record<string, ReactNode> = {
     mains: <StateBadge cls="ok" label="am Netz" />, battery: <Badge variant="outline" className={RED_BADGE}><Zap className="size-3" />auf Akku{u.battery_since && ` seit ${span(u.battery_since, now)}`}</Badge>,
-    bypass: <Badge variant="outline" className={AMBER_BADGE}>Bypass, ohne Schutz</Badge>, off: <Badge variant="outline" className={AMBER_BADGE}>Ausgang aus</Badge>, test: <Badge variant="outline">Selbsttest</Badge>,
+    bypass: <Badge variant="outline" className={AMBER_BADGE}>Bypass, ohne Schutz</Badge>, off: <Badge variant="outline" className={RED_BADGE}>Ausgang aus</Badge>, test: <Badge variant="outline">Selbsttest</Badge>,
   }
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-4 rounded-xl border p-4">
@@ -174,7 +174,7 @@ function SupplyTile({ s }: { s: Supply }) {
   )
 }
 
-const portWord = (p: Port) => (p.up ? speed(p.mbit) || "verbunden" : p.off ? "abgeschaltet" : "nichts angesteckt")
+const portWord = (p: Port) => (p.up ? speed(p.mbit) || "verbunden" : p.off ? "abgeschaltet" : p.unknown ? "unbekannt" : "nichts angesteckt")
 
 /** A port as a square with its number: green is connected, paler is slower than a gigabit. */
 function PortSquare({ p }: { p: Port }) {
@@ -182,7 +182,7 @@ function PortSquare({ p }: { p: Port }) {
   const says = [p.name, portWord(p), p.errors && count(p.errors, "Fehler", "Fehler")].filter(Boolean).join(", ")
   return (
     <li role="img" aria-label={says} title={says}
-      className={cn("grid size-7 place-items-center rounded-[5px] font-mono text-[10px]", p.up ? (slow ? "bg-primary/35 text-foreground" : "bg-primary text-primary-foreground") : p.off ? "border border-dashed text-muted-foreground/60" : "bg-muted text-muted-foreground")}>
+      className={cn("grid size-7 place-items-center rounded-[5px] font-mono text-[10px]", p.up ? (slow ? "bg-primary/35 text-foreground" : "bg-primary text-primary-foreground") : p.off || p.unknown ? "border border-dashed text-muted-foreground/60" : "bg-muted text-muted-foreground")}>
       {/(\d{1,3})\D*$/.exec(p.name)?.[1] ?? p.name.slice(0, 2)}
     </li>
   )
@@ -192,7 +192,7 @@ function PortSquare({ p }: { p: Port }) {
 function PortChip({ p }: { p: Port }) {
   return (
     <li className={cn("inline-flex items-center gap-2 rounded-lg border px-2 py-1 text-xs", !p.up && "text-muted-foreground")}>
-      <span aria-hidden className={cn("size-3 rounded-[3px]", p.up ? "bg-primary" : p.off ? "border border-dashed border-muted-foreground/60" : "bg-muted-foreground/30")} />
+      <span aria-hidden className={cn("size-3 rounded-[3px]", p.up ? "bg-primary" : p.off || p.unknown ? "border border-dashed border-muted-foreground/60" : "bg-muted-foreground/30")} />
       <span className="font-mono wrap-anywhere">{p.name}</span><span className="text-muted-foreground">{portWord(p)}{!!p.errors && `, ${num(p.errors)} Fehler`}</span>
     </li>
   )

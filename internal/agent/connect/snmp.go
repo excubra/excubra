@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,9 +42,11 @@ const (
 	snmpFactsBudget = 28 << 10
 
 	snmpReserve   = 5 * time.Second
-	snmpSameStart = 5 * time.Minute // how far the clocks of box and device may drift without a restart
-	snmpMinVolume = 1 << 30         // smaller ones are parts of the device's own system
-	snmpMinPass   = 8               // RFC 3414 §11.2
+	snmpSameStart = 5 * time.Minute             // how far the clocks of box and device may drift without a restart
+	snmpUpTurns   = 10 * time.Millisecond << 32 // after 497 days the number for it begins again
+	snmpKnownFor  = 7 * 24 * time.Hour          // that a device was seen to be a NAS or a UPS counts this long
+	snmpMinVolume = 1 << 30                     // smaller ones are parts of the device's own system
+	snmpMinPass   = 8                           // RFC 3414 §11.2
 )
 
 // What every device says about itself, and one object of every kind of device the
@@ -96,34 +99,49 @@ func (snmpDevice) Read(ctx context.Context, t Target) (Reading, error) {
 	if err != nil {
 		return Reading{}, err
 	}
-	defer func() { _ = c.Close() }()
+	defer func() {
+		_ = c.Close()
+		if n := c.Rows(); n > 0 {
+			state["rows"] = strconv.Itoa(n)
+		}
+	}()
 	if !slices.ContainsFunc(got, snmp.Value.Exists) {
 		return Reading{}, errors.New("the device answers and shows nothing: give the login a view of the whole tree (1.3.6.1), read only")
 	}
 
 	r := &snmpReading{ctx: ctx, c: c, state: state, now: now, facts: map[string]any{}, metrics: map[string]float64{}}
 	r.system(cfg, got)
-	model, services := "", int64(0)
+	services := int64(0)
 	if n, ok := got[4].Int(); ok {
 		services = n
 	}
-	nas := false
+	// A device that was a NAS an hour ago is one now, whatever its answer leaves out.
+	synology, qnap := r.known("synology", got[6]), r.known("qnap", got[7])
+	nas := true
 	switch {
-	case got[6].Exists():
-		nas, model = true, snmpText(got[6], snmpNameLen)
+	case synology && !got[7].Exists():
+		r.text("model", snmpText(got[6], snmpNameLen))
 		r.synology()
-	case got[7].Exists():
-		nas, model = true, snmpText(got[7], snmpNameLen)
+	case qnap:
+		r.text("model", snmpText(got[7], snmpNameLen))
 		r.qnap()
+	default:
+		nas = false
 	}
-	r.text("model", model)
-	ups := got[8].Exists() || got[9].Exists()
+	apc, rfc := r.known("apc", got[8]), r.known("ups", got[9])
+	ups := apc || rfc
 	if ups {
+		if apc != got[8].Exists() || rfc != got[9].Exists() {
+			r.miss("ups", errNotThisTime)
+		}
 		r.ups(got[8], got[9])
 	}
-	printer := r.printer()
-	if r.facts["volumes"] == nil && !slices.Contains(r.unread, "raid") {
-		r.storage(nas)
+	printer := false
+	if !ups || nas { // the card of a UPS has neither, and the questions cost time
+		printer = r.printer()
+		if r.facts["volumes"] == nil && !slices.Contains(r.unread, "raid") {
+			r.storage(nas)
+		}
 	}
 	ports := r.ports()
 	switch {
@@ -181,15 +199,36 @@ func snmpAddress(raw string) (string, error) {
 	return net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "161")), nil
 }
 
+// known says whether the device is of this kind: it shows the object of it, or did so
+// within the last days and still calls itself the same.
+func (r *snmpReading) known(kind string, v snmp.Value) bool {
+	key := "is:" + kind
+	id, _ := r.facts["object_id"].(string)
+	if v.Exists() {
+		r.state[key] = r.now.UTC().Format(time.RFC3339) + " " + id
+		return true
+	}
+	at, was, _ := strings.Cut(r.state[key], " ")
+	seen, err := time.Parse(time.RFC3339, at)
+	if err != nil || r.now.Sub(seen) > snmpKnownFor || id != "" && was != id {
+		delete(r.state, key)
+		return false
+	}
+	return true
+}
+
 // snmpOpen starts the conversation and asks the first question. Which of the two
 // methods the user of version 3 has, nobody needs to know: the device says when it is
 // the other one, and what worked is tried first the next time.
 func snmpOpen(ctx context.Context, cfg snmp.Config, state map[string]string, first []snmp.OID) (*snmp.Client, []snmp.Value, error) {
+	cfg.Rows, _ = strconv.Atoi(state["rows"])
+	there := false // it said who it is: whatever follows is about the login
 	open := func() (*snmp.Client, []snmp.Value, error) {
 		c, err := snmp.Dial(ctx, cfg)
 		if err != nil {
 			return nil, nil, fmt.Errorf("no way in: %w", err)
 		}
+		there = true
 		got, err := c.Get(ctx, first...)
 		if err != nil {
 			_ = c.Close()
@@ -211,7 +250,7 @@ func snmpOpen(ctx context.Context, cfg snmp.Config, state map[string]string, fir
 	}
 	mute, silent := false, 0
 	for _, h := range methods {
-		cfg.Hash = h
+		cfg.Hash, there = h, false
 		c, got, err := open()
 		switch {
 		case err == nil:
@@ -221,11 +260,16 @@ func snmpOpen(ctx context.Context, cfg snmp.Config, state map[string]string, fir
 			// the other method, or the wrong password
 		case errors.Is(err, snmp.ErrKey):
 			mute = true
-		case errors.Is(err, snmp.ErrSilent) && h != known && ctx.Err() == nil:
+		case errors.Is(err, snmp.ErrSilent) && there && h != known && ctx.Err() == nil:
 			// it said who it is, and nothing to a signed question
 			mute = true
 			silent++
 		default:
+			if there && errors.Is(err, snmp.ErrSilent) {
+				// what worked is worth nothing now: the user may have been set up anew, and
+				// the next read tries both
+				delete(state, "hash")
+			}
 			return nil, nil, snmpRefused(err)
 		}
 		if h == known && mute {
@@ -302,9 +346,18 @@ type snmpRow struct {
 
 func (row snmpRow) int(col uint32) (int64, bool) { return row.col[col].Int() }
 
+// more says that a list is longer than what is shown of it. What is shown is complete
+// and can be judged; of what is not in it nobody knows whether it is gone.
+func (r *snmpReading) more(part, why string) {
+	r.unread = append(r.unread, part+snmpMore)
+	r.problems = append(r.problems, part+": "+why)
+}
+
+const snmpMore = "+" // behind the name of a part: internal/server/rules/snmp.go knows it
+
 // table reads the columns of a table, the first of which decides what rows there are.
-// A column that does not come, or a table longer than the bound, leaves the part
-// unread: what came is shown, and nothing is concluded from what did not.
+// A column that does not come leaves the part unread: what came is shown, and nothing
+// is concluded from what did not. Of a table longer than the bound the first rows count.
 func (r *snmpReading) table(part, entry string, columns ...uint32) []snmpRow {
 	var rows []snmpRow
 	at := map[string]int{}
@@ -330,8 +383,11 @@ func (r *snmpReading) table(part, entry string, columns ...uint32) []snmpRow {
 			}
 			rows[n].col[col] = b.Value
 		}
-		if err == nil && cut {
-			err = fmt.Errorf("only the first %d rows were read", len(found))
+		switch {
+		case err == nil && cut && len(found) < snmpMaxRows:
+			err = errors.New("the device lost its way in the table")
+		case err == nil && cut && i == 0:
+			r.more(part, fmt.Sprintf("only the first %d rows were read", len(found)))
 		}
 		if err != nil {
 			r.miss(part, err)
@@ -420,8 +476,11 @@ func (r *snmpReading) system(cfg snmp.Config, got []snmp.Value) {
 	}
 	if ok && up >= 0 {
 		start := r.now.Add(-time.Duration(up) * 10 * time.Millisecond).UTC().Truncate(time.Minute)
-		if was, err := time.Parse(time.RFC3339, r.state["started"]); err == nil && start.Sub(was).Abs() < snmpSameStart {
-			start = was
+		if was, err := time.Parse(time.RFC3339, r.state["started"]); err == nil {
+			off := start.Sub(was) % snmpUpTurns
+			if min(off.Abs(), snmpUpTurns-off.Abs()) < snmpSameStart {
+				start = was
+			}
 		}
 		r.state["started"] = start.Format(time.RFC3339)
 		r.facts["started"] = r.state["started"]
@@ -452,7 +511,7 @@ func (r *snmpReading) volumes(list []snmpVolume) {
 		return
 	}
 	if len(list) > snmpMaxVolumes {
-		r.miss("volumes", fmt.Errorf("%d, only the first %d are listed", len(list), snmpMaxVolumes))
+		r.more("volumes", fmt.Sprintf("%d, only the first %d are listed", len(list), snmpMaxVolumes))
 		list = list[:snmpMaxVolumes]
 	}
 	snmpNamed(list, func(v *snmpVolume) *string { return &v.Name }, "Volume")
@@ -492,9 +551,9 @@ func (r *snmpReading) storage(nas bool) {
 		}
 		// The numbers have 31 bits. A device with a larger volume writes a negative one
 		// or the wrong one; a negative one is shown without how full it is.
-		size, _ := row.int(5)
-		used, _ := row.int(6)
-		if size >= 0 && float64(size)*float64(unit) < snmpMinVolume {
+		size, okSize := row.int(5)
+		used, okUsed := row.int(6)
+		if okSize && size >= 0 && float64(size)*float64(unit) < snmpMinVolume {
 			continue
 		}
 		if key := [2]int64{size * unit, used * unit}; size > 0 && seen[key] {
@@ -503,7 +562,9 @@ func (r *snmpReading) storage(nas bool) {
 			seen[key] = true
 		}
 		v := snmpVolume{Name: observed.Text(snmpWindows.ReplaceAllString(name, ""), snmpNameLen)}
-		v.fill(float64(size), float64(used), float64(unit))
+		if okSize && okUsed {
+			v.fill(float64(size), float64(used), float64(unit))
+		}
 		list = append(list, v)
 	}
 	r.volumes(list)
@@ -511,11 +572,12 @@ func (r *snmpReading) storage(nas bool) {
 
 // snmpPort is a network port of the device.
 type snmpPort struct {
-	Name   string `json:"name"`
-	Up     bool   `json:"up"`
-	Off    bool   `json:"off,omitempty"` // switched off on purpose
-	Mbit   int64  `json:"mbit,omitempty"`
-	Errors int64  `json:"errors,omitempty"` // in both directions, since it counts
+	Name    string `json:"name"`
+	Up      bool   `json:"up"`
+	Off     bool   `json:"off,omitempty"`     // switched off on purpose
+	Unknown bool   `json:"unknown,omitempty"` // it does not say whether something is plugged in
+	Mbit    int64  `json:"mbit,omitempty"`
+	Errors  int64  `json:"errors,omitempty"` // in both directions, since it counts
 }
 
 // Ports a cable or the air goes to: Ethernet with its two older numbers, and WLAN.
@@ -540,15 +602,18 @@ func (r *snmpReading) ports() int {
 		if plug, ok := x.int(17); !snmpPortTypes[kind] || ok && plug == 2 || snmpVirtual.MatchString(p.Name) || snmpVirtual.MatchString(snmpText(row.col[2], snmpNameLen)) {
 			continue // ifConnectorPresent says that no cable goes there
 		}
-		if oper, _ := row.int(8); oper == 1 {
+		admin, _ := row.int(7)
+		p.Off = admin == 2
+		switch oper, _ := row.int(8); oper {
+		case 1:
 			p.Up = true
 			if p.Mbit, _ = x.int(15); p.Mbit <= 0 {
 				bits, _ := row.int(5)
 				p.Mbit = max(bits/1_000_000, 0)
 			}
-		}
-		if admin, _ := row.int(7); admin == 2 {
-			p.Off = true
+		case 2, 6, 7: // down, nothing in the slot, down because of what is below
+		default:
+			p.Unknown = !p.Off
 		}
 		for _, col := range []uint32{14, 20} {
 			if n, _ := row.int(col); n > 0 {
@@ -604,7 +669,7 @@ func snmpShorten[T any](r *snmpReading, key, part string) bool {
 		return false
 	}
 	r.facts[key] = list[:len(list)*3/4]
-	r.unread = append(r.unread, part)
+	r.unread = append(r.unread, part+snmpMore)
 	r.facts["cut"] = true
 	return true
 }

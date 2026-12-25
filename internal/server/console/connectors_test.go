@@ -122,6 +122,14 @@ func TestConnectorLifecycle(t *testing.T) {
 		t.Fatalf("overview lacks the failed connector: %s", body)
 	}
 
+	// an address that is none is said, and changes nothing
+	if status, body := f.postJSON("/api/connectors/"+conID+"/secret", url.Values{"url": {"snmp://192.0.2.1"}, "interval_s": {"900"}}, f.csrf); status == 200 || !strings.Contains(body, "https://host") {
+		t.Fatalf("a bad address: %d %s", status, body)
+	}
+	if c, _ := f.st.Connector(ctx, conID); c.IntervalS == 900 {
+		t.Fatal("half of a refused change was saved")
+	}
+
 	// a box before 0.21 bootstrapped its own token: the admin credential is replaced, audited
 	hb.Connectors = []wire.ConnectorReport{{ID: conID, DeviceID: dev.ID, Kind: "fortigate", OK: true, CollectedAt: now, TokenSealed: strings.Repeat("T", 100)}}
 	_, err = f.eng.Heartbeat(ctx, box, hb)

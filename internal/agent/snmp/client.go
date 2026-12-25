@@ -56,16 +56,20 @@ type Config struct {
 	Hash                             Hash
 	// Version 2c, if there is no user.
 	Community string
+	// Rows is how many rows to ask for at once, if it is known what the device manages.
+	Rows int
 }
 
 // Client talks to one device. It is not for use by several goroutines at once.
 type Client struct {
-	cfg  Config
-	conn net.Conn
-	eng  engine
-	salt uint64
-	bulk int // rows the device manages in one answer
-	buf  []byte
+	cfg   Config
+	conn  net.Conn
+	eng   engine
+	salt  uint64
+	bulk  int // rows asked for at once
+	good  int // rows the device did manage at once
+	tries int
+	buf   []byte
 }
 
 // Dial prepares a conversation. With version 3 it asks the device who it is; whether
@@ -76,7 +80,7 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{cfg: cfg, conn: conn, salt: randomUint64(), bulk: bulkSize, buf: make([]byte, maxPacket+1)}
+	c := &Client{cfg: cfg, conn: conn, salt: randomUint64(), bulk: rowsAtOnce(cfg.Rows), tries: tries, buf: make([]byte, maxPacket+1)}
 	if cfg.User == "" {
 		return c, nil
 	}
@@ -86,6 +90,17 @@ func Dial(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	return c, nil
 }
+
+func rowsAtOnce(known int) int {
+	if known < 1 || known > bulkSize {
+		return bulkSize
+	}
+	return known
+}
+
+// Rows is what the device turned out to manage at once, for the next conversation; 0 if
+// nobody asked it for rows, or it said nothing.
+func (c *Client) Rows() int { return c.good }
 
 // Close ends the conversation.
 func (c *Client) Close() error { return c.conn.Close() }
@@ -243,7 +258,7 @@ func (c *Client) report(p pdu, sec securityParams) (pdu, error) {
 func (c *Client) exchange(ctx context.Context, build func(id int32) ([]byte, error), open func(raw []byte, ids []int32) (pdu, error)) (pdu, error) {
 	var ids []int32 // an answer to an earlier try is an answer
 	var heard error // the last thing that came and did not count
-	for try := range tries {
+	for try := range c.tries {
 		id := randomID()
 		ids = append(ids, id)
 		msg, err := build(id)
@@ -314,10 +329,21 @@ func statusError(status int) error {
 }
 
 // Get asks for objects and returns what they hold, in the same order. What the device
-// does not have is a Value that does not exist, and no error.
+// does not have is a Value that does not exist, and no error. Neither is one object it
+// stumbles over, as long as it says something to another: a sensor that is broken does
+// not take the rest of the answer with it.
 func (c *Client) Get(ctx context.Context, oids ...OID) ([]Value, error) {
+	var stumbled error
+	out, err := c.get(ctx, oids, &stumbled)
+	if err == nil && stumbled != nil && !slices.ContainsFunc(out, Value.Exists) {
+		return nil, stumbled
+	}
+	return out, err
+}
+
+func (c *Client) get(ctx context.Context, oids []OID, stumbled *error) ([]Value, error) {
 	if len(oids) > maxPerAsk {
-		return c.halves(ctx, oids)
+		return c.halves(ctx, oids, stumbled)
 	}
 	q := pdu{kind: pduGet}
 	for _, o := range oids {
@@ -330,13 +356,16 @@ func (c *Client) Get(ctx context.Context, oids ...OID) ([]Value, error) {
 	if a.status != 0 {
 		// One object is too much for the answer, or unknown to a device that still says
 		// so for the whole question: the others are asked apart from it.
-		if len(oids) > 1 && a.status != statusAuthorization {
-			return c.halves(ctx, oids)
+		if a.status == statusAuthorization {
+			return nil, statusError(a.status)
 		}
-		if a.status == statusNoSuchName {
-			return make([]Value, len(oids)), nil
+		if len(oids) > 1 {
+			return c.halves(ctx, oids, stumbled)
 		}
-		return nil, statusError(a.status)
+		if a.status != statusNoSuchName {
+			*stumbled = statusError(a.status)
+		}
+		return make([]Value, len(oids)), nil
 	}
 	out := make([]Value, len(oids))
 	for i, o := range oids {
@@ -350,12 +379,12 @@ func (c *Client) Get(ctx context.Context, oids ...OID) ([]Value, error) {
 	return out, nil
 }
 
-func (c *Client) halves(ctx context.Context, oids []OID) ([]Value, error) {
-	a, err := c.Get(ctx, oids[:len(oids)/2]...)
+func (c *Client) halves(ctx context.Context, oids []OID, stumbled *error) ([]Value, error) {
+	a, err := c.get(ctx, oids[:len(oids)/2], stumbled)
 	if err != nil {
 		return nil, err
 	}
-	b, err := c.Get(ctx, oids[len(oids)/2:]...)
+	b, err := c.get(ctx, oids[len(oids)/2:], stumbled)
 	return append(a, b...), err
 }
 
@@ -370,6 +399,14 @@ func (c *Client) Walk(ctx context.Context, root OID, limit int) (found []Binding
 			q = pdu{kind: pduGetNext, binds: q.binds}
 		}
 		a, err := c.ask(ctx, q)
+		if errors.Is(err, ErrSilent) && c.bulk > 1 && ctx.Err() == nil {
+			// Some devices say nothing to a question for many rows, or their answer is too
+			// large for the way to here. One row at a time is the last thing to try, and to
+			// a device that is gone it costs one question.
+			c.bulk, c.tries = 1, 1
+			continue
+		}
+		c.tries = tries
 		if err != nil {
 			return found, len(found) > 0, err
 		}
@@ -385,6 +422,7 @@ func (c *Client) Walk(ctx context.Context, root OID, limit int) (found []Binding
 		if len(a.binds) == 0 {
 			return found, len(found) > 0, errMalformed
 		}
+		c.good = max(c.bulk, 1)
 		for _, b := range a.binds {
 			if b.Value.tag == tagEndOfMibView || !b.OID.Under(root) {
 				return found, false, nil

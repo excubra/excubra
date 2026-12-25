@@ -294,11 +294,7 @@ func (s *Server) connectorCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	u, ok := cleanDeviceURL(kind, r.PostForm.Get("url"))
 	if !ok {
-		says := "Adresse muss https://host oder http://host sein, ohne Pfad."
-		if kind == wire.ConnectorSNMP {
-			says = "Adresse muss snmp://host sein, mit Port nur, wenn es nicht 161 ist."
-		}
-		s.flashErr(w, r, says, back)
+		s.flashErr(w, r, badAddress(kind), back)
 		return
 	}
 	sealed := strings.TrimSpace(r.PostForm.Get("sealed"))
@@ -343,9 +339,14 @@ func (s *Server) connectorSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := "/devices/" + c.DeviceID + "?tab=konnektor"
-	u, ok := cleanDeviceURL(c.Kind, r.PostForm.Get("url"))
-	if !ok {
-		u = c.URL
+	u := c.URL
+	if said := strings.TrimSpace(r.PostForm.Get("url")); said != "" {
+		clean, ok := cleanDeviceURL(c.Kind, said)
+		if !ok {
+			s.flashErr(w, r, badAddress(c.Kind), back)
+			return
+		}
+		u = clean
 	}
 	sealed := strings.TrimSpace(r.PostForm.Get("sealed"))
 	if sealed == "" {
@@ -467,6 +468,13 @@ func (s *Server) apiConnectorSamples(w http.ResponseWriter, r *http.Request) {
 		out = append(out, point{At: smp.At, Value: smp.Value})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"key": key, "points": out})
+}
+
+func badAddress(kind string) string {
+	if kind == wire.ConnectorSNMP {
+		return "Adresse muss snmp://host sein, mit Port nur, wenn es nicht 161 ist."
+	}
+	return "Adresse muss https://host oder http://host sein, ohne Pfad."
 }
 
 // cleanDeviceURL accepts scheme://host[:port] and nothing else: http and https, and for

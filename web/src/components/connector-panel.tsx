@@ -201,6 +201,7 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
   const [interval, setInterval] = useState("300")
   const [pin, setPin] = useState("")
   const [mode, setMode] = useState("")
+  const [opened, setOpened] = useState("")
   const opt: KindOption | undefined = d.kinds.find((k) => k.kind === kind)
   const modes = opt?.modes ?? []
   const activeMode = modes.find((x) => x.id === mode) ?? modes[0]
@@ -208,13 +209,15 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
   const credFields = activeMode ? activeMode.fields : (opt?.fields ?? [])
   const filled = credFields.filter((f) => (fields[f] ?? "").trim() !== "")
   const long = (f: string) => (fields[f] ?? "").trim().length >= (SHORTEST[f] ?? 1)
-  const complete = credFields.every((f) => long(f) || (!filled.includes(f) && activeMode?.blank?.includes(f))) || (!!existing && filled.length === 0)
+  // what is stored belongs to one way in: whoever picks another has to fill it in
+  const kept = !!existing && filled.length === 0 && (mode === opened || activeMode?.id === opened)
+  const complete = kept || credFields.every((f) => long(f) || (!filled.includes(f) && activeMode?.blank?.includes(f)))
   const canSeal = !!d.sealKey && !!d.box
   return (
     <FormDialog wide title={existing ? existing.kindLabel : "Gerät verbinden"} submit={existing ? "Speichern" : "Verbinden"} ready={!!url.trim() && complete}
       hint={<><p>Die Zugangsdaten werden in diesem Browser für die Box versiegelt. Der Server speichert nur das Ergebnis und kann es nicht öffnen.</p><p>Siegelschlüssel der Box: <SealFingerprint sealKey={d.sealKey} /></p></>}
       trigger={<Button size="sm" variant={existing ? "outline" : "default"} disabled={!canSeal}>{existing ? <><KeyRound />Zugang ändern</> : <><Plug />Verbinden</>}</Button>}
-      onOpen={() => { setKind(existing?.kind ?? d.kinds[0]?.kind ?? "fortigate"); setUrl(existing?.url ?? ""); setFields({}); setInterval(String(existing?.intervalS ?? 300)); setPin(existing?.tlsFingerprint ?? ""); setMode(existing?.kind === "snmp" ? String(existing.facts?.security ?? "") : "") }}
+      onOpen={() => { setKind(existing?.kind ?? d.kinds[0]?.kind ?? "fortigate"); setUrl(existing?.url ?? ""); setFields({}); setInterval(String(existing?.intervalS ?? 300)); setPin(existing?.tlsFingerprint ?? ""); const way = existing?.kind === "snmp" ? String(existing.facts?.security ?? "") : ""; setMode(way); setOpened(way) }}
       onSubmit={async () => {
         const form: Record<string, string> = { kind, url, interval_s: interval, tls_fingerprint: pin }
         if (filled.length > 0) form.sealed = await sealFor(d.sealKey, JSON.stringify(Object.fromEntries(credFields.map((f) => [f, (fields[f] ?? "").trim()]))))
@@ -229,7 +232,7 @@ function ConnectDialog({ d, deviceId, onDone, existing }: { d: DeviceConnectors;
       {activeMode?.extra && !existing && <Fold title={activeMode.optional}><CopyBlock label="Zweite Rolle, für die Sync-Aufträge" value={activeMode.extra.join("\n")} /></Fold>}
       <div className="grid gap-2"><Label htmlFor="c-url">Adresse im Netz des Kunden</Label><Input id="c-url" type={kind === "snmp" ? "text" : "url"} inputMode="url" autoComplete="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} placeholder={URL_HINT[kind] ?? "https://192.168.1.1"} className="font-mono" /></div>
       {credFields.map((f) => (
-        <div key={f} className="grid gap-2"><Label htmlFor={`c-${f}`}>{FIELD[f] ?? f}</Label><Input id={`c-${f}`} type={SECRET.test(f) ? "password" : "text"} autoComplete="off" spellCheck={false} data-1p-ignore value={fields[f] ?? ""} placeholder={!existing ? FIELD_HINT[kind]?.[f] ?? "" : filled.length === 0 ? "•••••••• hinterlegt" : activeMode?.blank?.includes(f) ? "leer: keine Angabe" : "auch neu eingeben"} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
+        <div key={f} className="grid gap-2"><Label htmlFor={`c-${f}`}>{FIELD[f] ?? f}</Label><Input id={`c-${f}`} type={SECRET.test(f) ? "password" : "text"} autoComplete="off" spellCheck={false} data-1p-ignore value={fields[f] ?? ""} placeholder={!existing || (!kept && filled.length === 0) ? FIELD_HINT[kind]?.[f] ?? "" : filled.length === 0 ? "•••••••• hinterlegt" : activeMode?.blank?.includes(f) ? "leer: keine Angabe" : "auch neu eingeben"} onChange={(e) => setFields({ ...fields, [f]: e.target.value })} className="font-mono" /></div>
       ))}
       <div className="grid gap-2"><Label>Lesen alle</Label><ToggleGroup type="single" variant="outline" size="sm" value={interval} onValueChange={(v) => v && setInterval(v)}>{EVERY.map(([v, l]) => <ToggleGroupItem key={v} value={v}>{l}</ToggleGroupItem>)}</ToggleGroup></div>
       {kind !== "snmp" && <Fold title="Zertifikat vorgeben"><div className="grid gap-2"><Label htmlFor="c-pin">SHA-256</Label><Input id="c-pin" spellCheck={false} value={pin} onChange={(e) => setPin(e.target.value)} placeholder="leer: beim ersten Lesen merken" className="font-mono" /></div></Fold>}

@@ -44,9 +44,11 @@ type (
 	}
 	snmpUPSFact struct {
 		Source string `json:"source"` // mains | battery | bypass | off | test | unknown
-		// BatterySince is when the battery took over. BatteryTwice says that two readings
-		// in a row found it so: a self-test is over by then.
+		// BatterySince is when the battery took over, BatteryFor how many seconds that was
+		// ago when this was read: the server looks at one reading many times, and it does
+		// not get older by that. BatteryTwice says that two readings in a row found it so.
 		BatterySince string `json:"battery_since,omitempty"`
+		BatteryFor   int64  `json:"battery_for_s,omitempty"`
 		BatteryTwice bool   `json:"battery_twice,omitempty"`
 		Battery      string `json:"battery,omitempty"` // ok | low | empty | fault | missing
 		Replace      *bool  `json:"replace,omitempty"` // absent: the device did not say
@@ -70,7 +72,10 @@ type (
 	}
 )
 
-var errNoneShown = errors.New("the device shows none; the view of the login may leave it out")
+var (
+	errNoneShown   = errors.New("the device shows none; the view of the login may leave it out")
+	errNotThisTime = errors.New("the device does not show it this time")
+)
 
 // snmpPick is the value behind a number, or what is said when nobody knows the number.
 func snmpPick(m map[int64]string, v snmp.Value, unknown string) string {
@@ -95,7 +100,7 @@ var (
 	synologyRAID   = map[int64][2]string{
 		1: {snmpIsOK}, 2: {snmpIsBusy, "repairing"}, 3: {snmpIsBusy, "migrating"}, 4: {snmpIsBusy, "expanding"}, 5: {snmpIsBusy, "deleting"},
 		6: {snmpIsBusy, "creating"}, 7: {snmpIsBusy, "syncing"}, 8: {snmpIsBusy, "checking"}, 9: {snmpIsBusy, "assembling"}, 10: {snmpIsBusy, "canceling"},
-		11: {snmpIsDegraded}, 12: {snmpIsCrashed}, 13: {snmpIsBusy, "checking"}, 14: {snmpIsBusy, "creating"}, 15: {snmpIsBusy, "deleting"},
+		11: {snmpIsDegraded}, 12: {snmpIsCrashed, "maybe_read_only"}, 13: {snmpIsBusy, "checking"}, 14: {snmpIsBusy, "creating"}, 15: {snmpIsBusy, "deleting"},
 		16: {snmpIsBusy, "creating"}, 17: {snmpIsBusy, "deleting"}, 18: {snmpIsBusy, "expanding"}, 19: {snmpIsBusy, "migrating"}, 20: {snmpIsBusy, "migrating"},
 	}
 	// The larger systems say it in a column of its own, and the guide says to use that.
@@ -108,6 +113,9 @@ var (
 func (r *snmpReading) synology() {
 	r.facts["vendor"] = "Synology"
 	if got, ok := r.get("system", "1.3.6.1.4.1.6574.1", "1.0", "2.0", "3.0", "4.1.0", "4.2.0", "8.0", "5.3.0", "5.4.0"); ok {
+		if !slices.ContainsFunc(got, snmp.Value.Exists) {
+			r.miss("system", errNotThisTime)
+		}
 		parts := map[string]string{}
 		for i, name := range map[int]string{0: "system", 2: "power", 3: "fan", 4: "cpu_fan", 5: "heat"} {
 			if state := snmpPick(synologyPart, got[i], ""); state != "" {
@@ -121,13 +129,11 @@ func (r *snmpReading) synology() {
 			r.facts["temp_c"] = t
 		}
 		r.text("version", snmpText(got[6], snmpNameLen))
-		if got[7].Exists() {
-			r.facts["update"] = snmpPick(synologyUpdate, got[7], snmpIsUnknown)
-		}
+		r.facts["update"] = snmpPick(synologyUpdate, got[7], snmpIsUnknown)
 	}
 
 	var disks []snmpDisk
-	for _, row := range r.table("disks", "1.3.6.1.4.1.6574.2.1.1", 2, 3, 5, 6, 13, 7, 11, 12) {
+	for _, row := range r.table("disks", "1.3.6.1.4.1.6574.2.1.1", 2, 12, 5, 13, 3, 6, 7, 11) { // the names first: findings hang on them
 		d := snmpDisk{Name: cmp.Or(snmpText(row.col[12], snmpNameLen), snmpText(row.col[2], snmpNameLen)), Model: snmpText(row.col[3], snmpNameLen),
 			State: snmpIsUnknown, TempC: r.celsius(row.col[6]), Role: snmpText(row.col[7], 20), LifePct: snmpWithin(row.col[11], 100)}
 		status, _ := row.int(5)
@@ -186,7 +192,7 @@ func (r *snmpReading) disks(list []snmpDisk) {
 		return
 	}
 	if len(list) > snmpMaxDisks {
-		r.miss("disks", errors.New("more than are listed"))
+		r.more("disks", "more than are listed")
 		list = list[:snmpMaxDisks]
 	}
 	snmpNamed(list, func(d *snmpDisk) *string { return &d.Name }, "Disk")
@@ -195,7 +201,7 @@ func (r *snmpReading) disks(list []snmpDisk) {
 
 func (r *snmpReading) pools(list []snmpPool) {
 	if len(list) > snmpMaxVolumes {
-		r.miss("raid", errors.New("more than are listed"))
+		r.more("raid", "more than are listed")
 		list = list[:snmpMaxVolumes]
 	}
 	if len(list) > 0 {
@@ -290,11 +296,12 @@ func (r *snmpReading) qnap() {
 const (
 	upsOnBattery = "battery"
 	upsOnMains   = "mains"
+	upsOnTest    = "test"
 )
 
 var (
-	apcSource = map[int64]string{2: upsOnMains, 3: upsOnBattery, 4: upsOnMains, 5: "off", 6: "bypass", 7: "off", 8: "off", 9: "bypass", 10: "bypass", 11: "off",
-		12: upsOnMains, 13: upsOnMains, 14: upsOnMains, 15: "test", 28: "test"}
+	apcSource = map[int64]string{2: upsOnMains, 3: upsOnBattery, 4: upsOnMains, 5: "off", 6: "bypass", 7: "off", 9: "bypass", 10: "bypass", 11: "off", // 8 is a restart: over in a moment
+		12: upsOnMains, 13: upsOnMains, 14: upsOnMains, 15: upsOnTest, 28: upsOnTest}
 	apcBattery = map[int64]string{2: snmpIsOK, 3: "low", 4: "fault", 5: "missing"}
 	upsSource  = map[int64]string{2: "off", 3: upsOnMains, 4: "bypass", 5: upsOnBattery, 6: upsOnMains, 7: upsOnMains}
 	upsBattery = map[int64]string{2: snmpIsOK, 3: "low", 4: "empty"}
@@ -304,11 +311,23 @@ var (
 
 const upsMaxMinutes = 60 * 24 * 30
 
+// How the two languages say that a test or a calibration of the battery is running, and
+// APC that a test was the reason for the last change to the battery. Few UPS have a
+// source of power of its own for that: they say "battery".
+const (
+	apcTestRuns       = 4
+	apcCalibrationRun = 3
+	apcCauseTest      = 9
+	upsTestRuns       = 5
+)
+
 // ups reads a UPS. A card of APC speaks both languages; its own says more, and what it
 // leaves out comes from the other.
 func (r *snmpReading) ups(apc, rfc snmp.Value) {
 	u := snmpUPSFact{Source: snmpIsUnknown}
 	var seconds int64
+	testing := false
+	says := func(v snmp.Value, number int64) bool { n, ok := v.Int(); return ok && n == number }
 	minutes := func(v snmp.Value, per int64) {
 		if n, ok := v.Int(); ok && n >= 0 && n/per <= upsMaxMinutes && u.MinutesLeft == nil {
 			n /= per
@@ -317,7 +336,9 @@ func (r *snmpReading) ups(apc, rfc snmp.Value) {
 	}
 	if apc.Exists() {
 		u.Source = snmpPick(apcSource, apc, snmpIsUnknown)
-		if got, ok := r.get("ups", "1.3.6.1.4.1.318.1.1.1", "1.1.1.0", "1.2.1.0", "2.1.1.0", "2.1.2.0", "2.2.1.0", "2.2.2.0", "2.2.3.0", "2.2.4.0", "4.2.3.0"); ok {
+		if got, ok := r.get("ups", "1.3.6.1.4.1.318.1.1.1", "1.1.1.0", "1.2.1.0", "2.1.1.0", "2.1.2.0", "2.2.1.0", "2.2.2.0", "2.2.3.0", "2.2.4.0", "4.2.3.0",
+			"7.2.3.0", "7.2.6.0", "3.2.5.0"); ok {
+			testing = says(got[9], apcTestRuns) || says(got[10], apcCalibrationRun) || says(got[11], apcCauseTest)
 			r.facts["vendor"] = "APC"
 			r.text("model", snmpText(got[0], snmpNameLen))
 			r.text("version", snmpText(got[1], snmpNameLen))
@@ -337,7 +358,8 @@ func (r *snmpReading) ups(apc, rfc snmp.Value) {
 		if u.Source == snmpIsUnknown {
 			u.Source = snmpPick(upsSource, rfc, snmpIsUnknown)
 		}
-		if got, ok := r.get("ups", "1.3.6.1.2.1.33.1", "1.1.0", "1.2.0", "1.3.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.7.0"); ok {
+		if got, ok := r.get("ups", "1.3.6.1.2.1.33.1", "1.1.0", "1.2.0", "1.3.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.7.0", "7.3.0"); ok {
+			testing = testing || says(got[8], upsTestRuns)
 			for i, key := range []string{"vendor", "model", "version"} {
 				if r.facts[key] == nil {
 					r.text(key, snmpText(got[i], snmpNameLen))
@@ -369,6 +391,9 @@ func (r *snmpReading) ups(apc, rfc snmp.Value) {
 			}
 		}
 	}
+	if testing && u.Source == upsOnBattery && u.Battery != "low" && u.Battery != "empty" {
+		u.Source = upsOnTest // of a test nobody has to hear; a battery that gives out is none
+	}
 	r.onBattery(&u, seconds)
 	if u.ChargePct != nil {
 		r.metrics["ups_charge_pct"] = float64(*u.ChargePct)
@@ -393,6 +418,7 @@ func (r *snmpReading) onBattery(u *snmpUPSFact, seconds int64) {
 			r.state[key] = since.Format(time.RFC3339)
 		}
 		u.BatterySince = since.Format(time.RFC3339)
+		u.BatteryFor = max(int64(r.now.Sub(since)/time.Second), 0)
 	default:
 		delete(r.state, key)
 	}
@@ -459,7 +485,7 @@ func (r *snmpReading) printer() bool {
 		}
 		switch {
 		case ok && level >= 0 && full > 0:
-			pct := min(level*100/full, 100)
+			pct := int64(float64(min(level, full)) / float64(full) * 100)
 			s.Pct = &pct
 		case ok && level == levelSome:
 			s.Some = true
