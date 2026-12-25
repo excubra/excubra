@@ -115,7 +115,7 @@ func objects(rows int) map[string]any {
 
 func v2(t *testing.T, a *snmptest.Agent) *Client {
 	t.Helper()
-	a.Community = "muster"
+	a.Change(func(a *snmptest.Agent) { a.Community = "muster" })
 	return dial(t, Config{Address: a.Addr(), Community: "muster"})
 }
 
@@ -130,7 +130,7 @@ func dial(t *testing.T, cfg Config) *Client {
 }
 
 func v3(a *snmptest.Agent, sha1 bool) Config {
-	a.User, a.AuthPassword, a.PrivPassword, a.SHA1 = user, authPw, privPw, sha1
+	a.Change(func(a *snmptest.Agent) { a.User, a.AuthPassword, a.PrivPassword, a.SHA1 = user, authPw, privPw, sha1 })
 	return Config{Address: a.Addr(), User: user, AuthPassword: authPw, PrivPassword: privPw, Hash: SHA256}
 }
 
@@ -210,12 +210,12 @@ func TestRefusedLogins(t *testing.T) {
 	}{
 		"user":         {func(c *Config, _ *snmptest.Agent) { c.User = "wer" }, errUnknownUser},
 		"password":     {func(c *Config, _ *snmptest.Agent) { c.AuthPassword = "falsch-falsch" }, ErrDigest},
-		"other method": {func(c *Config, a *snmptest.Agent) { a.SHA1 = true }, ErrDigest},
+		"other method": {func(_ *Config, a *snmptest.Agent) { a.SHA1 = true }, ErrDigest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := snmptest.New(t, objects(1))
 			cfg := v3(a, false)
-			c.change(&cfg, a)
+			a.Change(func(a *snmptest.Agent) { c.change(&cfg, a) })
 			_, err := dial(t, cfg).Get(t.Context(), ParseOID(sysName))
 			if !errors.Is(err, c.want) || !errors.Is(err, ErrLogin) {
 				t.Errorf("got %v", err)
@@ -238,7 +238,7 @@ func quick(t *testing.T) context.Context {
 
 func TestSilence(t *testing.T) {
 	a := snmptest.New(t, objects(1))
-	a.Community = "muster"
+	a.Change(func(a *snmptest.Agent) { a.Community = "muster" })
 	c := dial(t, Config{Address: a.Addr(), Community: "falsch"})
 	if _, err := c.Get(quick(t), ParseOID(sysName)); err == nil || strings.Contains(err.Error(), "falsch") {
 		t.Errorf("got %v", err)
@@ -271,7 +271,7 @@ func TestForeignAnswers(t *testing.T) {
 	t.Run("changed on the way", func(t *testing.T) {
 		a := snmptest.New(t, objects(1))
 		cfg := v3(a, false)
-		a.Tamper = flip(-3)
+		a.Change(func(a *snmptest.Agent) { a.Tamper = flip(-3) })
 		if v, err := dial(t, cfg).Get(quick(t), ParseOID(sysName)); err == nil {
 			t.Errorf("taken: %v", v)
 		}
@@ -279,9 +279,11 @@ func TestForeignAnswers(t *testing.T) {
 	t.Run("the right one behind noise", func(t *testing.T) {
 		a := snmptest.New(t, objects(1))
 		cfg := v3(a, false)
-		a.Tamper = func(kind byte, p []byte) [][]byte {
-			return append(append([][]byte{{}, {0x30}, []byte("hallo"), bytes.Repeat([]byte{0xFF}, 2000)}, flip(-3)(kind|1, p)...), p)
-		}
+		a.Change(func(a *snmptest.Agent) {
+			a.Tamper = func(kind byte, p []byte) [][]byte {
+				return append(append([][]byte{{}, {0x30}, []byte("hallo"), bytes.Repeat([]byte{0xFF}, 2000)}, flip(-3)(kind|1, p)...), p)
+			}
+		})
 		if v, err := dial(t, cfg).Get(t.Context(), ParseOID(sysName)); err != nil || !v[0].Exists() {
 			t.Errorf("got %v, %v", v, err)
 		}
@@ -290,12 +292,14 @@ func TestForeignAnswers(t *testing.T) {
 		a := snmptest.New(t, objects(1))
 		c := v2(t, a)
 		var first []byte
-		a.Tamper = func(_ byte, p []byte) [][]byte {
-			if first == nil {
-				first = bytes.Clone(p)
+		a.Change(func(a *snmptest.Agent) {
+			a.Tamper = func(_ byte, p []byte) [][]byte {
+				if first == nil {
+					first = bytes.Clone(p)
+				}
+				return [][]byte{first}
 			}
-			return [][]byte{first}
-		}
+		})
 		if _, err := c.Get(t.Context(), ParseOID(sysName)); err != nil {
 			t.Fatal(err)
 		}
@@ -311,7 +315,9 @@ func TestForeignAnswers(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = other.Close() }()
-		a.Tamper = func(_ byte, p []byte) [][]byte { _, _ = other.Write(p); return nil }
+		a.Change(func(a *snmptest.Agent) {
+			a.Tamper = func(_ byte, p []byte) [][]byte { _, _ = other.Write(p); return nil }
+		})
 		if v, err := c.Get(quick(t), ParseOID(sysName)); err == nil {
 			t.Errorf("an answer from another port was taken: %v", v)
 		}
@@ -335,24 +341,27 @@ func TestWalkEnds(t *testing.T) {
 	t.Run("in a circle", func(t *testing.T) {
 		a := snmptest.New(t, objects(5))
 		c := v2(t, a)
-		n := 0
-		a.Tamper = func(_ byte, p []byte) [][]byte {
-			n++ // every object is called ….2: the first answer goes on, the second does not
-			return [][]byte{bytes.ReplaceAll(p, []byte{0x02, 0x02, 0x01, 0x02, 0x03}, []byte{0x02, 0x02, 0x01, 0x02, 0x02})}
-		}
+		a.Change(func(a *snmptest.Agent) {
+			a.Tamper = func(_ byte, p []byte) [][]byte {
+				// every object is called ….2: the first answer goes on, the second does not
+				return [][]byte{bytes.ReplaceAll(p, []byte{0x02, 0x02, 0x01, 0x02, 0x03}, []byte{0x02, 0x02, 0x01, 0x02, 0x02})}
+			}
+		})
 		rows, cut, err := c.Walk(ctx, ParseOID(table), 200)
-		if err != nil || !cut || len(rows) != 2 || n > 2 {
+		if n := len(a.Asked()); err != nil || !cut || len(rows) != 2 || n > 2 {
 			t.Errorf("%d rows, cut %v, %d questions, %v", len(rows), cut, n, err)
 		}
 	})
 	t.Run("on a device that cannot do many at once", func(t *testing.T) {
 		a := snmptest.New(t, objects(45))
-		a.Error = func(kind byte, _ int) int {
-			if kind == pduGetBulk {
-				return 5
+		a.Change(func(a *snmptest.Agent) {
+			a.Error = func(kind byte, _ int) int {
+				if kind == pduGetBulk {
+					return 5
+				}
+				return 0
 			}
-			return 0
-		}
+		})
 		rows, cut, err := v2(t, a).Walk(ctx, ParseOID(table), 200)
 		if err != nil || cut || len(rows) != 45 {
 			t.Errorf("%d rows, cut %v, %v", len(rows), cut, err)
@@ -363,12 +372,14 @@ func TestWalkEnds(t *testing.T) {
 // One object too many, or one the device does not know and says so for all of them.
 func TestGetApart(t *testing.T) {
 	a := snmptest.New(t, objects(45))
-	a.Error = func(_ byte, n int) int {
-		if n > 3 {
-			return 1
+	a.Change(func(a *snmptest.Agent) {
+		a.Error = func(_ byte, n int) int {
+			if n > 3 {
+				return 1
+			}
+			return 0
 		}
-		return 0
-	}
+	})
 	c := v2(t, a)
 	var oids []OID
 	for i := range 40 {
@@ -378,11 +389,11 @@ func TestGetApart(t *testing.T) {
 	if err != nil || len(got) != 40 || slices.ContainsFunc(got, func(v Value) bool { return !v.Exists() }) {
 		t.Errorf("%d values, %v", len(got), err)
 	}
-	a.Error = func(byte, int) int { return statusNoSuchName }
+	a.Change(func(a *snmptest.Agent) { a.Error = func(byte, int) int { return statusNoSuchName } })
 	if got, err = c.Get(t.Context(), oids[:3]...); err != nil || len(got) != 3 || got[0].Exists() {
 		t.Errorf("%v, %v", got, err)
 	}
-	a.Error = func(byte, int) int { return statusAuthorization }
+	a.Change(func(a *snmptest.Agent) { a.Error = func(byte, int) int { return statusAuthorization } })
 	if _, err = c.Get(t.Context(), oids[:3]...); !errors.Is(err, ErrLogin) {
 		t.Errorf("got %v", err)
 	}

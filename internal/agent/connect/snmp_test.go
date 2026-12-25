@@ -196,7 +196,9 @@ func switchObjects() map[string]any {
 func startSNMP(t *testing.T, objects map[string]any) (*snmptest.Agent, Target) {
 	t.Helper()
 	a := snmptest.New(t, objects)
-	a.User, a.AuthPassword, a.PrivPassword, a.Community = "ex0", "muster-anmeldung", "muster-schluessel", "muster-wort"
+	a.Change(func(a *snmptest.Agent) {
+		a.User, a.AuthPassword, a.PrivPassword, a.Community = "ex0", "muster-anmeldung", "muster-schluessel", "muster-wort"
+	})
 	return a, Target{URL: a.URL(), Secret: []byte(snmpTestCred), State: map[string]string{}, Now: pveNow}
 }
 
@@ -469,7 +471,7 @@ func TestSNMPLogins(t *testing.T) {
 	}
 	t.Run("SHA-1 is found and remembered", func(t *testing.T) {
 		a, tg := startSNMP(t, basics("alt-muster", "x", 72))
-		a.SHA1 = true
+		a.Change(func(a *snmptest.Agent) { a.SHA1 = true })
 		if rd := readSNMP(t, tg); rd.Facts["security"] != "v3" || tg.State["hash"] != "sha1" {
 			t.Errorf("%v %v", rd.Facts, tg.State)
 		}
@@ -484,7 +486,7 @@ func TestSNMPLogins(t *testing.T) {
 	t.Run("a device that says nothing to a wrong method", func(t *testing.T) {
 		t.Parallel()
 		a, tg := startSNMP(t, basics("alt-muster", "x", 72))
-		a.SHA1, a.SilentOnWrongDigest = true, true
+		a.Change(func(a *snmptest.Agent) { a.SHA1, a.SilentOnWrongDigest = true, true })
 		if readSNMP(t, tg); tg.State["hash"] != "sha1" {
 			t.Errorf("remembered %v", tg.State)
 		}
@@ -509,7 +511,7 @@ func TestSNMPLogins(t *testing.T) {
 	t.Run("a device that says nothing to a wrong password", func(t *testing.T) {
 		t.Parallel()
 		a, tg := startSNMP(t, synologyNAS())
-		a.SilentOnWrongDigest = true
+		a.Change(func(a *snmptest.Agent) { a.SilentOnWrongDigest = true })
 		tg.Secret = []byte(`{"user":"ex0","auth_password":"falsch-falsch","priv_password":"muster-schluessel"}`)
 		if _, err := read(tg); !errors.Is(err, ErrAuth) || !strings.Contains(err.Error(), "both passwords") {
 			t.Errorf("got %v", err)
@@ -546,7 +548,7 @@ func TestSNMPLogins(t *testing.T) {
 func TestSNMPDefaultCommunity(t *testing.T) {
 	for word, want := range map[string]any{"public": true, "Private": true, "muster-wort": nil} {
 		a, tg := startSNMP(t, basics("x", "x", 72))
-		a.Community = word
+		a.Change(func(a *snmptest.Agent) { a.Community = word })
 		tg.Secret, _ = json.Marshal(map[string]string{"community": word})
 		rd := readSNMP(t, tg)
 		b, _ := json.Marshal(rd.Facts)
@@ -592,15 +594,17 @@ func TestSNMPParts(t *testing.T) {
 	// a device that goes quiet in the middle is not asked on, and says what is missing
 	a, tg := startSNMP(t, synologyNAS())
 	questions := 0
-	a.Tamper = func(kind byte, p []byte) [][]byte {
-		if kind != 0 {
-			questions++
+	a.Change(func(a *snmptest.Agent) {
+		a.Tamper = func(kind byte, p []byte) [][]byte {
+			if kind != 0 {
+				questions++
+			}
+			if questions > 4 {
+				return nil
+			}
+			return [][]byte{p}
 		}
-		if questions > 4 {
-			return nil
-		}
-		return [][]byte{p}
-	}
+	})
 	start := time.Now()
 	rd := readSNMP(t, tg)
 	if took := time.Since(start); took > 15*time.Second {
@@ -640,12 +644,14 @@ func TestSNMPHostileDevice(t *testing.T) {
 
 	// a table without an end
 	a, tg := startSNMP(t, synologyNAS())
-	a.Tamper = func(kind byte, p []byte) [][]byte {
-		if kind != 0xA5 {
-			return [][]byte{p}
+	a.Change(func(a *snmptest.Agent) {
+		a.Tamper = func(kind byte, p []byte) [][]byte {
+			if kind != 0xA5 {
+				return [][]byte{p}
+			}
+			return [][]byte{p[:len(p)/2], bytes.Repeat([]byte{0x30, 0x80}, 500), p}
 		}
-		return [][]byte{p[:len(p)/2], bytes.Repeat([]byte{0x30, 0x80}, 500), p}
-	}
+	})
 	readSNMP(t, tg)
 }
 

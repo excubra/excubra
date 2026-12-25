@@ -31,7 +31,7 @@ type (
 	Raw       []byte // a value as it stands on the wire, tag and all
 )
 
-// Agent answers for one device. Set the fields before the first question.
+// Agent answers for one device. It runs from the start: change its fields with Change.
 type Agent struct {
 	Community string // version 2c; empty: it does not speak it
 
@@ -85,6 +85,13 @@ func (a *Agent) Set(objects map[string]any) {
 	a.mu.Lock()
 	a.objs = objs
 	a.mu.Unlock()
+}
+
+// Change sets fields between two answers.
+func (a *Agent) Change(f func(*Agent)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f(a)
 }
 
 // Addr is where it listens.
