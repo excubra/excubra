@@ -89,9 +89,9 @@ A box with a screen shows how it is: network, gateway, server, VPN, updates. Ent
 5. *Neu anmelden*: enroll again, with a new key from *Neue Box*
 
 The **PIN** for it is in the console, on the page of the box under *System → PIN*. Server and box compute
-it anew every day, so it works without internet too. The day changes at midnight UTC. If the box's clock
-is wrong, the menu names the day it goes by and the console shows the PIN of that day. After five wrong
-ones the menu waits, a minute at first, then longer.
+it anew every day, so it works without internet too. The day changes at midnight UTC. A box that was
+without a network for long names an earlier day; the console shows its PIN under *Anderer Tag*. There is
+none for days to come. After five wrong ones the menu waits, a minute at first, then longer.
 
 Nobody likes to type a key: put it into a text file in the top folder of a USB stick and choose *vom
 USB-Stick lesen*. The box only reads the stick and runs nothing from it.
