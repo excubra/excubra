@@ -125,6 +125,8 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
 - Vor einem Release, das den Installer oder die Box-Seite berührt: `test/box/run.sh`
   (lokaler Server, Debian 13 mit systemd in Docker, Proxmox-Attrappe, echte Enrollments).
 - Vor einem Release, das das Kundenportal oder sein Update berührt: `test/portal/run.sh`
+- Vor einem Release mit neuem Schema oder neuer Sprache zwischen Box und Server:
+  `test/upgrade/run.sh <Server heute> <Boxen heute>`, etwa `v0.21.6 v0.21.0`. Es prüft auch den Rückweg
   (derselbe Weg: systemd in Docker, ein eigener Schlüssel, kaputte und fremde Programme).
 - Kleine, lauffähige Schritte, jeder Schritt ein Commit. Zustandsmaschine mit
   Tabellentests für JEDEN Übergang. Reports und Ereignisse mit Golden-Files

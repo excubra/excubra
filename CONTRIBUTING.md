@@ -23,7 +23,8 @@ make fixtures     # after a change to an event or a connector's facts
 
 macOS works for everything but raw sockets. The agent has Linux-only files, so check both:
 `GOOS=linux go vet ./...`. A change to the installer, the enrollment or the box side also
-runs `test/box/run.sh` (needs Docker). How to look at the console without a server is in
+runs `test/box/run.sh` (needs Docker). A change to the database or to what box and server say
+to each other runs `test/upgrade/run.sh`. How to look at the console without a server is in
 [web/README.md](web/README.md).
 
 ## Rules

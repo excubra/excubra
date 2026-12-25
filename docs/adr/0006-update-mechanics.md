@@ -251,6 +251,9 @@ had the agent could replace it and had the box.
 - The login screen of a box from a stick is written by root and shows the box's
   name from the agent's state directory. It takes a box id and nothing else: a
   link there would have shown the beginning of any file on the box.
+- `test/upgrade/run.sh` plays the day after a release: a box of an older release reports to
+  the server before the update, after it, after the server went back on the data the new
+  one had changed, and when the box is newer than the server.
 - `test/box/run.sh` looks at every unit of an installed box and fails when root
   runs or reads a file the agent can change.
 
