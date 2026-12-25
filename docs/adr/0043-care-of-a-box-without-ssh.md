@@ -115,7 +115,7 @@ A box on which NetBird ran before EX0 is somebody else's network device ("guest"
   Technicians get none later than tomorrow: nobody could take it back when one leaves. An
   admin does, for the box whose clock is wrong in a way nobody thought of.
 - After five wrong ones the menu waits a minute, then two, four, up to fifteen, across
-  restarts. That is less than a hundred tries a day at a hundred million PINs. A try is
+  restarts. That is about a hundred tries a day at a hundred million PINs. A try is
   counted before the PIN is looked at. While the disk takes nothing the count stays in
   memory, and where it cannot be kept at all nobody gets in.
 - **Without a PIN** one can enroll a box that has no identity, or whose identity the
