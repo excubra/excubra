@@ -46,6 +46,7 @@ var german = [][2]string{
 	{`%d, only the first %d are listed`, `$1, nur die ersten $2 stehen hier`},
 	{`%d, only the first %d are read`, `$1, nur die ersten $2 werden gelesen`},
 	{`more than %d, the rest is not read`, `mehr als $1, der Rest wird nicht gelesen`},
+	{`and 1 more`, `und 1 weiteres`},
 	{`and %d more`, `und $1 weitere`},
 	{`, %d more)`, `, $1 weitere)`},
 
@@ -59,6 +60,7 @@ var german = [][2]string{
 	// ---- Proxmox VE, Proxmox Backup Server ----
 	{`credential needs token_id (user@realm!name) and secret`, `es fehlen Token-ID (benutzer@realm!name) und Geheimnis`},
 	{`the token sees no node: its user needs the role PVEAuditor on /`, `das Token sieht keinen Server: Sein Benutzer braucht die Rolle PVEAuditor auf /`},
+	{`not read yet on 1 node(s)`, `auf einem Server noch nicht gelesen`},
 	{`not read yet on %d node(s)`, `auf $1 Servern noch nicht gelesen`},
 	{`not read yet, the rest follows`, `noch nicht gelesen, der Rest folgt`},
 	{`not read yet`, `noch nicht gelesen`},
@@ -67,8 +69,10 @@ var german = [][2]string{
 	{`the token may see nothing: its user and the token itself both need the role DatastoreAudit on /datastore`, `das Token darf nichts sehen: Sein Benutzer und das Token selbst brauchen beide die Rolle DatastoreAudit auf /datastore`},
 	{`what the token may do`, `Rechte des Tokens`},
 	{`the datastore does not answer`, `der Datenspeicher antwortet nicht`},
+	{`1 namespaces did not answer`, `1 Namensraum antwortete nicht`},
 	{`%d namespaces did not answer`, `$1 Namensräume antworteten nicht`},
 	{`%d namespaces, only the first %d are read`, `$1 Namensräume, nur die ersten $2 werden gelesen`},
+	{`backups of 1 machines`, `Sicherungen von einem Rechner`},
 	{`backups of %d machines`, `Sicherungen von $1 Rechnern`},
 	{`cluster resources: `, `Übersicht des Clusters: `},
 	{`datastores: `, `Datenspeicher: `},
@@ -125,7 +129,6 @@ var german = [][2]string{
 	{`the host did not give all of them`, `der Host hat nicht alle genannt`},
 	{`%d with an unknown number`, `$1 mit unbekannter Nummer`},
 	{`the host does not say`, `der Host sagt es nicht`},
-	{`answer: `, `Antwort: `},
 	{`hosts: `, `Hosts: `},
 
 	// ---- SNMP ----
@@ -141,6 +144,7 @@ var german = [][2]string{
 	{`no time left, the device answers slowly`, `die Zeit reichte nicht, das Gerät antwortet langsam`},
 	{`the device stopped answering`, `das Gerät antwortet nicht mehr`},
 	{`the device lost its way in the table`, `das Gerät findet sich in seiner Tabelle nicht zurecht`},
+	{`%d incomplete`, `$1 unvollständig`},
 	{`only the first %d rows were read`, `nur die ersten $1 Zeilen wurden gelesen`},
 	{`more than are listed`, `es sind mehr, als hier stehen`},
 	{`the device shows none; the view of the login may leave it out`, `das Gerät zeigt keine. Vielleicht fehlt sie in der Ansicht des Zugangs`},
@@ -166,5 +170,6 @@ var german = [][2]string{
 
 	// ---- last: words that are part of others ----
 	{`version: `, `Version: `},
+	{`answer: `, `Antwort: `},
 	{`HTTP %d from %s`, `Antwort HTTP $1 auf $2`},
 }

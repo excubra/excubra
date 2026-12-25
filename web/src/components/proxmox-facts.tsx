@@ -157,7 +157,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
       {f.tfa?.known && f.tfa.without.length > 0 && (
         <div className="text-sm"><span className="font-medium">Administratoren ohne zweiten Faktor:</span> <span className="font-mono text-xs">{f.tfa.without.join(", ")}</span></div>
       )}
-      <Unreadable parts={problems} />
+      <Unreadable parts={problems} facts={f} />
     </div>
   )
 }

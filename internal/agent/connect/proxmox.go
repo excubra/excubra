@@ -345,7 +345,7 @@ func (proxmox) Read(ctx context.Context, t Target) (Reading, error) {
 		if pveRefused(err) {
 			problems = append(problems, "cluster status: not permitted")
 		} else {
-			problems = append(problems, "cluster status: "+pveText(err.Error(), pveTextLen))
+			problems = append(problems, "cluster status: "+pveText(plainly(err), pveTextLen))
 		}
 	}
 

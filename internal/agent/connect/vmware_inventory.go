@@ -23,7 +23,7 @@ func (r *vmwReading) miss(part string, err error) {
 		r.problems = append(r.problems, part+": not permitted")
 		return
 	}
-	r.problems = append(r.problems, part+": "+observed.Text(err.Error(), pveTextLen))
+	r.problems = append(r.problems, part+": "+observed.Text(plainly(err), pveTextLen))
 }
 
 // read asks for everything the facts carry.
@@ -297,13 +297,16 @@ func (r *vmwReading) stores() []vmwStoreFact {
 		id   string
 		fact vmwStoreFact
 		pct  float64
+
+		silent bool // it does not say whether it can be reached
 	}
 	var rows []row
 	silent := 0
 	whole, err := r.entities("Datastore", []string{"name", "summary.type", "summary.capacity", "summary.freeSpace", "summary.accessible", "summary.maintenanceMode"}, 100, vmwReadStores, func(o vmwObject) {
 		reach, known := o.get("summary.accessible")
 		if !known || vmwWord(reach, "", "true", "false") == "" {
-			silent++
+			silent++ // its name still counts: another one may have the same
+			rows = append(rows, row{id: o.Obj.ID, fact: vmwStoreFact{Name: vmwName(o)}, silent: true})
 			return
 		}
 		mode := o.val("summary.maintenanceMode").str()
@@ -321,18 +324,21 @@ func (r *vmwReading) stores() []vmwStoreFact {
 		r.miss("datastores", err)
 		return nil
 	}
-	if r.vanished("datastores", len(rows)+silent) {
+	if r.vanished("datastores", len(rows)) {
 		return nil
 	}
 	if !whole {
 		r.miss("datastores", fmt.Errorf("more than %d, the rest is not read", vmwReadStores))
 		r.facts["datastores_cut"] = true
 	}
-	r.facts["datastores_total"] = len(rows) + silent
+	r.facts["datastores_total"] = len(rows)
 	vmwTell(rows, func(s *row) (*string, string) { return &s.fact.Name, s.id })
 	out := []vmwStoreFact{}
 	pct := map[string]float64{}
 	for _, s := range rows {
+		if s.silent {
+			continue
+		}
 		if out = append(out, s.fact); s.fact.UsedPct != nil {
 			pct[s.fact.Name] = s.pct
 		}

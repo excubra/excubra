@@ -163,7 +163,7 @@ export function PbsFacts({ facts, backups }: { facts: Record<string, unknown>; b
         </Section>
       </div>
 
-      <Unreadable parts={problems} />
+      <Unreadable parts={problems} facts={f} />
     </div>
   )
 }

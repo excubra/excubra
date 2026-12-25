@@ -255,7 +255,8 @@ type vmwReading struct {
 // refusal may come after the time is up, or never. What was clearly not about the
 // password is taken back, and tried again at the usual pace.
 func (r *vmwReading) login(user, password string, all *Logins, account string) (string, error) {
-	if all.recent(account, r.now, vmwLoginRest) >= vmwLoginTries {
+	undo, ok := all.try(account, r.now, vmwLoginRest, vmwLoginTries)
+	if !ok {
 		return "", errVMWRest // another connector has the same account, or it was typed wrong twice
 	}
 	before, was := r.state[vmwRefusedKey], vmwRefused(r.state)
@@ -263,7 +264,6 @@ func (r *vmwReading) login(user, password string, all *Logins, account string) (
 		b, _ := json.Marshal(now)
 		r.state[vmwRefusedKey] = string(b)
 	}
-	undo := all.try(account, r.now)
 	remember(vmwRefusals{At: r.now.Unix(), N: was.N, Open: true})
 	session, err := vmwAsk[struct {
 		Key string `xml:"key"`

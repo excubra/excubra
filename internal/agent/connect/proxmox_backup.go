@@ -46,7 +46,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 	case pveRefused(err):
 		problems = append(problems, "backup jobs: not permitted")
 	default:
-		problems = append(problems, "backup jobs: "+pveText(err.Error(), pveTextLen))
+		problems = append(problems, "backup jobs: "+pveText(plainly(err), pveTextLen))
 	}
 
 	var open []struct {
@@ -69,7 +69,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 	case pveRefused(err):
 		problems = append(problems, "backup coverage: not permitted or not known to this release")
 	default:
-		problems = append(problems, "backup coverage: "+pveText(err.Error(), pveTextLen))
+		problems = append(problems, "backup coverage: "+pveText(plainly(err), pveTextLen))
 	}
 
 	// the runs: every node keeps its own list
@@ -89,7 +89,7 @@ func pveBackups(c *pveClient, guests []pveGuestFact, nodes []pveNodeFact, state 
 		}
 		if err != nil {
 			unread, b.Partial = append(unread, "backup runs@"+node), true
-			problems = append(problems, "backup runs on "+node+": "+pveText(err.Error(), pveTextLen))
+			problems = append(problems, "backup runs on "+node+": "+pveText(plainly(err), pveTextLen))
 			continue
 		}
 		listed++

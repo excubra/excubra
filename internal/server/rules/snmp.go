@@ -268,10 +268,11 @@ func snmpUnread(in Input, f Finding, missing map[string]bool) bool {
 	return false
 }
 
-// snmpMayBe says whether the device is of this kind, or did not say this time what it is:
-// a card that has just started, or a login whose view was cut down. Nothing is gone by
-// that. A device that clearly is something else has no disks and no battery any more.
+// snmpMayBe says whether the device is of this kind, or showed nothing of what it is: a
+// card that has just started, or a login whose view was cut down. Nothing is gone by
+// that. A device that shows itself as something else has no disks and no battery any
+// more; that a NAS stays one while it leaves its own part out is the reader's business.
 func snmpMayBe(in Input, kind string) bool {
 	is := text(in.Facts["kind"])
-	return is == kind || is == "device" || is == ""
+	return is == kind || is == "" || is == "device" && in.Facts["volumes"] == nil
 }

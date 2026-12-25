@@ -50,7 +50,9 @@ export function Level({ name, pct, of, what = "belegt", plain }: { name: ReactNo
   )
 }
 
-export function Unreadable({ parts }: { parts: string[] }) {
+/** What the box could not read, in German; under the mouse as the box said it. */
+export function Unreadable({ parts, facts }: { parts: string[]; facts: object }) {
+  const said = (facts as { _said?: Record<string, string> })._said
   if (parts.length === 0) return null
-  return <div className="text-xs wrap-anywhere text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {parts.join(" · ")}</div>
+  return <div className="text-xs wrap-anywhere text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {parts.map((p, i) => <span key={p + i} title={said?.[p]}>{i > 0 && " · "}{p}</span>)}</div>
 }

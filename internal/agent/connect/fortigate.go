@@ -44,7 +44,7 @@ func (fortigate) Read(ctx context.Context, t Target) (Reading, error) {
 	var problems, unread []string
 	optional := func(what string, err error) {
 		if err != nil {
-			problems, unread = append(problems, what+": "+err.Error()), append(unread, what)
+			problems, unread = append(problems, what+": "+plainly(err)), append(unread, what)
 		}
 	}
 

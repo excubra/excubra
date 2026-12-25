@@ -13,6 +13,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { CardHead, Fact, Fold } from "@/components/card-head"
 import { Confirm } from "@/components/confirm"
 import { FormDialog } from "@/components/form-dialog"
+import { Unreadable } from "@/components/facts-parts"
 import { Hint } from "@/components/hint"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Ago } from "@/components/clock"
@@ -134,7 +135,7 @@ export function FactsView({ facts }: { facts: Record<string, unknown> }) {
           <Complex value={v} />
         </div>
       ))}
-      {problems.length > 0 && <div className="text-xs text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {problems.join(" · ")}</div>}
+      <Unreadable parts={problems} facts={facts} />
     </div>
   )
 }

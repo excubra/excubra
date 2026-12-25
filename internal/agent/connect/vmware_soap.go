@@ -156,7 +156,7 @@ func (c *vmwClient) do(req *http.Request, out any) (int, error) {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		return resp.StatusCode, nil
 	}
-	flat := &vmwFlat{c: c, d: xml.NewDecoder(&vmwBody{r: resp.Body, c: c, left: vmwMaxAnswer})}
+	flat := &vmwFlat{c: c, d: xml.NewDecoder(&vmwTags{r: &vmwBody{r: resp.Body, c: c, left: vmwMaxAnswer}})}
 	if err := xml.NewTokenDecoder(flat).Decode(out); err != nil {
 		return resp.StatusCode, fmt.Errorf("answer: %w", err)
 	}
@@ -178,6 +178,46 @@ func (b *vmwBody) Read(p []byte) (int, error) {
 	}
 	n, err := b.r.Read(p[:min(int64(len(p)), most)])
 	b.left, b.c.left = b.left-int64(n), b.c.left-int64(n)
+	return n, err
+}
+
+// vmwTags refuses a tag longer than any the API has. The decoder keeps the attributes of
+// one tag together before anybody sees them, and four megabytes of `a=""` are a hundred in
+// memory.
+type vmwTags struct {
+	r     io.Reader
+	in    int  // bytes of the tag that is open, 0 outside
+	quote byte // the one that is open in it
+}
+
+const vmwMaxTag = 64 << 10
+
+func (t *vmwTags) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	for _, b := range p[:n] {
+		switch {
+		case t.in == 0:
+			if b == '<' {
+				t.in = 1
+			}
+			continue
+		case t.in == 1 && (b == '!' || b == '?'): // a comment or an instruction, which has no attributes
+			t.in = 0
+			continue
+		case t.quote != 0:
+			if b == t.quote {
+				t.quote = 0
+			}
+		case b == '"' || b == '\'':
+			t.quote = b
+		case b == '>':
+			t.in = 0
+			continue
+		}
+		if t.in++; t.in > vmwMaxTag {
+			return 0, errors.New("larger than expected")
+		}
+	}
 	return n, err
 }
 

@@ -78,7 +78,7 @@ func pveSlowParts(c *pveClient, nodes []pveNodeFact, online []string, state map[
 		case pveRefused(err):
 			fresh.Problem = "users and second factors: not permitted"
 		default:
-			fresh.Problem = "users and second factors: " + pveText(err.Error(), pveTextLen)
+			fresh.Problem = "users and second factors: " + pveText(plainly(err), pveTextLen)
 		}
 		if c.ctx.Err() == nil {
 			users, haveUsers = fresh, true
@@ -155,7 +155,7 @@ func pveNodeSlowRead(c *pveClient, node string, now time.Time) (*pveNodeSlow, bo
 		if pveRefused(err) {
 			ns.Problems = append(ns.Problems, what+" on "+node+": not permitted")
 		} else {
-			ns.Problems = append(ns.Problems, what+" on "+node+": "+pveText(err.Error(), pveTextLen))
+			ns.Problems = append(ns.Problems, what+" on "+node+": "+pveText(plainly(err), pveTextLen))
 		}
 	}
 	base := "/nodes/" + url.PathEscape(node)

@@ -137,7 +137,7 @@ type unifiReading struct {
 // a person.
 func (r *unifiReading) miss(part string, err error) {
 	r.unread = append(r.unread, part)
-	r.problems = append(r.problems, part+": "+pveText(err.Error(), pveTextLen))
+	r.problems = append(r.problems, part+": "+pveText(plainly(err), pveTextLen))
 }
 
 // left says whether there is time for another question.

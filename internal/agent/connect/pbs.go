@@ -201,7 +201,7 @@ func (r *pbsReading) miss(part string, err error) {
 		r.problems = append(r.problems, part+": not permitted, or this release does not know it")
 		return
 	}
-	r.problems = append(r.problems, part+": "+pveText(err.Error(), pveTextLen))
+	r.problems = append(r.problems, part+": "+pveText(plainly(err), pveTextLen))
 }
 
 // left says whether there is time for another question.

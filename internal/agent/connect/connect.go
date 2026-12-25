@@ -16,7 +16,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"sync"
@@ -59,10 +61,12 @@ type Logins struct {
 	at map[string][]time.Time // address and account → when
 }
 
-// recent says how many there were within a time, on either side of a clock that was set.
-func (l *Logins) recent(account string, now time.Time, within time.Duration) int {
+// try counts one before it is sent, unless there were already as many as allowed within
+// a time, on either side of a clock that was set. Connectors that start together ask at
+// the same moment, so looking and counting are one step. undo takes it back.
+func (l *Logins) try(account string, now time.Time, within time.Duration, most int) (undo func(), ok bool) {
 	if l == nil {
-		return 0
+		return func() {}, true
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -72,16 +76,9 @@ func (l *Logins) recent(account string, now time.Time, within time.Duration) int
 			n++
 		}
 	}
-	return n
-}
-
-// try counts one, before it is sent. The function it returns takes it back.
-func (l *Logins) try(account string, now time.Time) (undo func()) {
-	if l == nil {
-		return func() {}
+	if n >= most {
+		return func() {}, false
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.at == nil {
 		l.at = map[string][]time.Time{}
 	}
@@ -99,7 +96,7 @@ func (l *Logins) try(account string, now time.Time) (undo func()) {
 		if i := slices.Index(l.at[account], now); i >= 0 {
 			l.at[account] = slices.Delete(l.at[account], i, i+1)
 		}
-	}
+	}, true
 }
 
 // unreadKey is where the facts name the parts a reader asked for and did not get, in
@@ -249,6 +246,12 @@ func (r *Runner) loop(ctx context.Context, cfg wire.ConnectorConfig) {
 	}
 }
 
+// asked is how Go's client begins an error. The address is that of the connector, and with
+// the path behind it there would be no room for what went wrong.
+var asked = regexp.MustCompile(`\b(?:Get|Post|Head) "[^"]*": `)
+
+func plainly(err error) string { return asked.ReplaceAllString(err.Error(), "") }
+
 // ReadOnce reads one connector now and records the result.
 func (r *Runner) ReadOnce(ctx context.Context, cfg wire.ConnectorConfig) {
 	rep := wire.ConnectorReport{ID: cfg.ID, DeviceID: cfg.DeviceID, Kind: cfg.Kind, CollectedAt: r.Now().UTC()}
@@ -259,7 +262,7 @@ func (r *Runner) ReadOnce(ctx context.Context, cfg wire.ConnectorConfig) {
 			return // the connector was changed or removed meanwhile; the device did not fail
 		}
 		// the words are in part the device's own, and the heartbeat has room for so much
-		rep.Error = observed.Text(err.Error(), observed.MaxDetail)
+		rep.Error = observed.Text(plainly(err), observed.MaxDetail)
 		r.Log.Warn("connector", "kind", cfg.Kind, "device", cfg.DeviceID, "err", rep.Error)
 	} else {
 		rep.OK = true
@@ -305,13 +308,19 @@ func (r *Runner) read(ctx context.Context, cfg wire.ConnectorConfig) (Reading, s
 		r.mu.Unlock()
 		return Reading{}, "", err
 	}
-	state := r.state[cfg.ID]
+	// The reader works on a copy: one that was cancelled may still be busy when the next
+	// loop begins, and leaves nothing behind.
+	state := maps.Clone(r.state[cfg.ID])
 	if state == nil {
 		state = map[string]string{}
-		r.state[cfg.ID] = state
 	}
 	r.mu.Unlock()
 	reading, err := reader.Read(cctx, Target{URL: cfg.URL, Secret: secret, Client: client, State: state, Logins: &r.logins, Now: r.Now()})
+	r.mu.Lock()
+	if ctx.Err() == nil {
+		r.state[cfg.ID] = state
+	}
+	r.mu.Unlock()
 	return reading, seen.get(), err
 }
 

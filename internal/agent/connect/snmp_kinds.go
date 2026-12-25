@@ -133,7 +133,9 @@ func (r *snmpReading) synology() {
 	}
 
 	var disks []snmpDisk
-	for _, row := range r.table("disks", "1.3.6.1.4.1.6574.2.1.1", 2, 12, 5, 13, 3, 6, 7, 11) { // the names first: findings hang on them
+	rows := r.table("disks", "1.3.6.1.4.1.6574.2.1.1", 2, 12, 5, 13, 3, 6, 7, 11) // the names first: findings hang on them
+	says := r.known("health", slices.ContainsFunc(rows, func(row snmpRow) bool { return row.col[13].Exists() }))
+	for _, row := range rows {
 		d := snmpDisk{Name: cmp.Or(snmpText(row.col[12], snmpNameLen), snmpText(row.col[2], snmpNameLen)), Model: snmpText(row.col[3], snmpNameLen),
 			State: snmpIsUnknown, TempC: r.celsius(row.col[6]), Role: snmpText(row.col[7], 20), LifePct: snmpWithin(row.col[11], 100)}
 		status, _ := row.int(5)
@@ -143,6 +145,8 @@ func (r *snmpReading) synology() {
 		}
 		if h, ok := synologyHealth[health]; ok && d.State != snmpIsFailed && (h[0] == snmpIsFailed || h[0] == snmpIsWarn && d.State != snmpIsWarn) {
 			d.State, d.Detail = h[0], h[1]
+		} else if !row.col[13].Exists() && says && d.State == snmpIsOK {
+			d.State = snmpIsUnknown // releases before 7.1 never say it, this one did
 		}
 		disks = append(disks, d)
 	}
@@ -150,7 +154,7 @@ func (r *snmpReading) synology() {
 
 	var pools []snmpPool
 	var volumes []snmpVolume
-	rows := r.table("raid", "1.3.6.1.4.1.6574.3.1.1", 2, 3, 4, 5, 7)
+	rows = r.table("raid", "1.3.6.1.4.1.6574.3.1.1", 2, 3, 4, 5, 7)
 	for _, row := range rows {
 		name := snmpText(row.col[2], snmpNameLen)
 		state := [2]string{snmpIsUnknown}
@@ -247,7 +251,9 @@ func (r *snmpReading) qnap() {
 	}
 
 	var disks []snmpDisk
-	for _, row := range r.table("disks", "1.3.6.1.4.1.24681.1.3.11.1", 2, 4, 3, 5, 6, 7) {
+	rows := r.table("disks", "1.3.6.1.4.1.24681.1.3.11.1", 2, 4, 7, 3, 5, 6)
+	says := r.known("smart", slices.ContainsFunc(rows, func(row snmpRow) bool { return row.col[7].Exists() }))
+	for _, row := range rows {
 		status, ok := row.int(4)
 		if ok && status == qnapNoDisk {
 			continue // an empty bay
@@ -262,6 +268,8 @@ func (r *snmpReading) qnap() {
 		smart := strings.ToLower(snmpText(row.col[7], 20))
 		if d.State == snmpIsOK && (strings.Contains(smart, "warn") || strings.Contains(smart, "abnormal") || strings.Contains(smart, "error") || strings.Contains(smart, "fail")) {
 			d.State, d.Detail = snmpIsWarn, "smart"
+		} else if d.State == snmpIsOK && says && !row.col[7].Exists() {
+			d.State = snmpIsUnknown
 		}
 		disks = append(disks, d)
 	}
@@ -326,7 +334,7 @@ const (
 func (r *snmpReading) ups(apc, rfc snmp.Value) {
 	u := snmpUPSFact{Source: snmpIsUnknown}
 	var seconds int64
-	testing := false
+	testing, asks := false, false
 	says := func(v snmp.Value, number int64) bool { n, ok := v.Int(); return ok && n == number }
 	minutes := func(v snmp.Value, per int64) {
 		if n, ok := v.Int(); ok && n >= 0 && n/per <= upsMaxMinutes && u.MinutesLeft == nil {
@@ -348,10 +356,12 @@ func (r *snmpReading) ups(apc, rfc snmp.Value) {
 			}
 			u.ChargePct, u.TempC, u.LoadPct = snmpWithin(got[4], 100), r.celsius(got[5]), snmpWithin(got[8], 200)
 			minutes(got[6], 6000) // hundredths of a second
-			if n, ok := got[7].Int(); ok && (n == 1 || n == 2) {
+			n, ok := got[7].Int()
+			if ok = ok && (n == 1 || n == 2); ok {
 				bad := n == 2
 				u.Replace = &bad
 			}
+			asks = r.known("replace", ok)
 		}
 	}
 	if rfc.Exists() {
@@ -386,7 +396,7 @@ func (r *snmpReading) ups(apc, rfc snmp.Value) {
 			before := len(r.unread)
 			alarms := r.table("ups", "1.3.6.1.2.1.33.1.6.2.1", 2)
 			bad := slices.ContainsFunc(alarms, func(row snmpRow) bool { return slices.Equal(row.col[2].OID(), upsBatteryBad) })
-			if bad || len(r.unread) == before {
+			if bad || len(r.unread) == before && !asks { // its own table says it, only not this time
 				u.Replace = &bad
 			}
 		}
@@ -485,7 +495,7 @@ func (r *snmpReading) printer() bool {
 		}
 		switch {
 		case ok && level >= 0 && full > 0:
-			pct := int64(float64(min(level, full)) / float64(full) * 100)
+			pct := int64(float64(min(level, full)) * 100 / float64(full))
 			s.Pct = &pct
 		case ok && level == levelSome:
 			s.Some = true

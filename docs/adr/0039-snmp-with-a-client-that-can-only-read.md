@@ -84,14 +84,18 @@ UDP answers can be forged by anybody in the network, so an answer counts only if
 
 After a silence nothing more is asked in that read, with one exception: a device that
 says nothing to a question for many rows is asked for one row, and if it answers that it
-is read row by row from then on. One object a device stumbles over takes nothing else
-with it.
+is read row by row for the next hour. Then it is asked for many again, because a few lost
+packets look the same, and a large switch read row by row does not fit in the time. One
+object a device stumbles over takes nothing else with it.
 
 What did not come is named, and no finding closes because of it (ADR-0015 §8):
 
 - Of a list that was cut, what is shown is complete and is judged. Of what is not shown,
   nobody knows whether it is gone.
-- A value that is missing on a thing that is there settles nothing about that value.
+- A value that is missing on a thing that is there settles nothing about that value. Some
+  devices never say how healthy a disk is. If this one said it within the last week, a disk
+  without it is unknown, and not fine. The same holds for a battery to be replaced.
+- A row without the column that names it makes the list incomplete.
 - A device that was a NAS or a UPS within the last week, and does not say so this time, is
   still one, and its parts count as not read. A device with another object ID is another
   device.

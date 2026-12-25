@@ -1744,7 +1744,7 @@ func (s *Store) DeleteConnector(ctx context.Context, id string) error {
 // that answers. It reports how many devices carry a note afterwards.
 //
 // whole says that guests is all of them. A list that was cut to size names those that are
-// in it and takes nothing from the others.
+// in it and takes no name from the others; but a guest that runs elsewhere may have it.
 //
 // Two hypervisors may know the same address: the replica of a machine waits, switched
 // off, on the second one, or a host is read by itself and through its vCenter as well. A
@@ -1756,10 +1756,12 @@ func (s *Store) SetDeviceGuests(ctx context.Context, connectorID, siteID string,
 		return 0, wrap("device guests", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if whole {
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '', guest_off = 0 WHERE guest_connector = ?`, connectorID); err != nil {
-			return 0, wrap("device guests", err)
-		}
+	was := `UPDATE devices SET guest_connector = '', guest_ref = '', guest_name = '', guest_off = 0 WHERE guest_connector = ?`
+	if !whole {
+		was = `UPDATE devices SET guest_off = 1 WHERE guest_connector = ?` // until the list says that it runs
+	}
+	if _, err := tx.ExecContext(ctx, was, connectorID); err != nil {
+		return 0, wrap("device guests", err)
 	}
 	n := 0
 	for mac, g := range guests {

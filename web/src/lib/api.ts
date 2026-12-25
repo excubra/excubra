@@ -159,7 +159,7 @@ export interface Overview {
   attention: Attention[] | null
 }
 export interface AckView { actor: string; at: string; note: string }
-export interface Attention { kind: string; since: string; tenant: string; tenantId: string; site: string; siteId: string; name: string; address: string; id: string; href: string; detail: string; ack?: AckView }
+export interface Attention { kind: string; since: string; tenant: string; tenantId: string; site: string; siteId: string; name: string; address: string; id: string; href: string; detail: string; said?: string; ack?: AckView }
 export interface TenantRow extends Tenant { sites: number; boxes: number; boxesOnline: number; boxesHeld: number; hosts: number; up: number; down: number; quiet: number; devices: number; attention: number }
 /** Who reads a customer: nobody, the model on our own hardware, or the provider (ADR-0036). */
 export type AIScope = "off" | "local" | "facts"

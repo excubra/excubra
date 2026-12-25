@@ -956,6 +956,9 @@ func TestVMwareTakesNoHarm(t *testing.T) {
 		"nested without end": {func(f *fakeVMware) {
 			f.raw[vmwRetrieve] = envelope("RetrievePropertiesEx", strings.Repeat("<a>", 100000))
 		}, "nested too deep"},
+		"a tag without end": {func(f *fakeVMware) {
+			f.raw[vmwRetrieve] = envelope("RetrievePropertiesEx", "<a"+strings.Repeat(` a=""`, 600000)+"/>")
+		}, "larger than expected"},
 		"larger than allowed": {func(f *fakeVMware) {
 			f.raw[vmwRetrieve] = envelope("RetrievePropertiesEx", "<a>"+strings.Repeat("x", 5<<20)+"</a>")
 		}, "larger than expected"},
@@ -1161,5 +1164,27 @@ func TestVMwareFixture(t *testing.T) {
 	}
 	if string(got) != string(want) {
 		t.Errorf("%s drifted from the reader (run `make fixtures`)", path)
+	}
+}
+
+// Two datastores of one name are told apart also while one of them keeps to itself.
+func TestVMwareDatastoresOfOneName(t *testing.T) {
+	f := singleHost(t)
+	f.store("ds-7", "datastore1", 2000, 1500, true)
+	names := func() string {
+		facts, _ := f.mustRead()
+		out := []string{}
+		for _, s := range facts["datastores"].([]any) {
+			out = append(out, fmt.Sprint(s.(map[string]any)["name"]))
+		}
+		slices.Sort(out)
+		return fmt.Sprint(out, facts["datastores_total"])
+	}
+	if got := names(); got != "[datastore1 (ds-1) datastore1 (ds-7) nas-iso] 3" {
+		t.Fatal(got)
+	}
+	delete(f.objects["Datastore"][2].props, "summary.accessible")
+	if got := names(); got != "[datastore1 (ds-1) nas-iso] 3" {
+		t.Errorf("while the other one says nothing: %s", got)
 	}
 }

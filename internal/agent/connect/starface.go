@@ -52,25 +52,25 @@ func (starface) Read(ctx context.Context, t Target) (Reading, error) {
 	if err := get("/rest/server/state", &state); err == nil {
 		facts["state"] = compact(state)
 	} else {
-		problems = append(problems, "state: "+err.Error())
+		problems = append(problems, "state: "+plainly(err))
 	}
 	var lic json.RawMessage
 	if err := get("/rest/server/licenses", &lic); err == nil {
 		facts["licenses"] = compact(lic)
 	} else {
-		problems = append(problems, "licenses: "+err.Error())
+		problems = append(problems, "licenses: "+plainly(err))
 	}
 	var users []json.RawMessage
 	if err := get("/rest/users", &users); err == nil {
 		metrics["users"] = float64(len(users))
 	} else {
-		problems = append(problems, "users: "+err.Error())
+		problems = append(problems, "users: "+plainly(err))
 	}
 	var numbers []json.RawMessage
 	if err := get("/rest/phonenumbers", &numbers); err == nil {
 		metrics["phonenumbers"] = float64(len(numbers))
 	} else {
-		problems = append(problems, "phonenumbers: "+err.Error())
+		problems = append(problems, "phonenumbers: "+plainly(err))
 	}
 	if len(problems) > 0 {
 		facts["problems"] = problems

@@ -521,6 +521,14 @@ func TestSNMPPrinter(t *testing.T) {
 	for _, s := range rowsOf(rd.Facts, "supplies") {
 		got = append(got, fmt.Sprint(s["name"], "|", s["kind"], "|", s["color"], "|", s["pct"], "|", s["some"]))
 	}
+	for _, level := range []int{0, 29, 57, 58, 99, 100} { // of 100: as it is, not one less
+		o := printerObjects()
+		o["1.3.6.1.2.1.43.11.1.1.8.1.1"], o["1.3.6.1.2.1.43.11.1.1.9.1.1"] = 100, level
+		_, tg := startSNMP(t, o)
+		if pct := rowsOf(readSNMP(t, tg).Facts, "supplies")[0]["pct"]; pct != float64(level) {
+			t.Errorf("%d of 100 is shown as %v", level, pct)
+		}
+	}
 	want := []string{"Black Toner Cartridge|toner|black|8|<nil>", "Toner Patrone C|toner|cyan|77|<nil>", "Magenta Toner Cartridge|toner|magenta|64|<nil>", "Toner Gelb für 4000 Seiten|toner|yellow|<nil>|true",
 		"Waste Toner Box|waste|<nil>|82|<nil>", "Drum Unit|drum|<nil>|<nil>|<nil>", "Belt Unit|transfer|<nil>|100|<nil>"}
 	if !slices.Equal(got, want) {
@@ -830,6 +838,84 @@ func TestSNMPFixture(t *testing.T) {
 		}
 		if string(got) != string(want) {
 			t.Errorf("%s drifted from the reader (run `make fixtures`)", path)
+		}
+	}
+}
+
+// What a device said and leaves out once is not known, and not fine: a finding that hangs
+// on it stays. Without a memory of it, or after a week, it is what the device says.
+func TestSNMPMissingValue(t *testing.T) {
+	fixed := snmptest.OID("1.3.6.1.2.1.25.2.1.4")
+	server := func() map[string]any {
+		return join(basics("server-muster", "Linux", 72), tableOf("1.3.6.1.2.1.25.2.3.1", map[string]map[int]any{
+			"1": {2: fixed, 3: "/", 4: 4096, 5: 5000000, 6: 1000000}, "2": {2: fixed, 3: "/daten", 4: 4096, 5: 50000000, 6: 49000000}}))
+	}
+	apc := func() map[string]any {
+		return join(apcUPS(), map[string]any{"1.3.6.1.2.1.33.1.6.1.0": snmptest.Gauge(0)})
+	}
+	for _, c := range []struct {
+		device    func() map[string]any
+		oid       string
+		rule, key string
+		week      bool // whether a week makes a difference
+	}{
+		{server, "1.3.6.1.2.1.25.2.3.1.3.2", "snmp.volume_full", "/daten", false},
+		{server, "1.3.6.1.2.1.25.2.3.1.4.2", "snmp.volume_full", "/daten", false},
+		{synologyNAS, "1.3.6.1.4.1.6574.2.1.1.2.2", "snmp.disk_failing", "Drive 3", false},
+		{synologyNAS, "1.3.6.1.4.1.6574.3.1.1.2.1", "snmp.raid_degraded", "Storage Pool 1", false},
+		{synologyNAS, "1.3.6.1.4.1.6574.2.1.1.13.", "snmp.disk_failing", "Drive 4", true},
+		{qnapNAS, "1.3.6.1.4.1.24681.1.3.11.1.7.", "snmp.disk_failing", "HDD2", true},
+		{apc, "1.3.6.1.4.1.318.1.1.1.2.2.4.0", "snmp.ups_battery", "", true},
+	} {
+		a, tg := startSNMP(t, c.device())
+		rd := readSNMP(t, tg)
+		all := rules.Evaluate(rules.Input{Kind: wire.ConnectorSNMP, Facts: rd.Facts, Metrics: rd.Metrics, Now: tg.Now})
+		i := slices.IndexFunc(all, func(f rules.Finding) bool { return f.Rule == c.rule && f.Key == c.key })
+		if i < 0 {
+			t.Fatalf("%s: %v", c.oid, all)
+		}
+		open := all[i]
+		less := c.device()
+		for oid := range less {
+			if strings.HasPrefix(oid, c.oid) {
+				delete(less, oid)
+			}
+		}
+		a.Set(less)
+		unread := func(after time.Duration) bool {
+			later := tg
+			later.Now = tg.Now.Add(after)
+			rd := readSNMP(t, later)
+			return rules.Unread(rules.Input{Kind: wire.ConnectorSNMP, Facts: rd.Facts, Metrics: rd.Metrics, Now: later.Now}, open)
+		}
+		if !unread(5 * time.Minute) {
+			t.Errorf("without %s: %s was settled by nothing", c.oid, c.rule)
+		}
+		if c.week && unread(8*24*time.Hour) {
+			t.Errorf("without %s for a week: %s waits forever", c.oid, c.rule)
+		}
+	}
+}
+
+// That a device managed few rows at once may have been the network: an hour later it is
+// asked for many again.
+func TestSNMPAsksForManyAgain(t *testing.T) {
+	a, tg := startSNMP(t, switchObjects())
+	questions := func(after time.Duration) int {
+		later := tg
+		later.Now = tg.Now.Add(after)
+		before := len(a.Asked())
+		readSNMP(t, later)
+		return len(a.Asked()) - before
+	}
+	many := questions(0)
+	tg.State["rows"] = "1 " + tg.Now.Format(time.RFC3339)
+	if n := questions(30 * time.Minute); n < 5*many {
+		t.Errorf("%d questions within the hour, %d for many rows at once", n, many)
+	}
+	for _, after := range []time.Duration{61 * time.Minute, 2 * time.Hour} {
+		if n := questions(after); n != many {
+			t.Errorf("after %v: %d questions, want %d", after, n, many)
 		}
 	}
 }

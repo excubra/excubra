@@ -29,11 +29,9 @@ func Problem(line string) string {
 	} else if part, w, cut := strings.Cut(head, " on "); cut {
 		name, where, at = part, w, true
 	}
-	label, known := parts[name]
+	label, known := partLabel(name)
 	if !known {
-		if label = translate(name); label == name {
-			return upper(translate(line))
-		}
+		return upper(translate(line))
 	}
 	if at {
 		label += " (" + where + ")"
@@ -41,16 +39,30 @@ func Problem(line string) string {
 	return label + ": " + translate(why)
 }
 
-// Problems does it for a list as it stands in the facts of a reading.
-func Problems(list []any) []any {
-	out := make([]any, len(list))
+// partLabel is what the console calls a part, and whether it has a word for it.
+func partLabel(name string) (string, bool) {
+	if kind, ok := strings.CutPrefix(name, "log "); ok {
+		return "Protokoll " + kind, true // the device's own word for it
+	}
+	if label, ok := parts[name]; ok {
+		return label, true
+	}
+	label := translate(name) // "backups of 3 machines"
+	return label, label != name
+}
+
+// Problems does it for a list as it stands in the facts of a reading, and says of each
+// line what it was.
+func Problems(list []any) (lines []any, said map[string]string) {
+	lines, said = make([]any, len(list)), map[string]string{}
 	for i, p := range list {
-		out[i] = p
+		lines[i] = p
 		if s, ok := p.(string); ok {
-			out[i] = Problem(s)
+			line := Problem(s)
+			lines[i], said[line] = line, s
 		}
 	}
-	return out
+	return lines, said
 }
 
 // How Go says where it wanted to connect. The address is worth keeping, the rest is not.
@@ -59,6 +71,8 @@ var connection = []struct {
 	de string
 }{
 	{regexp.MustCompile(`\b(?:Get|Post|Head) "[^"]*": `), ``},
+	// a name server that says nothing is not the device's fault
+	{regexp.MustCompile(`\b(?:dial (?:tcp|udp)\d?: )?lookup (\S+?)(?: on \S+)?: (?:read udp \S+: )?i/o timeout`), `$1: der DNS-Server im Netz des Kunden antwortet nicht`},
 	{regexp.MustCompile(`\bdial (?:tcp|udp)\d?: lookup (\S+?)(?: on \S+)?: `), `$1: `},
 	{regexp.MustCompile(`\bdial (?:tcp|udp)\d? (\S+): `), `$1: `},
 	{regexp.MustCompile(`\b(?:read|write) (?:tcp|udp)\d? \S+->(\S+): `), `$1: `},
@@ -77,9 +91,11 @@ func translate(s string) string {
 	return s
 }
 
+// upper begins a sentence. A name or an address at its beginning is none of its words.
 func upper(s string) string {
 	r, n := utf8.DecodeRuneInString(s)
-	if n == 0 {
+	word, _, _ := strings.Cut(s, " ")
+	if n == 0 || strings.ContainsAny(strings.TrimRight(word, ":.,"), ".:/") {
 		return s
 	}
 	return string(unicode.ToUpper(r)) + s[n:]
@@ -89,20 +105,21 @@ func upper(s string) string {
 var parts = map[string]string{
 	// FortiGate
 	"interfaces": "Schnittstellen", "interface config": "Einstellungen der Schnittstellen", "resource usage": "Auslastung", "licenses": "Lizenzen", "ipsec": "IPsec-Tunnel", "ha": "Cluster",
-	"sslvpn": "SSL-VPN", "system global": "Grundeinstellungen", "firmware": "Firmware",
+	"ha peers": "Mitglieder des Clusters", "system global": "Grundeinstellungen", "virtual ips": "Virtuelle IPs", "virtual ip groups": "Gruppen virtueller IPs", "policies": "Regeln", "addresses": "Adressen",
+	"services": "Dienste", "zones": "Zonen", "central nat": "Zentrales NAT",
 	// Proxmox
 	"cluster status": "Zustand des Clusters", "users": "Benutzer", "users and second factors": "Benutzer und zweiter Faktor", "disks": "Platten", "zfs": "ZFS-Pools", "updates": "Updates",
 	"disks, pools and updates": "Platten, Pools und Updates", "backup jobs": "Backup-Aufträge", "backup coverage": "Backup-Abdeckung", "backup runs": "Backup-Läufe", "backup logs": "Backup-Protokolle",
 	// Proxmox Backup Server
-	"usage": "Belegung", "gc": "Aufräumen", "groups": "Sicherungen", "snapshots": "Stände", "sync jobs": "Sync-Aufträge", "verify jobs": "Prüf-Aufträge", "prune jobs": "Lösch-Aufträge", "tape jobs": "Band-Aufträge",
+	"usage": "Belegung", "gc": "Aufräumen", "groups": "Sicherungen", "snapshots": "Snapshots", "sync jobs": "Sync-Aufträge", "verify jobs": "Prüf-Aufträge", "prune jobs": "Lösch-Aufträge", "tape jobs": "Band-Aufträge",
 	// STARFACE
 	"state": "Zustand", "phonenumbers": "Rufnummern",
 	// UniFi
-	"clients": "Geräte der Leute", "clients by kind": "Geräte der Leute nach Art", "wifi": "WLAN", "devices": "UniFi-Geräte",
+	"clients": "Geräte der Leute", "clients by kind": "Geräte der Leute nach Art", "wifi": "WLAN", "devices": "UniFi-Geräte", "firmware": "Firmware",
 	// VMware
 	"hosts": "Hosts", "datastores": "Datenspeicher", "guests": "VMs", "license": "Lizenz", "sensors": "Sensoren",
 	// SNMP
-	"system": "Gerät", "raid": "RAID", "volumes": "Speicher", "ups": "USV", "printer": "Drucker", "supplies": "Verbrauch",
+	"system": "Gerät", "raid": "RAID", "volumes": "Speicher", "ups": "USV", "printer": "Drucker", "supplies": "Verbrauchsmaterial",
 }
 
 type phrase struct {

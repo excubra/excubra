@@ -752,6 +752,17 @@ func TestDeviceGuests(t *testing.T) {
 	if d, _ := s.Device(ctx, vm.ID); d.GuestName != "dc01-neu" {
 		t.Fatalf("a cut list took the name: %+v", d)
 	}
+	if got := replica(true); got != "dc01-neu" {
+		t.Fatalf("one that is off took it: %s", got)
+	}
+	// but one that runs elsewhere may have moved there
+	if got := replica(false); got != "dc01_replica" {
+		t.Fatalf("it runs on the second host, and the first one's cut list does not name it: %s", got)
+	}
+	_, err = s.SetDeviceGuests(ctx, "con_esx", "site_a", nil, true, "", DeviceGuest{})
+	must(t, err)
+	_, err = s.SetDeviceGuests(ctx, "con_pve", "site_a", on, true, "", DeviceGuest{})
+	must(t, err)
 	must(t, s.UpdateConnectorReading(ctx, "box_1", wire.ConnectorReport{ID: "con_pve", Error: "HTTP 500"}, t0))
 	if got := replica(false); got != "dc01_replica" {
 		t.Fatalf("the first host is gone, and the machine runs on the second: %s", got)

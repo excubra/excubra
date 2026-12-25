@@ -125,19 +125,23 @@ func viewConnector(c store.Connector, now time.Time) connectorView {
 }
 
 // germanProblems puts the parts that could not be read into German and leaves the rest of
-// the facts as they came.
+// the facts as they came. "_said" has each line as the box said it.
 func germanProblems(facts json.RawMessage) json.RawMessage {
 	var all map[string]json.RawMessage
 	var problems []any
 	if json.Unmarshal(facts, &all) != nil || json.Unmarshal(all["problems"], &problems) != nil {
 		return facts
 	}
-	b, err := json.Marshal(devsay.Problems(problems))
-	if err != nil {
-		return facts
+	lines, said := devsay.Problems(problems)
+	for key, v := range map[string]any{"problems": lines, "_said": said} { // the console shows no fact that begins with "_"
+		b, err := json.Marshal(v)
+		if err != nil {
+			return facts
+		}
+		all[key] = b
 	}
-	all["problems"] = b
-	if b, err = json.Marshal(all); err != nil {
+	b, err := json.Marshal(all)
+	if err != nil {
 		return facts
 	}
 	return b

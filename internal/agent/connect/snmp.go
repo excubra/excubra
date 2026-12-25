@@ -44,6 +44,7 @@ const (
 	snmpReserve   = 5 * time.Second
 	snmpSameStart = 5 * time.Minute             // how far the clocks of box and device may drift without a restart
 	snmpUpTurns   = 10 * time.Millisecond << 32 // after 497 days the number for it begins again
+	snmpFewFor    = time.Hour                   // that a device managed only a few rows at once may have been the network
 	snmpKnownFor  = 7 * 24 * time.Hour          // that a device was seen to be a NAS or a UPS counts this long
 	snmpMinVolume = 1 << 30                     // smaller ones are parts of the device's own system
 	snmpMinPass   = 8                           // RFC 3414 §11.2
@@ -95,14 +96,15 @@ func (snmpDevice) Read(ctx context.Context, t Target) (Reading, error) {
 		now = time.Now()
 	}
 	first := []snmp.OID{snmpDescr, snmpObjectID, snmpUpTime, snmpName, snmpServices, snmpHostUpTime, snmpSynology, snmpQNAP, snmpAPC, snmpUPS}
+	cfg.Rows = snmpRows(state, now)
 	c, got, err := snmpOpen(ctx, cfg, state, first)
 	if err != nil {
 		return Reading{}, err
 	}
 	defer func() {
 		_ = c.Close()
-		if n := c.Rows(); n > 0 {
-			state["rows"] = strconv.Itoa(n)
+		if n := c.Rows(); n > 0 && n != snmpRows(state, now) {
+			state["rows"] = strconv.Itoa(n) + " " + now.UTC().Format(time.RFC3339)
 		}
 	}()
 	if !slices.ContainsFunc(got, snmp.Value.Exists) {
@@ -116,7 +118,7 @@ func (snmpDevice) Read(ctx context.Context, t Target) (Reading, error) {
 		services = n
 	}
 	// A device that was a NAS an hour ago is one now, whatever its answer leaves out.
-	synology, qnap := r.known("synology", got[6]), r.known("qnap", got[7])
+	synology, qnap := r.known("synology", got[6].Exists()), r.known("qnap", got[7].Exists())
 	nas := true
 	switch {
 	case synology && !got[7].Exists():
@@ -128,7 +130,7 @@ func (snmpDevice) Read(ctx context.Context, t Target) (Reading, error) {
 	default:
 		nas = false
 	}
-	apc, rfc := r.known("apc", got[8]), r.known("ups", got[9])
+	apc, rfc := r.known("apc", got[8].Exists()), r.known("ups", got[9].Exists())
 	ups := apc || rfc
 	if ups {
 		if apc != got[8].Exists() || rfc != got[9].Exists() {
@@ -199,12 +201,24 @@ func snmpAddress(raw string) (string, error) {
 	return net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "161")), nil
 }
 
-// known says whether the device is of this kind: it shows the object of it, or did so
-// within the last days and still calls itself the same.
-func (r *snmpReading) known(kind string, v snmp.Value) bool {
-	key := "is:" + kind
+// snmpRows is how many rows the device managed at once within the last hour, or 0.
+func snmpRows(state map[string]string, now time.Time) int {
+	n, at, _ := strings.Cut(state["rows"], " ")
+	since, err := time.Parse(time.RFC3339, at)
+	if err != nil || now.Sub(since).Abs() > snmpFewFor {
+		return 0
+	}
+	rows, _ := strconv.Atoi(n)
+	return rows
+}
+
+// known says whether the device is of this kind, or says a thing at all: it does so now,
+// or did within the last days and still calls itself the same. What is missing then is
+// not known, and not gone or fine.
+func (r *snmpReading) known(what string, now bool) bool {
+	key := "is:" + what
 	id, _ := r.facts["object_id"].(string)
-	if v.Exists() {
+	if now {
 		r.state[key] = r.now.UTC().Format(time.RFC3339) + " " + id
 		return true
 	}
@@ -221,7 +235,6 @@ func (r *snmpReading) known(kind string, v snmp.Value) bool {
 // methods the user of version 3 has, nobody needs to know: the device says when it is
 // the other one, and what worked is tried first the next time.
 func snmpOpen(ctx context.Context, cfg snmp.Config, state map[string]string, first []snmp.OID) (*snmp.Client, []snmp.Value, error) {
-	cfg.Rows, _ = strconv.Atoi(state["rows"])
 	there := false // it said who it is: whatever follows is about the login
 	open := func() (*snmp.Client, []snmp.Value, error) {
 		c, err := snmp.Dial(ctx, cfg)
@@ -300,7 +313,7 @@ func snmpRefused(err error) error {
 // for a person.
 func (r *snmpReading) miss(part string, err error) {
 	r.unread = append(r.unread, part)
-	r.problems = append(r.problems, part+": "+pveText(err.Error(), snmpTextLen))
+	r.problems = append(r.problems, part+": "+pveText(plainly(err), snmpTextLen))
 }
 
 // alive says whether it is worth asking on. Every question to a device that went quiet
@@ -358,9 +371,15 @@ const snmpMore = "+" // behind the name of a part: internal/server/rules/snmp.go
 // table reads the columns of a table, the first of which decides what rows there are.
 // A column that does not come leaves the part unread: what came is shown, and nothing
 // is concluded from what did not. Of a table longer than the bound the first rows count.
+// A row that has no first column is there and cannot be told: the list is not complete.
 func (r *snmpReading) table(part, entry string, columns ...uint32) []snmpRow {
 	var rows []snmpRow
-	at := map[string]int{}
+	at, lost := map[string]int{}, map[string]bool{}
+	defer func() {
+		if len(lost) > 0 {
+			r.more(part, fmt.Sprintf("%d incomplete", len(lost)))
+		}
+	}()
 	for i, col := range columns {
 		err := r.alive()
 		var found []snmp.Binding
@@ -375,6 +394,7 @@ func (r *snmpReading) table(part, entry string, columns ...uint32) []snmpRow {
 			n, ok := at[index.String()]
 			if !ok {
 				if i > 0 {
+					lost[index.String()] = true
 					continue
 				}
 				n = len(rows)
@@ -539,13 +559,18 @@ var (
 // likes.
 func (r *snmpReading) storage(nas bool) {
 	var list []snmpVolume
+	nameless := 0
 	seen := map[[2]int64]bool{}
 	for _, row := range r.table("volumes", "1.3.6.1.2.1.25.2.3.1", 2, 3, 4, 5, 6) {
 		name := snmpText(row.col[3], snmpTextLen)
-		unit, ok := row.int(4)
-		if !slices.Equal(row.col[2].OID(), snmpFixedDisk) || name == "" || !ok || unit <= 0 || snmpOwnMounts.MatchString(name) {
+		if !slices.Equal(row.col[2].OID(), snmpFixedDisk) || snmpOwnMounts.MatchString(name) {
 			continue
 		}
+		if name == "" {
+			nameless++
+			continue
+		}
+		unit, ok := row.int(4) // without it there is a volume, and nobody knows how full
 		if nas && !strings.HasPrefix(name, "/volume") && !strings.HasPrefix(name, "/share/") {
 			continue
 		}
@@ -553,10 +578,11 @@ func (r *snmpReading) storage(nas bool) {
 		// or the wrong one; a negative one is shown without how full it is.
 		size, okSize := row.int(5)
 		used, okUsed := row.int(6)
+		okSize, okUsed = okSize && ok && unit > 0, okUsed && ok
 		if okSize && size >= 0 && float64(size)*float64(unit) < snmpMinVolume {
 			continue
 		}
-		if key := [2]int64{size * unit, used * unit}; size > 0 && seen[key] {
+		if key := [2]int64{size * unit, used * unit}; okSize && size > 0 && seen[key] {
 			continue // the same volume, mounted a second time
 		} else {
 			seen[key] = true
@@ -566,6 +592,9 @@ func (r *snmpReading) storage(nas bool) {
 			v.fill(float64(size), float64(used), float64(unit))
 		}
 		list = append(list, v)
+	}
+	if nameless > 0 {
+		r.more("volumes", fmt.Sprintf("%d incomplete", nameless))
 	}
 	r.volumes(list)
 }

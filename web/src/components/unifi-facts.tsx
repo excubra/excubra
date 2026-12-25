@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Box, Cable, CircleFadingArrowUp, Lock, LockOpen, Network, Router, UserRound, Users, Wifi, WifiOff, type LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { Unreadable } from "@/components/facts-parts"
 import { Hint } from "@/components/hint"
 import { Dot } from "@/components/status"
 import { useNow } from "@/hooks/use-now"
@@ -126,7 +127,7 @@ export function UnifiFacts({ facts, metrics }: { facts: Record<string, unknown>;
 
       {f.wifi && f.wifi.length > 0 && <Section title="WLAN"><ul className="divide-y rounded-xl border @3xl/main:max-w-xl">{[...f.wifi].sort((a, b) => Number(b.enabled) - Number(a.enabled)).map((w) => <WlanRow key={w.id} w={w} />)}</ul></Section>}
 
-      {problems.length > 0 && <div className="text-xs text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {problems.join(" · ")}</div>}
+      <Unreadable parts={problems} facts={f} />
     </div>
   )
 }

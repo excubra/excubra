@@ -70,6 +70,8 @@ So a refused login is remembered in the connector's state on the box, with its t
 - Refused and unanswered logins are counted for all connectors of the box together, by
   address and account: two within 20 minutes, then all of them wait. Two connectors with one
   account would otherwise lock it between them, and so would pausing and resuming one.
+- A login the box itself broke off, because somebody changed the connector meanwhile, counts
+  among those two and is not held against the host.
 
 A new login has to start afresh, so the runner now forgets what a reader remembered when the
 address or the sealed document of its connector changes. That holds for every kind.
@@ -146,7 +148,8 @@ date from somebody else. Those lines are not in the table, and EX0 says nothing 
 
 ### 6. Bounds, and what was not seen
 
-An answer may have 4 MiB, a reading 64 MiB in all, 128 levels and 300 pages per question. Per
+An answer may have 4 MiB, a single tag 64 KiB, a reading 64 MiB in all, 128 levels and 300
+pages per question. Per
 reading at most 64 hosts, 500 datastores and 1000 machines are taken. The facts carry 32
 hosts, 64 datastores and 150 machines and stay below 28 KiB; those with something the matter
 come first, and a list that was cut says so. At most 60 sensors are named, eight per host.
@@ -189,7 +192,9 @@ One rule is new, and it holds for Proxmox as well. A replica that waits on a sec
 carries the network address of its original. So a machine that is switched off does not take
 a name that a running machine of another hypervisor gave. Where both run, or one host is read by
 itself and through its vCenter, the device stays with the connector that named it first, as
-long as that one reads and its machine is on. Within one hypervisor the machine that is on
+long as that one reads and its machine is on. A list cut to size that does not name the
+machine says nothing about that, so one that runs elsewhere may take the name then. Within
+one hypervisor the machine that is on
 comes first, and then the lower number.
 
 **A Proxmox Backup Server is not compared with VMware machines.** They are not backed up

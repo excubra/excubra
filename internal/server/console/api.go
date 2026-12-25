@@ -91,7 +91,8 @@ type attention struct {
 	ID       string    `json:"id"`
 	Href     string    `json:"href"`
 	Detail   string    `json:"detail"`
-	Ack      *ackView  `json:"ack,omitempty"` // set when an operator has seen this outage
+	Said     string    `json:"said,omitempty"` // the detail in the words of the box or the device
+	Ack      *ackView  `json:"ack,omitempty"`  // set when an operator has seen this outage
 }
 
 type overviewData struct {
@@ -1144,7 +1145,7 @@ func (s *Server) failedConnectors(ctx context.Context) []attention {
 				return out
 			}
 		}
-		a := attention{Kind: "connector_failed", ID: c.ID, Name: ConnectorLabel(c.Kind), Address: c.URL, Href: "/devices/" + c.DeviceID + "?tab=konnektor", Detail: devsay.Error(c.LastError), TenantID: c.TenantID, SiteID: c.SiteID}
+		a := attention{Kind: "connector_failed", ID: c.ID, Name: ConnectorLabel(c.Kind), Address: c.URL, Href: "/devices/" + c.DeviceID + "?tab=konnektor", Detail: devsay.Error(c.LastError), Said: c.LastError, TenantID: c.TenantID, SiteID: c.SiteID}
 		if c.FailingSince != nil {
 			a.Since = *c.FailingSince
 		}

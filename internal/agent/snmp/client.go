@@ -394,6 +394,9 @@ func (c *Client) halves(ctx context.Context, oids []OID, stumbled *error) ([]Val
 func (c *Client) Walk(ctx context.Context, root OID, limit int) (found []Binding, cut bool, err error) {
 	at := root
 	for {
+		if err := ctx.Err(); err != nil {
+			return found, len(found) > 0, err
+		}
 		q := pdu{kind: pduGetBulk, index: min(c.bulk, limit-len(found)+1), binds: []Binding{{OID: at}}}
 		if c.bulk <= 1 {
 			q = pdu{kind: pduGetNext, binds: q.binds}

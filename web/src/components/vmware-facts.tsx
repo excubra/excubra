@@ -142,7 +142,7 @@ export function VMwareFacts({ facts, metrics }: { facts: Record<string, unknown>
       </>}>
         {guests.length === 0 ? (missed.has("guests") ? unread : none) : <Machines list={guests} hosts={!!f.vcenter} now={now} snapshotsKnown={!missed.has("snapshots")} />}
       </Section>
-      <Unreadable parts={f.problems ?? []} />
+      <Unreadable parts={f.problems ?? []} facts={f} />
     </div>
   )
 }

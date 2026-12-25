@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -534,4 +535,33 @@ func FuzzPacket(f *testing.F) {
 			t.Errorf("a string of %d octets", len(v.Bytes()))
 		}
 	})
+}
+
+// Whoever gave up waiting gets no more questions asked in his name.
+func TestWalkEndsWithItsContext(t *testing.T) {
+	const table = "1.3.6.1.2.1.2.2.1.2"
+	objects := map[string]any{}
+	for i := range 100 {
+		objects[fmt.Sprintf("%s.%d", table, i+1)] = "x"
+	}
+	a := snmptest.New(t, objects)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	n := 0
+	a.Change(func(a *snmptest.Agent) {
+		a.Community = "muster"
+		a.Tamper = func(_ byte, answer []byte) [][]byte {
+			if n++; n == 3 {
+				cancel()
+			}
+			return [][]byte{answer}
+		}
+	})
+	c := dial(t, Config{Address: a.Addr(), Community: "muster", Rows: 1})
+	if _, cut, err := c.Walk(ctx, ParseOID(table), 200); !errors.Is(err, context.Canceled) || !cut {
+		t.Errorf("cut %v, %v", cut, err)
+	}
+	if asked := len(a.Asked()); asked > 3 {
+		t.Errorf("%d questions, three were asked before", asked)
+	}
 }

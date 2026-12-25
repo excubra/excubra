@@ -124,7 +124,8 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    characters and cleaned before it is kept, because part of it is the device's own words,
    and the server refuses a heartbeat above 1 MiB with all that is in it. Refused logins of a
    device that locks accounts are counted for all connectors of the box together
-   (ADR-0041 §2).
+   (ADR-0041 §2). A reading that was broken off, because its connector changed, leaves
+   nothing behind in what the reader remembers.
 11. **The box speaks English, the console German.** What went wrong is in the box's log, in
    its report and in the database as the reader said it. The server puts it into German when
    it shows it (`internal/server/devsay`), so that it holds for older boxes too, and keeps

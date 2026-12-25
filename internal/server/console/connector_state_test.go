@@ -1,6 +1,7 @@
 package console
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -28,5 +29,28 @@ func TestAConnectorThatStoppedReadingIsNotGreen(t *testing.T) {
 		if got := viewConnector(c.con, now).Class; got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
+	}
+}
+
+// What the box could not read is said in German, and how it said it itself comes along.
+func TestProblemsInGermanWithTheOriginal(t *testing.T) {
+	v := viewConnector(store.Connector{LastError: "device refused the credential", Facts: json.RawMessage(`{"model":"X","problems":["virtual ips: not permitted"],"_unread":["virtual ips"]}`)}, time.Now())
+	var facts struct {
+		Model    string            `json:"model"`
+		Problems []string          `json:"problems"`
+		Said     map[string]string `json:"_said"`
+		Unread   []string          `json:"_unread"`
+	}
+	if err := json.Unmarshal(v.Facts, &facts); err != nil {
+		t.Fatal(err)
+	}
+	if len(facts.Problems) != 1 || facts.Problems[0] != "Virtuelle IPs: nicht erlaubt" || facts.Said[facts.Problems[0]] != "virtual ips: not permitted" || facts.Model != "X" || len(facts.Unread) != 1 {
+		t.Errorf("%+v", facts)
+	}
+	if v.LastError != "Das Gerät lehnt den Zugang ab" || v.Said != "device refused the credential" {
+		t.Errorf("%q, %q", v.LastError, v.Said)
+	}
+	if v := viewConnector(store.Connector{Facts: json.RawMessage(`{"model":"X"}`)}, time.Now()); string(v.Facts) != `{"model":"X"}` {
+		t.Errorf("nothing was unread: %s", v.Facts)
 	}
 }

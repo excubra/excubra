@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { ArrowUpCircle, Cpu, Fan, HardDrive, LockOpen, Network, Plug, PlugZap, Printer, Server, Thermometer, TriangleAlert, Zap } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Fact, Fold } from "@/components/card-head"
+import { Unreadable } from "@/components/facts-parts"
 import { Hint } from "@/components/hint"
 import { StateBadge } from "@/components/status"
 import { useNow } from "@/hooks/use-now"
@@ -263,7 +264,7 @@ export function SnmpFacts({ facts }: { facts: Record<string, unknown> }) {
       {(f.ports?.length ?? 0) > 0 && <Ports f={f} />}
 
       {(f.description || f.name) && <Fold title="Was das Gerät von sich sagt">{f.name && <Fact k="Name" mono>{f.name}</Fact>}{f.description && <Fact k="Beschreibung">{f.description}</Fact>}{f.object_id && <Fact k="Kennung" mono>{f.object_id}</Fact>}</Fold>}
-      {problems.length > 0 && <div className="text-xs text-muted-foreground"><span className="font-medium">Nicht lesbar:</span> {problems.join(" · ")}</div>}
+      <Unreadable parts={problems} facts={f} />
     </div>
   )
 }

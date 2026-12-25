@@ -1,15 +1,20 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -449,6 +454,76 @@ func TestABrokenOffReadingIsNoFailure(t *testing.T) {
 		time.Sleep(300 * time.Millisecond) // less than the first reading of the next loop needs
 		if rep, ok := r.Latest("con_1"); ok {
 			t.Errorf("then %d connectors: reported %q", len(next), rep.Error)
+		}
+	}
+}
+
+// Connectors that start together ask for a login at the same moment.
+func TestLoginsCountTogether(t *testing.T) {
+	for range 200 {
+		var all Logins
+		var sent atomic.Int32
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Go(func() {
+				if _, ok := all.try("192.0.2.10 ex0", pveNow, time.Hour, 2); ok {
+					sent.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if sent.Load() != 2 {
+			t.Fatalf("%d logins went out, two are allowed", sent.Load())
+		}
+	}
+}
+
+// A reading that was broken off leaves nothing behind for the next one: neither half of
+// what it learned, nor that the device gave no answer to a login the box itself hung up on.
+func TestABrokenOffReadingLeavesNothingBehind(t *testing.T) {
+	f := singleHost(t)
+	asked, serve := make(chan struct{}, 1), f.srv.Config.Handler
+	var logins atomic.Int32
+	f.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		if bytes.Contains(b, []byte("<Login ")) && logins.Add(1) == 1 {
+			asked <- struct{}{}
+			<-r.Context().Done()
+			return
+		}
+		serve.ServeHTTP(w, r)
+	})
+	r := testRunner()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go r.Run(ctx)
+	cfg := wire.ConnectorConfig{ID: "con_v", DeviceID: "dev_v", Kind: wire.ConnectorVMware, URL: f.srv.URL, Sealed: vmwTestCred, Version: "v1", IntervalS: 300}
+	r.Apply([]wire.ConnectorConfig{cfg})
+	<-asked
+	cfg.Version, cfg.IntervalS = "v2", 600
+	r.Apply([]wire.ConnectorConfig{cfg})
+	for range 100 {
+		if rep, ok := r.Latest("con_v"); ok {
+			if !rep.OK {
+				t.Fatalf("after a new interval: %s", rep.Error)
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the next loop never read")
+}
+
+// The path of a question has no place in the text about what went wrong with it.
+func TestErrorsWithoutTheQuestion(t *testing.T) {
+	for in, want := range map[string]string{
+		`Get "https://192.0.2.10:8007/api2/json/admin/datastore/lager/snapshots?ns=muster%2Faussen": dial tcp 192.0.2.10:8007: connect: connection refused`: "dial tcp 192.0.2.10:8007: connect: connection refused",
+		`login failed (classic: Post "https://pbx.muster.example/rest/login": EOF; oauth2: Get "https://pbx.muster.example/x": EOF)`:                        "login failed (classic: EOF; oauth2: EOF)",
+		"HTTP 500 from /sdk": "HTTP 500 from /sdk",
+	} {
+		if got := plainly(errors.New(in)); got != want {
+			t.Errorf("%s\n got %s", in, got)
 		}
 	}
 }
