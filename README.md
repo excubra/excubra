@@ -14,8 +14,8 @@ turns that into state transitions delivered to a CRM by webhook and, if you want
 people by mail or push. On top of that, each switched per site: a throttled service
 scan inside and a look at the public address from outside, decoy ports that report who
 knocks, a DNS sensor, the logs the devices write (syslog, kept for days and read by
-people only), read-only connectors for firewalls, hypervisors, backup servers and phone
-systems, remote access for the provider's technicians through the box, and a monthly
+people only), read-only connectors for firewalls, hypervisors, backup servers, phone
+systems and whatever speaks SNMP (NAS, UPS, printers, switches), remote access for the provider's technicians through the box, and a monthly
 report per customer. Customers can look at an extract of it on a portal of their own.
 
 The name: *excubiae* is Latin for the night watch. The zero is the promise — zero open

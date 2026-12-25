@@ -72,6 +72,7 @@ var readers = map[string]Reader{
 	wire.ConnectorPBS:       pbs{},
 	wire.ConnectorVMware:    vmware{},
 	wire.ConnectorUniFi:     unifi{},
+	wire.ConnectorSNMP:      snmpDevice{},
 }
 
 // Runner runs the configured connectors.

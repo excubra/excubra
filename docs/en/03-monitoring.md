@@ -114,7 +114,7 @@ the overview.
 EX0 never sends the prevention list: it shows where a network is weak and does not belong in a mailbox
 ([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
 
-## Read-only access to firewall, hypervisor, backup server, UniFi, phone system
+## Read-only access to firewall, hypervisor, backup server, UniFi, NAS, UPS, phone system
 
 On a device's page a read-only login can be entered. The browser encrypts it for exactly this box; the
 server cannot read it ([ADR-0015](../adr/0015-connectors-and-sealed-credentials.md)). With a FortiGate it
@@ -122,7 +122,9 @@ also shows which ports the firewall opens to the internet, without any scan. Wit
 sees whether every machine is backed up in its rhythm and the backup verified
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
 
-**VMware** works with a single ESXi host and with a vCenter. EX0 then reports broken hardware, datastores
+### VMware
+
+This works with a single ESXi host and with a vCenter. EX0 then reports broken hardware, datastores
 that are full or lost, old snapshots, releases without support and a licence that runs out.
 
 1. Create an account of its own, “ex0”, with the role “Read-only” on the host or in the vCenter. The form
@@ -153,3 +155,19 @@ them up. EX0 itself only reads. This comes closest to a key that only reads:
 People report that the key goes on reading after that and can change nothing any more. The vendor does not
 promise it. If the key sees several sites, the name of this customer's site has to be entered with it. EX0
 reads only that one ([ADR-0040](../adr/0040-unifi-is-read-one-site-at-a-time.md)).
+
+### NAS, UPS, printer and switch
+
+The box reads a NAS, a UPS, a printer or a switch over **SNMP**. On the device, switch on SNMP v3 and create
+a user that may only read, with SHA and AES and two different passwords. Then, on the device's page,
+**Konnektor → Verbinden → SNMP**. What it is, the device says itself. EX0 reports:
+
+- a disk that failed or is wearing out, and a RAID without its full reserve,
+- a volume that is 90 % full,
+- a UPS that runs on its battery, is overloaded or needs a new battery,
+- power supply, fans, heat and an update for a NAS made by Synology.
+
+Toner, paper and ports without a cable are only shown. If a device does not know v3 with AES, SNMP v2c
+remains. Its password, the community, travels through the network in the clear: set one of your own, not
+`public`. EX0 can change nothing over SNMP, the command for it is not in the program
+([ADR-0039](../adr/0039-snmp-with-a-client-that-can-only-read.md)).

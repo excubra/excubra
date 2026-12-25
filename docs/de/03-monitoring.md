@@ -120,7 +120,7 @@ auf der Übersicht.
 Die Präventionsliste verschickt EX0 nie: Sie zeigt, wo ein Netz schwach ist, und gehört nicht in ein
 Postfach ([ADR-0038](../adr/0038-the-monthly-report-goes-out-by-mail.md)).
 
-## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, UniFi, Telefonanlage
+## Lesender Zugang zu Firewall, Hypervisor, Backup-Server, UniFi, NAS, USV, Telefonanlage
 
 Auf der Seite eines Geräts lässt sich ein nur lesender Zugang eintragen. Der Browser verschlüsselt
 ihn für genau diese Box; der Server kann ihn nicht lesen
@@ -129,7 +129,9 @@ welche Ports sie ins Internet freigibt, ganz ohne Scan. Beim Proxmox Backup Serv
 Maschine in ihrem Rhythmus gesichert und die Sicherung geprüft ist
 ([ADR-0034](../adr/0034-backups-are-read-where-they-lie.md)).
 
-**VMware** geht mit einem einzelnen ESXi-Host und mit einem vCenter. EX0 meldet dann defekte Hardware,
+### VMware
+
+Das geht mit einem einzelnen ESXi-Host und mit einem vCenter. EX0 meldet dann defekte Hardware,
 volle oder verlorene Datastores, alte Snapshots, Versionen ohne Support und eine Lizenz, die abläuft.
 
 1. Auf dem Host oder im vCenter ein eigenes Konto „ex0“ mit der Rolle „Read-only“ anlegen. Wie, steht im
@@ -160,3 +162,19 @@ kann sie nicht nachsehen. EX0 selbst liest nur. So kommt man einem Schlüssel am
 Nach Berichten von Anwendern liest der Schlüssel danach weiter und kann nichts mehr ändern. Der Hersteller sagt
 das nicht zu. Sieht der Schlüssel mehrere Sites, muss der Name der Site dieses Kunden dabeistehen. EX0 liest
 nur diese eine ([ADR-0040](../adr/0040-unifi-is-read-one-site-at-a-time.md)).
+
+### NAS, USV, Drucker und Switch
+
+NAS, USV, Drucker und Switch liest die Box über **SNMP**. Auf dem Gerät SNMP v3 einschalten und einen
+Benutzer anlegen, der nur lesen darf, mit SHA und AES und zwei verschiedenen Kennwörtern. Dann auf der
+Seite des Geräts **Konnektor → Verbinden → SNMP**. Was es ist, sagt das Gerät selbst. EX0 meldet:
+
+- eine Platte, die ausgefallen ist oder nachlässt, und ein RAID ohne volle Reserve,
+- ein Volume, das zu 90 % voll ist,
+- eine USV, die auf Akku läuft, überlastet ist oder einen neuen Akku braucht,
+- Netzteil, Lüfter, Hitze und ein Update bei einem NAS von Synology.
+
+Toner, Papier und Ports ohne Kabel zeigt es nur an. Kann ein Gerät kein v3 mit AES, bleibt SNMP v2c. Dort
+geht das Kennwort, die Community, im Klartext durchs Netz: eine eigene vergeben, nicht `public`. Ändern
+kann EX0 über SNMP nichts, der Befehl dafür fehlt im Programm
+([ADR-0039](../adr/0039-snmp-with-a-client-that-can-only-read.md)).

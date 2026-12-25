@@ -1,0 +1,124 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "description": "MUSTER 24-Port Gigabit Switch, Version 1.2.3",
+    "kind": "switch",
+    "name": "switch-muster",
+    "object_id": "1.3.6.1.4.1.8072.3.2.10",
+    "ports": [
+      {
+        "mbit": 1000,
+        "name": "gi1",
+        "up": true
+      },
+      {
+        "mbit": 1000,
+        "name": "gi2",
+        "up": true
+      },
+      {
+        "errors": 4711,
+        "mbit": 100,
+        "name": "gi3",
+        "up": true
+      },
+      {
+        "name": "gi4",
+        "up": false
+      },
+      {
+        "mbit": 1000,
+        "name": "gi5",
+        "up": true
+      },
+      {
+        "mbit": 1000,
+        "name": "gi6",
+        "up": true
+      },
+      {
+        "name": "gi7",
+        "up": false
+      },
+      {
+        "name": "gi8",
+        "up": false
+      },
+      {
+        "mbit": 1000,
+        "name": "gi9",
+        "up": true
+      },
+      {
+        "name": "gi10",
+        "up": false
+      },
+      {
+        "name": "gi11",
+        "up": false
+      },
+      {
+        "mbit": 100,
+        "name": "gi12",
+        "up": true
+      },
+      {
+        "name": "gi13",
+        "up": false
+      },
+      {
+        "name": "gi14",
+        "up": false
+      },
+      {
+        "name": "gi15",
+        "up": false
+      },
+      {
+        "name": "gi16",
+        "up": false
+      },
+      {
+        "mbit": 1000,
+        "name": "gi17",
+        "up": true
+      },
+      {
+        "name": "gi18",
+        "up": false
+      },
+      {
+        "name": "gi19",
+        "up": false
+      },
+      {
+        "name": "gi20",
+        "off": true,
+        "up": false
+      },
+      {
+        "name": "gi21",
+        "up": false
+      },
+      {
+        "name": "gi22",
+        "up": false
+      },
+      {
+        "mbit": 1000,
+        "name": "gi23",
+        "up": true
+      },
+      {
+        "mbit": 10000,
+        "name": "gi24",
+        "up": true
+      }
+    ],
+    "ports_total": 24,
+    "ports_up": 10,
+    "security": "v2c",
+    "started": "2026-10-02T09:00:00Z"
+  },
+  "metrics": {}
+}

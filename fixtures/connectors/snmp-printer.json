@@ -1,0 +1,68 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "description": "MUSTER Print Server",
+    "kind": "printer",
+    "model": "MUSTER MFC-9000 series",
+    "name": "drucker-muster",
+    "object_id": "1.3.6.1.4.1.8072.3.2.10",
+    "ports": [
+      {
+        "mbit": 100,
+        "name": "eth0",
+        "up": true
+      }
+    ],
+    "ports_total": 1,
+    "ports_up": 1,
+    "printer": {
+      "alerts": [
+        "low_toner"
+      ],
+      "status": "idle"
+    },
+    "security": "v3",
+    "started": "2026-10-02T09:00:00Z",
+    "supplies": [
+      {
+        "color": "black",
+        "kind": "toner",
+        "name": "Black Toner Cartridge",
+        "pct": 8
+      },
+      {
+        "color": "cyan",
+        "kind": "toner",
+        "name": "Toner Patrone C",
+        "pct": 77
+      },
+      {
+        "color": "magenta",
+        "kind": "toner",
+        "name": "Magenta Toner Cartridge",
+        "pct": 64
+      },
+      {
+        "color": "yellow",
+        "kind": "toner",
+        "name": "Toner Gelb für 4000 Seiten",
+        "some": true
+      },
+      {
+        "kind": "waste",
+        "name": "Waste Toner Box",
+        "pct": 82
+      },
+      {
+        "kind": "drum",
+        "name": "Drum Unit"
+      },
+      {
+        "kind": "transfer",
+        "name": "Belt Unit",
+        "pct": 100
+      }
+    ]
+  },
+  "metrics": {}
+}

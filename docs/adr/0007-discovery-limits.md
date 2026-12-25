@@ -80,3 +80,9 @@ for it. Most devices still have their name in their first report, and in
 
 Rejected: holding a device back until its name is known — the inventory would
 hear of it a minute later for a name that often does not exist.
+
+## Amendment 2026-12-25: SNMP, for a device a person named
+
+Since ADR-0039 there is an SNMP client in the code base. It belongs to a connector: it asks
+one device, at the address and with the login a person entered for it. Discovery does
+not use it. The box still tries no address and no community by itself.

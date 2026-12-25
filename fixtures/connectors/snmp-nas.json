@@ -1,0 +1,85 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "description": "Linux nas-muster 4.4.302+ x86_64",
+    "disks": [
+      {
+        "model": "MUSTER HDD 8T",
+        "name": "Drive 1",
+        "role": "data",
+        "state": "ok",
+        "temp_c": 38
+      },
+      {
+        "model": "MUSTER HDD 8T",
+        "name": "Drive 2",
+        "role": "data",
+        "state": "ok",
+        "temp_c": 39
+      },
+      {
+        "detail": "crashed",
+        "model": "MUSTER HDD 8T",
+        "name": "Drive 3",
+        "role": "data",
+        "state": "failed"
+      },
+      {
+        "detail": "warning",
+        "model": "MUSTER HDD 8T",
+        "name": "Drive 4",
+        "role": "data",
+        "state": "warn",
+        "temp_c": 41
+      }
+    ],
+    "hardware": {
+      "cpu_fan": "ok",
+      "fan": "ok",
+      "heat": "ok",
+      "power": "ok",
+      "system": "ok"
+    },
+    "kind": "nas",
+    "model": "DS923+",
+    "name": "nas-muster",
+    "object_id": "1.3.6.1.4.1.8072.3.2.10",
+    "pools": [
+      {
+        "name": "Storage Pool 1",
+        "state": "degraded"
+      }
+    ],
+    "ports": [
+      {
+        "mbit": 1000,
+        "name": "eth0",
+        "up": true
+      },
+      {
+        "name": "eth1",
+        "up": false
+      }
+    ],
+    "ports_total": 2,
+    "ports_up": 1,
+    "security": "v3",
+    "started": "2026-10-30T09:00:00Z",
+    "temp_c": 44,
+    "update": "available",
+    "vendor": "Synology",
+    "version": "DSM 7.2-64570",
+    "volumes": [
+      {
+        "name": "Volume 1",
+        "size_gb": 20480,
+        "state": "degraded",
+        "used_pct": 93
+      }
+    ]
+  },
+  "metrics": {
+    "storage_max_pct": 93,
+    "temp_max_c": 44
+  }
+}

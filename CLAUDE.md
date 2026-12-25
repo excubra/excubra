@@ -80,6 +80,8 @@ Reports — das ist Phase 2 und darf durch das Design nur nicht verbaut werden.
   Ein UniFi-Schlüssel sagt nicht, was er darf (ADR-0040 §2): Das steht im Dialog, versprochen
   wird nichts. Der Konnektor liest eine Site und nennt andere nie, auch nicht im Fehler;
   Clients sind eine Zahl, nie ein Name.
+  SNMP (ADR-0039) liest NAS, USV, Drucker und Switch mit einem eigenen Klienten, der SET
+  nicht kennt; MD5, DES und eine Suche über SNMP kommen nicht dazu.
 - Geräte-Logs (ADR-0030) sind je Standort aus, bis ein Mensch sie mit Einwilligung des
   Kunden einschaltet. Sie gehen nie an eine KI, den MCP, die Status-API oder das CRM und
   stehen nicht in der Sicherung.
