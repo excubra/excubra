@@ -67,8 +67,6 @@ func vpnWord(w string) string {
 		return "nicht verbunden"
 	case "not_configured":
 		return "nicht eingerichtet"
-	case "":
-		return "keins"
 	default:
 		return "antwortet nicht"
 	}
@@ -87,7 +85,8 @@ func facts(p Paths, now time.Time) []fact {
 	if len(out) == 0 {
 		out = append(out, fact{Name: "Netz", Text: "kein Anschluss gefunden", Bad: true})
 	}
-	if _, gw := defaultRoute(p.Root); gw.IsValid() {
+	_, gw := defaultRoute(p.Root)
+	if gw.IsValid() {
 		out = append(out, fact{Name: "Gateway", Text: gw.String()})
 	} else {
 		out = append(out, fact{Name: "Gateway", Text: "keins (Kabel? DHCP?)", Bad: true})
@@ -100,15 +99,19 @@ func facts(p Paths, now time.Time) []fact {
 		out = append(out, fact{Name: "Server", Text: "EX0 meldet gerade nichts", Bad: true})
 	} else {
 		srv := fact{Name: "Server"}
-		since := ""
+		since, last := "", ""
 		if c := strings.Replace(a["contact"], "_", " ", 1); c != "" {
 			if t, err := time.ParseInLocation("2006-01-02 15:04", c, now.Location()); err == nil {
-				since = " seit " + t.Format("02.01. 15:04")
+				last = t.Format("02.01. 15:04")
+				since = " seit " + last
 			}
 		}
 		switch a["server"] {
 		case "ok":
-			srv.Text = "verbunden"
+			// the agent speaks once a minute: without a way out this is the past
+			if srv.Text = "verbunden"; !gw.IsValid() && last != "" {
+				srv.Text = "zuletzt erreicht " + last
+			}
 		case "unreachable":
 			srv.Text, srv.Bad = "nicht erreichbar"+since, true
 		case "upgrade_required":
@@ -120,8 +123,17 @@ func facts(p Paths, now time.Time) []fact {
 		default:
 			srv.Text, srv.Bad = "antwortet mit einem Fehler"+since, true
 		}
-		out = append(out, srv,
-			fact{Name: "VPN", Text: "Techniker " + vpnWord(a["technicians"]) + ", Kunde " + vpnWord(a["customer"])})
+		out = append(out, srv)
+		// The agent names a VPN only once it has asked it, and none that is not there.
+		var vpns []string
+		for _, v := range [][2]string{{"Techniker", a["technicians"]}, {"Kunde", a["customer"]}} {
+			if v[1] != "" {
+				vpns = append(vpns, v[0]+" "+vpnWord(v[1]))
+			}
+		}
+		if len(vpns) > 0 {
+			out = append(out, fact{Name: "VPN", Text: strings.Join(vpns, ", ")})
+		}
 		if s := systemFact(a); s.Text != "" {
 			out = append(out, s)
 		}

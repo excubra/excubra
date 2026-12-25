@@ -158,6 +158,30 @@ func TestTheScreenShowsTheStateToEverybody(t *testing.T) {
 	}
 }
 
+// Without a way out "connected" is the past, and a VPN nobody has asked yet is not named.
+func TestTheScreenSaysOnlyWhatTheBoxKnows(t *testing.T) {
+	b := enrolled(t)
+	now := b.r.Now()
+	says := func(lines string) string {
+		b.write(b.r.P.AgentSays, "at "+strconv.FormatInt(now.Unix(), 10)+"\nserver ok\ncontact "+now.Format("2006-01-02_15:04")+"\n"+lines)
+		var out []string
+		for _, f := range facts(b.r.P, now) {
+			out = append(out, f.Name+": "+f.Text)
+		}
+		return strings.Join(out, "\n")
+	}
+	if s := says("customer connected\n"); !strings.Contains(s, "Server: verbunden") || !strings.Contains(s, "VPN: Kunde verbunden") {
+		t.Error(s)
+	}
+	if s := says(""); strings.Contains(s, "VPN") {
+		t.Error(s)
+	}
+	must(t, os.Remove(filepath.Join(b.r.P.Root, "proc/net/route")))
+	if s := says(""); !strings.Contains(s, "Server: zuletzt erreicht "+now.Format("02.01. 15:04")) {
+		t.Error(s)
+	}
+}
+
 func TestThePINOpensTheMenu(t *testing.T) {
 	b := enrolled(t)
 	p := b.sit(true)
