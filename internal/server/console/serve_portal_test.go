@@ -203,9 +203,10 @@ func takeUp(t *testing.T, link string) string {
 		}
 	}
 	send("/einladung", url.Values{"code": {code}})
-	found := previewSecret.FindStringSubmatch(send("/einladung/passwort", url.Values{"new": {"nur für die Vorschau"}, "again": {"nur für die Vorschau"}}))
+	page := send("/einladung/kennwort", url.Values{"new": {"nur für die Vorschau"}, "again": {"nur für die Vorschau"}})
+	found := previewSecret.FindStringSubmatch(page)
 	if found == nil {
-		t.Fatal("portal: no second factor")
+		t.Fatalf("portal: no second factor: %s", page)
 	}
 	totp, err := auth.TOTPCode(strings.ReplaceAll(found[1], " ", ""), auth.Counter(time.Now()))
 	must(t, err)
