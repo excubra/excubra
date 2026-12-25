@@ -80,6 +80,7 @@ agent_rows() {
 	unreachable) row server "NO CONTACT ${since:-since the agent started}" ;;
 	upgrade_required) row server "refuses this version of EX0, the box is updating itself" ;;
 	revoked) row server "REFUSES THIS BOX: it was revoked in the console" ;;
+	unauthorized) row server "DOES NOT KNOW THIS BOX: it was deleted in the console" ;;
 	*) row server "answers with an error${since:+ $since}" ;;
 	esac
 	technicians=$(said technicians)

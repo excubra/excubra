@@ -88,6 +88,15 @@ func Main(args []string) error {
 		}
 		return Selftest(*stateDir)
 
+	case "reenroll":
+		// a new enrollment from the menu on the box's screen (ADR-0043); the key comes in on stdin
+		fs := flag.NewFlagSet("excubra agent reenroll", flag.ContinueOnError)
+		stateDir := fs.String("state-dir", DefaultStateDir, "state directory")
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		return Reenroll(context.Background(), *stateDir, os.Stdin, os.Stdout, slog.New(slog.DiscardHandler))
+
 	case "forward":
 		// the SSH relay of the operator namespace (netbird-operator-ssh.service, ADR-0016)
 		fs := flag.NewFlagSet("excubra agent forward", flag.ContinueOnError)
@@ -106,7 +115,7 @@ func Main(args []string) error {
 		return Forward(ctx, ln, *target, log)
 
 	default:
-		fmt.Fprintln(os.Stderr, "usage: excubra agent [enroll|run|selftest|forward] [flags]")
+		fmt.Fprintln(os.Stderr, "usage: excubra agent [enroll|reenroll|run|selftest|forward] [flags]")
 		return fmt.Errorf("agent: unknown subcommand %q", sub)
 	}
 }

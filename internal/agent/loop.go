@@ -23,6 +23,7 @@ import (
 	"github.com/excubra/excubra/internal/agent/sentinel"
 	"github.com/excubra/excubra/internal/agent/syslogd"
 	"github.com/excubra/excubra/internal/agent/update"
+	"github.com/excubra/excubra/internal/care"
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/seal"
 	"github.com/excubra/excubra/internal/version"
@@ -67,6 +68,7 @@ type Agent struct {
 	dns       *dnswatch.Watch    // the DNS sensor (ADR-0020)
 	os        *osinfo.Collector  // the Linux below the agent (ADR-0031)
 	syslog    *syslogd.Collector // the devices' logs (ADR-0030)
+	care      *careLink          // the box's root helper (ADR-0043)
 	sealKey   *ecdh.PrivateKey
 
 	cfgMu        sync.RWMutex
@@ -115,6 +117,9 @@ type Agent struct {
 func Run(ctx context.Context, stateDir, enrollFile string, log *slog.Logger) error {
 	if log == nil {
 		log = slog.Default()
+	}
+	if err := adoptIdentity(stateDir, log); err != nil {
+		return err
 	}
 	st, err := OpenState(stateDir)
 	if err != nil {
@@ -216,6 +221,7 @@ func newAgent(st *State, log *slog.Logger, upd *update.Updater) (*Agent, error) 
 	a.dns.Signals = a.sent.Record
 	a.dns.Note = a.note
 	a.syslog = a.newSyslog()
+	a.care = newCareLink(st.Dir, care.StateFile, func() time.Time { return a.now() })
 	a.hbInterval, a.checkEvery, a.configMaxAge = 60*time.Second, 30*time.Second, 15*time.Minute
 	a.doneTasks, a.taskResults = st.LoadTasks()
 	for _, id := range a.doneTasks {
@@ -249,6 +255,7 @@ func (a *Agent) run(ctx context.Context) error {
 	go a.door6.Run(ctx)
 	go a.dns.Run(ctx)
 	go a.os.Run(ctx)
+	go a.careLoop(ctx)
 	go func() {
 		defer close(logsKept)
 		a.syslog.Run(ctx)
@@ -452,6 +459,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 		System:          a.os.Latest(),
 		Syslog:          a.syslog.Drain(),
 		Door6:           a.door6.Drain(),
+		Care:            a.care.report(),
 	}
 	hb.Box.ClockOffsetMS = a.clockOffset
 
@@ -506,6 +514,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 	a.dns.Ack()
 	a.syslog.Ack()
 	a.door6.Ack()
+	a.care.ack()
 	if a.conn != nil {
 		a.conn.Ack()
 	}
@@ -596,6 +605,9 @@ func (a *Agent) applyConfig(cfg wire.Config) {
 	lcfg, lerrs := syslogd.ParseConfig(cfg.Syslog)
 	errs = append(errs, lerrs...)
 	a.syslog.Apply(lcfg)
+	if err := a.care.secret(cfg.ScreenSecret); err != nil {
+		a.log.Warn("the secret of the PIN", "err", err)
+	}
 
 	a.cfgMu.Lock()
 	a.cfg = cfg
@@ -687,6 +699,15 @@ func (a *Agent) runTask(ctx context.Context, t wire.Task) {
 		default:
 		}
 		return
+	case wire.TaskOSUpdate, wire.TaskNetbirdUpdate, wire.TaskReboot:
+		there, err := a.care.ask(t)
+		if there && err == nil {
+			return // the helper's answer comes through careLoop
+		}
+		res.OK, res.Detail = false, careMissing
+		if err != nil {
+			res.Detail = "care: " + err.Error()
+		}
 	default:
 		res.OK = false
 		res.Detail = "unknown task kind " + t.Kind

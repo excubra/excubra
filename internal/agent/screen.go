@@ -46,7 +46,7 @@ func (a *Agent) leaveForScreen(hb *wire.Heartbeat, err error) {
 		var se *ServerError
 		if errors.As(err, &se) {
 			server = serverError
-			if se.Code == wire.ErrUpgradeRequired || se.Code == wire.ErrRevoked {
+			if se.Code == wire.ErrUpgradeRequired || se.Code == wire.ErrRevoked || se.Code == wire.ErrUnauthorized {
 				server = se.Code
 			}
 		}
