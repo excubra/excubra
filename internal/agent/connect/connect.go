@@ -71,6 +71,7 @@ var readers = map[string]Reader{
 	wire.ConnectorProxmox:   proxmox{},
 	wire.ConnectorPBS:       pbs{},
 	wire.ConnectorVMware:    vmware{},
+	wire.ConnectorUniFi:     unifi{},
 }
 
 // Runner runs the configured connectors.

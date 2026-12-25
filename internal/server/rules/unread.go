@@ -63,6 +63,9 @@ func Unread(in Input, f Finding) bool {
 	if strings.HasPrefix(f.Rule, "vmw.") {
 		return vmwUnread(in, f, missing)
 	}
+	if strings.HasPrefix(f.Rule, "unifi.") {
+		return unifiUnread(in, f, missing)
+	}
 	return false
 }
 

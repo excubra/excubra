@@ -241,8 +241,12 @@ func (s *Service) livePacket(ctx context.Context, site store.Site, batch []store
 		}
 	}
 	device := func(d store.Device) LDevice {
-		ld := LDevice{Ref: ref(d.ID), Hostname: observed.Text(cleanHost(d.Hostname), 120), Guest: observed.Text(d.GuestName, 80), IP: observed.Text(d.IP, 45), Vendor: observed.Text(d.Vendor, observed.MaxVendor),
+		ld := LDevice{Ref: ref(d.ID), Hostname: observed.Text(cleanHost(d.Hostname), 120), IP: observed.Text(d.IP, 45), Vendor: observed.Text(d.Vendor, observed.MaxVendor),
 			OwnBox: boxIPs[d.IP] && d.IP != "", Ignored: d.Ignored, FirstSeen: s.stamp(d.FirstSeen), LastSeen: s.stamp(d.LastSeen), Services: ports[d.ID]}
+		known := observed.Text(d.GuestName, 80)
+		if !strings.HasPrefix(d.GuestRef, store.UniFiRef) { // an access point is no virtual machine
+			ld.Guest = known
+		}
 		if h, ok := watched[d.ID]; ok {
 			ld.Watched = firstNonEmpty(string(states[h.ID].Reported), string(state.Unknown))
 			// watching a device takes over the name it calls itself, and it can call itself
@@ -253,7 +257,7 @@ func (s *Service) livePacket(ctx context.Context, site store.Site, batch []store
 				ld.Listed = n
 			}
 		}
-		refs.devices[ld.Ref] = LVDevice{ID: d.ID, Name: firstNonEmpty(ld.Named, ld.Hostname, ld.Listed, ld.Guest, ld.Vendor, ld.IP, observed.Text(d.MAC, 40))}
+		refs.devices[ld.Ref] = LVDevice{ID: d.ID, Name: firstNonEmpty(ld.Named, ld.Hostname, ld.Listed, known, ld.Vendor, ld.IP, observed.Text(d.MAC, 40))}
 		return ld
 	}
 	shown := map[string]bool{}

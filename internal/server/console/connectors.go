@@ -21,7 +21,7 @@ import (
 )
 
 // connectorLabels are the German names of the closed connector list.
-var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server", wire.ConnectorVMware: "VMware"}
+var connectorLabels = map[string]string{wire.ConnectorFortiGate: "FortiGate", wire.ConnectorStarface: "STARFACE", wire.ConnectorProxmox: "Proxmox VE", wire.ConnectorPBS: "Proxmox Backup Server", wire.ConnectorUniFi: "UniFi", wire.ConnectorVMware: "VMware"}
 
 // ConnectorLabel names a kind for people.
 func ConnectorLabel(kind string) string {
@@ -143,7 +143,8 @@ type kindMode struct {
 	Label  string   `json:"label"`
 	Hint   string   `json:"hint"`
 	Fields []string `json:"fields"`
-	Why    string   `json:"why,omitempty"` // what stands behind the ⓘ
+	Blank  []string `json:"blank,omitempty"` // which of them may stay empty
+	Why    string   `json:"why,omitempty"`   // what stands behind the ⓘ
 	// Commands make the credential on the device, one per line, to be copied. Extra are
 	// further ones that only some need; Optional asks whether this is one of them.
 	Commands []string `json:"commands,omitempty"`
@@ -192,6 +193,13 @@ var kindOptions = []kindOption{
 		{ID: "vcenter", Label: "vCenter", Hint: "Im vSphere Client unter Administration → Users and Groups den Benutzer »ex0« in der Domäne vsphere.local anlegen. Dann unter Global Permissions hinzufügen: Rolle »Read-only«, »Propagate to children« an. Der Benutzer heißt hier ex0@vsphere.local.",
 			Why:    "Ein Konnektor am vCenter liest alle Hosts, die daran hängen; sie brauchen keinen eigenen. Die Rolle »Read-only« kann nichts starten, ändern oder löschen. Ein Konto, das mehr darf, lehnt EX0 ab.",
 			Fields: []string{"user", "password"}},
+	}},
+	// UniFi: a key carries the rights of the account that made it, and nothing tells the
+	// box what those are. The dialog says so instead of promising more (ADR-0040 §2).
+	{Kind: wire.ConnectorUniFi, Label: "UniFi", Fields: []string{"key", "site"}, Modes: []kindMode{
+		{ID: "key", Label: "API-Schlüssel", Hint: "In UniFi Network unter Settings → Control Plane → Integrations anlegen, er wird nur einmal gezeigt. Der Schlüssel darf meist mehr als lesen, EX0 nutzt nur Lesen.",
+			Why:    "Der Schlüssel darf so viel wie das Konto, mit dem er angelegt wurde. EX0 kann das nicht nachsehen. Deshalb ein eigenes lokales Konto nehmen, damit den Schlüssel anlegen und das Konto danach auf »View Only« stellen: Nach Berichten von Anwendern liest der Schlüssel dann weiter und ändert nichts mehr. Zugesagt hat das der Hersteller nicht. Eine alte, selbst betriebene Network-Anwendung ohne UniFi OS (Port 8443) kennt keine Schlüssel.",
+			Fields: []string{"key", "site"}, Blank: []string{"site"}},
 	}},
 }
 

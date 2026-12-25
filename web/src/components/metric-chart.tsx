@@ -12,13 +12,14 @@ const LABEL: Record<string, string> = {
   cpu_pct: "CPU %", mem_pct: "RAM %", disk_pct: "Platte %", sessions: "Sitzungen", interfaces_up: "Ports verbunden", interfaces_down: "Ports ohne Verbindung",
   ipsec_up: "Tunnel verbunden", ipsec_down: "Tunnel getrennt", ha_peers: "HA-Partner", licenses_expired: "Lizenzen abgelaufen", users: "Benutzer", phonenumbers: "Rufnummern",
 }
-const PREFERRED = ["cpu_pct", "mem_pct", "sessions", "ipsec_up", "users"]
+const PREFERRED = ["clients", "cpu_pct", "mem_pct", "sessions", "ipsec_up", "users"]
 const LAST = ["backup_groups", "snapshots"] // how full a backup server is comes before how much is on it
 
 // Numbers that come once per part of a device — a node's load, a storage's
 // fill (Proxmox, ADR-0027) — carry the part's name after a dot.
 const PART: Record<string, string> = { node_cpu_pct: "CPU %", node_mem_pct: "RAM %", storage_pct: "Speicher %" }
-const FIXED: Record<string, string> = { ...LABEL, storage_max_pct: "Vollster Speicher %", guests_running: "Laufende Gäste", nodes_online: "Knoten online", backup_groups: "Gesicherte Maschinen", snapshots: "Sicherungen" }
+const FIXED: Record<string, string> = { ...LABEL, storage_max_pct: "Vollster Speicher %", guests_running: "Laufende Gäste", nodes_online: "Knoten online", backup_groups: "Gesicherte Maschinen", snapshots: "Sicherungen",
+  clients: "Clients", clients_wired: "Clients am Kabel", clients_wireless: "Clients im WLAN", clients_guest: "Gäste", devices_online: "Geräte online", devices_offline: "Geräte offline" }
 
 function labelOf(key: string): string | undefined {
   if (FIXED[key]) return FIXED[key]

@@ -1,0 +1,133 @@
+{
+  "collected_at": "2026-11-11T09:00:00Z",
+  "facts": {
+    "devices": [
+      {
+        "mac": "02:00:5e:00:00:01",
+        "name": "Gateway",
+        "model": "UCG Ultra",
+        "kind": "gateway",
+        "ip": "192.0.2.2",
+        "state": "ONLINE",
+        "version": "4.3.9",
+        "update": false,
+        "boot": "2026-11-10T09:00:00Z"
+      },
+      {
+        "mac": "02:00:5e:00:00:03",
+        "name": "Switch Halle",
+        "model": "USW Lite 8 PoE",
+        "kind": "switch",
+        "ip": "192.0.2.4",
+        "state": "ONLINE",
+        "version": "7.0.66",
+        "update": false,
+        "up": "02:00:5e:00:00:02",
+        "boot": "2026-11-08T09:00:00Z"
+      },
+      {
+        "mac": "02:00:5e:00:00:02",
+        "name": "Switch Technik",
+        "model": "USW Pro 24 PoE",
+        "kind": "switch",
+        "ip": "192.0.2.3",
+        "state": "ONLINE",
+        "version": "7.1.26",
+        "update": true,
+        "up": "02:00:5e:00:00:01",
+        "boot": "2026-11-09T09:00:00Z"
+      },
+      {
+        "mac": "02:00:5e:00:00:05",
+        "name": "AP Büro",
+        "model": "U6 Pro",
+        "kind": "ap",
+        "ip": "192.0.2.6",
+        "state": "ONLINE",
+        "version": "7.0.66",
+        "update": false,
+        "up": "02:00:5e:00:00:02",
+        "boot": "2026-11-06T09:00:00Z"
+      },
+      {
+        "mac": "02:00:5e:00:00:04",
+        "name": "AP Empfang",
+        "model": "U6 Pro",
+        "kind": "ap",
+        "ip": "192.0.2.5",
+        "state": "ONLINE",
+        "version": "7.0.66",
+        "update": true,
+        "up": "02:00:5e:00:00:02",
+        "boot": "2026-11-07T09:00:00Z"
+      },
+      {
+        "mac": "02:00:5e:00:00:06",
+        "name": "AP Halle",
+        "model": "U6 Mesh",
+        "kind": "ap",
+        "ip": "192.0.2.7",
+        "state": "OFFLINE",
+        "since": "2026-11-10T07:00:00Z",
+        "version": "7.0.66",
+        "update": false,
+        "up": "02:00:5e:00:00:03"
+      },
+      {
+        "mac": "02:00:5e:00:00:07",
+        "name": "AP Lager",
+        "model": "UAP AC Lite",
+        "kind": "ap",
+        "ip": "192.0.2.8",
+        "state": "ONLINE",
+        "version": "6.6.77",
+        "update": false,
+        "unsupported": true,
+        "up": "02:00:5e:00:00:03",
+        "boot": "2026-11-04T09:00:00Z"
+      }
+    ],
+    "devices_total": 7,
+    "site": "Muster Sport",
+    "sites": 2,
+    "updates": 2,
+    "version": "11.1.65",
+    "wifi": [
+      {
+        "id": "33333333-0000-4000-8000-000000000004",
+        "name": "Muster Alt",
+        "security": "WPA2_PERSONAL",
+        "enabled": false
+      },
+      {
+        "id": "33333333-0000-4000-8000-000000000003",
+        "name": "Muster Drucker",
+        "security": "OPEN",
+        "enabled": true
+      },
+      {
+        "id": "33333333-0000-4000-8000-000000000002",
+        "name": "Muster Gast",
+        "security": "OPEN",
+        "enabled": true,
+        "portal": true
+      },
+      {
+        "id": "33333333-0000-4000-8000-000000000001",
+        "name": "Muster Intern",
+        "security": "WPA2_WPA3_PERSONAL",
+        "enabled": true
+      }
+    ]
+  },
+  "metrics": {
+    "clients": 47,
+    "clients_guest": 6,
+    "clients_wired": 14,
+    "clients_wireless": 32,
+    "cpu_pct": 11.2,
+    "devices_offline": 1,
+    "devices_online": 6,
+    "mem_pct": 48.6
+  }
+}
