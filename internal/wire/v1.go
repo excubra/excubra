@@ -88,7 +88,43 @@ type Heartbeat struct {
 	System          *SystemInfo       `json:"system,omitempty"`       // the Linux below the agent, read once an hour (ADR-0031)
 	Syslog          *SyslogReport     `json:"syslog,omitempty"`       // the log collector's state and counters (ADR-0030); an agent that has one always sends it
 	Door6           *Door6Report      `json:"door6,omitempty"`        // whether the internet reaches the box over IPv6 (ADR-0042); an agent that can tell always sends it
+	Care            *CareReport       `json:"care,omitempty"`         // the box's root helper (ADR-0043); nil on a box without one
 }
+
+// CareReport is what the root helper of a box can do, is doing and saw people do at the
+// box's screen (ADR-0043).
+type CareReport struct {
+	Version   string       `json:"version"`           // the helper's own, it follows the agent's
+	Netbird   string       `json:"netbird,omitempty"` // the version it would bring NetBird to
+	Guest     bool         `json:"guest,omitempty"`   // NetBird was here before EX0: it updates nothing
+	Screen    bool         `json:"screen,omitempty"`  // there is a menu on the box's screen
+	PIN       bool         `json:"pin,omitempty"`     // it has the secret for the PIN
+	Running   string       `json:"running,omitempty"` // the kind of the job it is at
+	RestartAt *time.Time   `json:"restart_at,omitempty"`
+	Actions   []CareAction `json:"actions,omitempty"` // since the last heartbeat that got through, oldest first
+}
+
+// CareAction is one thing somebody did at the screen.
+type CareAction struct {
+	ID     string    `json:"id"`
+	Kind   string    `json:"kind"`
+	Detail string    `json:"detail,omitempty"` // a key's fingerprint and name, a count
+	At     time.Time `json:"at"`               // box time
+}
+
+// CareAction kinds.
+const (
+	CareWrongPIN   = "pin-wrong"
+	CareUnlocked   = "unlocked"
+	CareKeyAdded   = "key-added"
+	CareKeyRemoved = "key-removed"
+	CareEnrolled   = "enrolled"
+	CareAsked      = "asked" // Detail is the task kind
+	CareRestart    = "restart-now"
+)
+
+// MaxCareActions bounds CareReport.Actions; the rest comes with the next heartbeat.
+const MaxCareActions = 20
 
 // Door6Report is a box's or an outpost's part in finding out whether a site's firewall lets
 // IPv6 in (ADR-0042): the outpost knocks at the box, the box says whether it heard it.
@@ -359,6 +395,9 @@ type Config struct {
 	DNS                    DNSConfig         `json:"dns"`                  // the DNS sensor (ADR-0020)
 	Syslog                 SyslogConfig      `json:"syslog"`               // the devices' logs (ADR-0030)
 	Door6                  Door6Config       `json:"door6"`                // the look at the site's IPv6 from outside (ADR-0042)
+	// ScreenSecret is what the box computes the PIN of the day from (package pin); only
+	// for a box that reported a root helper.
+	ScreenSecret string `json:"screen_secret,omitempty"`
 }
 
 // DNSConfig switches the box's DNS sensor on: a forwarding resolver on the LAN
@@ -562,10 +601,21 @@ const (
 	TaskRecheck = "recheck" // one check round of every host now
 	TaskUpdate  = "update"  // ask for update metadata now instead of at the daily tick
 	TaskRestart = "restart" // exit 75 so the service manager starts the agent again
+
+	// The jobs of the box's root helper (ADR-0043). A box reports with CareReport that it
+	// has one; without it the agent answers that it cannot.
+	TaskOSUpdate      = "os-update"      // install the waiting Linux updates
+	TaskNetbirdUpdate = "netbird-update" // bring NetBird to the version this release was tested with
+	TaskReboot        = "reboot"         // restart the box at the next 04:45
 )
 
+// RootTask reports whether a task is one for the root helper.
+func RootTask(kind string) bool {
+	return kind == TaskOSUpdate || kind == TaskNetbirdUpdate || kind == TaskReboot
+}
+
 // TaskKinds lists the kinds in display order.
-var TaskKinds = []string{TaskSweep, TaskRecheck, TaskUpdate, TaskRestart}
+var TaskKinds = []string{TaskSweep, TaskRecheck, TaskUpdate, TaskRestart, TaskOSUpdate, TaskNetbirdUpdate, TaskReboot}
 
 // ValidTaskKind reports whether k is one of the closed list.
 func ValidTaskKind(k string) bool {
@@ -578,7 +628,7 @@ func ValidTaskKind(k string) bool {
 }
 
 // MaxTasks bounds Config.Tasks; the server queues at most one pending task per kind.
-const MaxTasks = 4
+const MaxTasks = 8
 
 // TaskResult reports one finished task in the next heartbeat.
 type TaskResult struct {
