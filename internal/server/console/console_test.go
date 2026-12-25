@@ -309,6 +309,17 @@ func TestWorkflowsOverTheAPI(t *testing.T) {
 	if status, _, _ := f.post("/api/webhooks/"+targets[0].ID+"/test", url.Values{"tenant_id": {"ten_kundea"}}, true); status != 200 {
 		t.Fatal("test ping")
 	}
+	// one that takes nothing is a problem after a few minutes, not after the first try
+	for ago, problem := range map[time.Duration]bool{time.Minute: false, 10 * time.Minute: true} {
+		must(t, f.st.WebhookOutcome(ctx, targets[0].ID, time.Now(), ""))
+		must(t, f.st.WebhookOutcome(ctx, targets[0].ID, time.Now().Add(-ago), "http 500"))
+		if _, body := f.get("/api/overview"); strings.Contains(body, "webhook_failing") != problem {
+			t.Errorf("failing for %v, a problem: %v", ago, !problem)
+		}
+	}
+	if _, body := f.get("/api/webhooks"); !strings.Contains(body, `"error":"http 500"`) || strings.Contains(body, `"failingSince":null`) || strings.Contains(body, targets[0].Secret) {
+		t.Errorf("webhooks: %s", body)
+	}
 
 	// a box appears, gets assigned, reports a device; the device becomes a host
 	must(t, f.st.CreateBox(ctx, store.Box{ID: "box_1", HWID: "hw", CertSerial: "1", CertNotAfter: time.Now().Add(time.Hour), EnrolledAt: time.Now()}))

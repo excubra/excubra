@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/excubra/excubra/internal/observed"
+	"github.com/excubra/excubra/internal/server/notsent"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -58,7 +59,7 @@ func (s *Service) post(ctx context.Context, r store.AlarmRecipient, m message) e
 // password, the user and the address.
 func (s *Service) hand(ctx context.Context, srv mailAccess, to string, body []byte) error {
 	enc := base64.StdEncoding.EncodeToString
-	return failure(s.smtp(ctx, srv, to, body),
+	return notsent.Why(s.smtp(ctx, srv, to, body),
 		srv.Password, enc([]byte(srv.Password)), enc([]byte("\x00"+srv.User+"\x00"+srv.Password)), to, srv.User)
 }
 

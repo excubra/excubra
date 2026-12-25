@@ -1167,14 +1167,9 @@ func (s *Server) maintenanceEnd(w http.ResponseWriter, r *http.Request) {
 
 // ---- webhooks -----------------------------------------------------------------------------------
 
-type failedRow struct {
-	store.Delivery
-	TargetName string
-}
-
 type webhooksData struct {
 	Targets   []store.WebhookTarget
-	Failed    []failedRow
+	Lost      map[string]int // by target: events of the last seven days it never took
 	Tenants   []store.Tenant
 	NewSecret string
 	NewTarget *store.WebhookTarget
@@ -1189,19 +1184,15 @@ func (s *Server) webhooksData(ctx context.Context) (webhooksData, error) {
 	if d.Tenants, err = s.Store.Tenants(ctx); err != nil {
 		return d, err
 	}
-	names := map[string]string{}
-	for _, t := range d.Targets {
-		names[t.ID] = t.Name
-	}
+	d.Lost = map[string]int{}
 	for _, t := range d.Tenants {
 		failed, err := s.Store.DeliveriesByState(ctx, t.ID, store.DeliveryFailed, 7, s.Now())
 		if err != nil {
 			return d, err
 		}
 		for _, f := range failed {
-			d.Failed = append(d.Failed, failedRow{Delivery: f, TargetName: firstNonEmpty(names[f.TargetID], f.TargetID)})
-			if len(d.Failed) >= 50 {
-				break
+			if f.Attempts > 0 { // without one the target was switched off, and nobody asked it
+				d.Lost[f.TargetID]++
 			}
 		}
 	}

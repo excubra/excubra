@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/excubra/excubra/internal/server/notsent"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -448,7 +449,7 @@ func TestPush(t *testing.T) {
 		t.Fatalf("%+v %v", got, safe.auth)
 	}
 	safe.kill(true) // it answers with what it was told
-	if _, err := l.svc.Test(t.Context(), r.ID); err == nil || err.Error() != "Nicht angekommen: Der Server antwortet mit 500" {
+	if _, err := l.svc.Test(t.Context(), r.ID); err == nil || err.Error() != "Nicht angekommen: Der Server hat selbst einen Fehler (500)" {
 		t.Fatalf("a server in trouble: %v", err)
 	}
 	elsewhere := httptest.NewTLSServer(http.RedirectHandler(safe.URL+"/", http.StatusTemporaryRedirect))
@@ -485,7 +486,7 @@ func TestClearOnlyAtHome(t *testing.T) {
 	if err == nil {
 		_ = resp.Body.Close()
 	}
-	if err := failure(err); err == nil || err.Error() != errPublicClear.Error() {
+	if err := notsent.Why(err); err == nil || err.Error() != errPublicClear.Error() {
 		t.Fatalf("connected in the clear: %v", err)
 	}
 }
@@ -493,7 +494,7 @@ func TestClearOnlyAtHome(t *testing.T) {
 // Why an alarm does not arrive stands on the overview, for everybody who works with the
 // console. Whom it goes to and who signs in at the mail server does not.
 func TestAFailureNamesNobody(t *testing.T) {
-	err := failure(errors.New("550 5.1.1 <Erika.Muster@Muster.Example>: user EX0-Versand is not known here"), "geheim4711", "erika.muster@muster.example", "ex0-versand")
+	err := notsent.Why(errors.New("550 5.1.1 <Erika.Muster@Muster.Example>: user EX0-Versand is not known here"), "geheim4711", "erika.muster@muster.example", "ex0-versand")
 	if err == nil || err.Error() != "550 5.1.1 <…>: user … is not known here" {
 		t.Fatalf("%v", err)
 	}

@@ -1038,14 +1038,18 @@ func (s *Store) Maintenances(ctx context.Context, tenantID string) ([]Maintenanc
 
 // ---- webhook targets ------------------------------------------------------------------
 
-const targetCols = `id, name, url, secret, tenant_scope, enabled, created_at`
+const (
+	targetInsertCols = `id, name, url, secret, tenant_scope, enabled, created_at`
+	targetCols       = targetInsertCols + `, last_ok_at, failing_since, last_error`
+)
 
 func scanTarget(sc interface{ Scan(...any) error }) (WebhookTarget, error) {
 	var t WebhookTarget
 	var enabled int
 	var created string
-	err := sc.Scan(&t.ID, &t.Name, &t.URL, &t.Secret, &t.TenantScope, &enabled, &created)
-	t.Enabled, t.CreatedAt = enabled != 0, parseTS(created)
+	var ok, failing sql.NullString
+	err := sc.Scan(&t.ID, &t.Name, &t.URL, &t.Secret, &t.TenantScope, &enabled, &created, &ok, &failing, &t.LastError)
+	t.Enabled, t.CreatedAt, t.LastOKAt, t.FailingSince = enabled != 0, parseTS(created), parseTSP(ok), parseTSP(failing)
 	return t, err
 }
 
@@ -1054,7 +1058,7 @@ func (s *Store) CreateWebhookTarget(ctx context.Context, t WebhookTarget) error 
 	if t.TenantScope == "" {
 		t.TenantScope = "*"
 	}
-	_, err := s.main.ExecContext(ctx, `INSERT INTO webhook_targets (`+targetCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	_, err := s.main.ExecContext(ctx, `INSERT INTO webhook_targets (`+targetInsertCols+`) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		t.ID, t.Name, t.URL, t.Secret, t.TenantScope, boolInt(t.Enabled), ts(t.CreatedAt))
 	return wrap("create webhook target", err)
 }
@@ -1083,6 +1087,14 @@ func (s *Store) WebhookTargets(ctx context.Context) ([]WebhookTarget, error) {
 	return out, wrap("webhook targets", rows.Err())
 }
 
+// WebhookOutcome notes what an attempt at a target came to: "" when it took the event.
+func (s *Store) WebhookOutcome(ctx context.Context, targetID string, at time.Time, failure string) error {
+	if failure == "" {
+		return s.exec1(ctx, "webhook outcome", `UPDATE webhook_targets SET last_ok_at = ?, failing_since = NULL, last_error = '' WHERE id = ?`, ts(at), targetID)
+	}
+	return s.exec1(ctx, "webhook outcome", `UPDATE webhook_targets SET failing_since = COALESCE(failing_since, ?), last_error = ? WHERE id = ?`, ts(at), failure, targetID)
+}
+
 // TargetsForTenant returns the enabled targets that receive a tenant's events.
 func (s *Store) TargetsForTenant(ctx context.Context, tenantID string) ([]WebhookTarget, error) {
 	rows, err := s.main.QueryContext(ctx, `SELECT `+targetCols+` FROM webhook_targets WHERE enabled = 1 AND (tenant_scope = '*' OR tenant_scope = ?) ORDER BY id`, tenantID)
@@ -1104,10 +1116,10 @@ func (s *Store) TargetsForTenant(ctx context.Context, tenantID string) ([]Webhoo
 // UpdateWebhookTarget changes name, URL, scope and enabled; the secret only when non-empty.
 func (s *Store) UpdateWebhookTarget(ctx context.Context, t WebhookTarget) error {
 	if t.Secret != "" {
-		return s.exec1(ctx, "update webhook target", `UPDATE webhook_targets SET name = ?, url = ?, secret = ?, tenant_scope = ?, enabled = ? WHERE id = ?`,
+		return s.exec1(ctx, "update webhook target", `UPDATE webhook_targets SET name = ?, url = ?, secret = ?, tenant_scope = ?, enabled = ?, failing_since = NULL, last_error = '' WHERE id = ?`,
 			t.Name, t.URL, t.Secret, t.TenantScope, boolInt(t.Enabled), t.ID)
 	}
-	return s.exec1(ctx, "update webhook target", `UPDATE webhook_targets SET name = ?, url = ?, tenant_scope = ?, enabled = ? WHERE id = ?`,
+	return s.exec1(ctx, "update webhook target", `UPDATE webhook_targets SET name = ?, url = ?, tenant_scope = ?, enabled = ?, failing_since = NULL, last_error = '' WHERE id = ?`,
 		t.Name, t.URL, t.TenantScope, boolInt(t.Enabled), t.ID)
 }
 

@@ -23,6 +23,7 @@ import (
 
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
+	"github.com/excubra/excubra/internal/server/notsent"
 	"github.com/excubra/excubra/internal/server/ownnet"
 	"github.com/excubra/excubra/internal/server/store"
 )
@@ -238,6 +239,9 @@ func (d *Deliverer) attempt(ctx context.Context, dl store.Delivery, now time.Tim
 		return true
 	}
 	status, attemptErr := d.send(ctx, target, dl, now)
+	if ctx.Err() == nil { // a server that stops says nothing about the target
+		d.outcome(ctx, target.ID, now, status, attemptErr)
+	}
 	dl.Attempts++
 	dl.LastStatus = status
 	if attemptErr == nil {
@@ -285,6 +289,22 @@ func (d *Deliverer) send(ctx context.Context, target store.WebhookTarget, dl sto
 		return resp.StatusCode, fmt.Errorf("http %d", resp.StatusCode)
 	}
 	return resp.StatusCode, nil
+}
+
+// outcome keeps for the console whether a target takes what it is sent. The address stays
+// out of it: with many receivers it is the password.
+func (d *Deliverer) outcome(ctx context.Context, targetID string, now time.Time, status int, err error) {
+	why := notsent.Why(err)
+	if status != 0 {
+		why = notsent.Answer(status)
+	}
+	said := ""
+	if why != nil {
+		said = why.Error()
+	}
+	if err := d.Store.WebhookOutcome(ctx, targetID, now, said); err != nil && !errors.Is(err, store.ErrNotFound) {
+		d.Log.Error("webhook: saving the state of a target", "target", targetID, "err", err)
+	}
 }
 
 func (d *Deliverer) save(ctx context.Context, dl store.Delivery) {

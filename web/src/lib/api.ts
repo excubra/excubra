@@ -273,7 +273,8 @@ export interface SiteOption { id: string; name: string; tenant: string }
 /** One entry a source reported about itself (ADR-0023). */
 export interface LogRow { eventId: string; occurredAt: string; receivedAt: string; kind: string; actor: string; ip: string; target: string; summary: string }
 export interface DeviceLogs { entries: LogRow[] | null; source: boolean; days: number; lastContact: string }
-export interface WebhookRow { id: string; name: string; url: string; enabled: boolean; createdAt: string }
+/** Where events go; failingSince says since when it takes nothing, lost how many of the last seven days it never took. */
+export interface WebhookRow { id: string; name: string; url: string; enabled: boolean; createdAt: string; lastOk: string | null; failingSince: string | null; error: string; lost: number }
 /** An account. "waiting": its set-up link is out and valid; "expired": it ran out unused. */
 export interface UserRow { id: string; login: string; person: string; role: Role; self: boolean; totp: boolean; state: "active" | "locked" | "disabled" | "waiting" | "expired"; setupUntil?: string; lastLogin: string | null; createdAt: string }
 /** The answer that carries the code of a set-up link, the one time it exists in the open. */

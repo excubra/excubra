@@ -39,6 +39,13 @@ last status and error. A worker polls due deliveries every 5 s from today's and
 yesterday's day files, 8 in flight, one in flight per target (ordering within a target
 is still not guaranteed and the contract says so).
 
+*Amended 2026-12-25:* the console did not show it, and a ticket system that took nothing
+looked like a quiet day. A target now keeps when it last took something, since when it does
+not, and why (`webhook_targets.failing_since`). The list of targets says so, with the number
+of events of the last seven days it never took, and after five minutes it is a problem on
+the overview. The reason is stored without the address, which for many receivers is the
+password.
+
 *Amended 2026-12-22:* each target has its own share of a run, at most 64 deliveries, one
 after the other until one fails. The run took the 64 oldest over all targets, so a
 target that was down for the night kept a healthy one from getting anything, and a

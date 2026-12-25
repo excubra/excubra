@@ -371,6 +371,10 @@ type WebhookTarget struct {
 	TenantScope string
 	Enabled     bool
 	CreatedAt   time.Time
+	// What the last attempts came to (WebhookOutcome).
+	LastOKAt     *time.Time
+	FailingSince *time.Time // the first failure since something arrived
+	LastError    string
 }
 
 // APIToken authenticates the status API; Tenants is a list of ids or ["*"].

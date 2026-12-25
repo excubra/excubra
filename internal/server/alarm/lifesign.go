@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"sync"
 	"time"
+
+	"github.com/excubra/excubra/internal/server/notsent"
 )
 
 // The sign of life: as long as this server works, it calls an address every minute. An
@@ -170,12 +172,12 @@ func (s *Service) call(ctx context.Context, raw string) error {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return failure(err)
+		return notsent.Why(err)
 	}
 	req.Header.Set("User-Agent", "excubra")
 	resp, err := c.Do(req)
 	if err != nil {
-		return failure(err)
+		return notsent.Why(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))

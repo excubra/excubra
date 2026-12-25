@@ -128,6 +128,7 @@ func (s *Server) buildAttention(ctx context.Context, d statusData, now time.Time
 	out = append(out, s.failedConnectors(ctx)...)
 	out = append(out, s.staleBlocklist(d)...)
 	out = append(out, s.failedAlarms(ctx)...)
+	out = append(out, s.failedWebhooks(ctx, now)...)
 	out = append(out, s.failedReports(ctx)...)
 	out = append(out, s.portalTrouble(ctx)...)
 	for i := range out {
@@ -139,7 +140,6 @@ func (s *Server) buildAttention(ctx context.Context, d statusData, now time.Time
 		}
 		return out[i].Since.Before(out[j].Since)
 	})
-	_ = now
 	return out
 }
 
@@ -782,11 +782,15 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request) {
 }
 
 type webhookRowAPI struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	URL       string    `json:"url"`
-	Enabled   bool      `json:"enabled"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	URL       string     `json:"url"`
+	Enabled   bool       `json:"enabled"`
+	CreatedAt time.Time  `json:"createdAt"`
+	LastOK    *time.Time `json:"lastOk"`
+	Failing   *time.Time `json:"failingSince"`
+	Error     string     `json:"error"` // of the last attempt
+	Lost      int        `json:"lost"`  // events of the last seven days it never took
 }
 
 func (s *Server) apiWebhooks(w http.ResponseWriter, r *http.Request) {
@@ -797,9 +801,10 @@ func (s *Server) apiWebhooks(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := make([]webhookRowAPI, 0, len(d.Targets))
 	for _, t := range d.Targets {
-		rows = append(rows, webhookRowAPI{ID: t.ID, Name: t.Name, URL: t.URL, Enabled: t.Enabled, CreatedAt: t.CreatedAt})
+		rows = append(rows, webhookRowAPI{ID: t.ID, Name: t.Name, URL: t.URL, Enabled: t.Enabled, CreatedAt: t.CreatedAt,
+			LastOK: t.LastOKAt, Failing: t.FailingSince, Error: t.LastError, Lost: d.Lost[t.ID]})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"targets": rows, "failed": d.Failed, "tenants": d.Tenants})
+	writeJSON(w, http.StatusOK, map[string]any{"targets": rows, "tenants": d.Tenants})
 }
 
 func (s *Server) apiAudit(w http.ResponseWriter, r *http.Request) {
@@ -1125,6 +1130,27 @@ func (s *Server) staleBlocklist(d statusData) []attention {
 		a.Since = st.TriedAt
 	}
 	return []attention{a}
+}
+
+// webhookPatience is how long a target may refuse before it is a problem: the first retries
+// are over by then.
+const webhookPatience = 5 * time.Minute
+
+// failedWebhooks lists the targets that do not take what they are sent: a ticket system that
+// hears nothing opens no ticket, and looks just like a quiet day.
+func (s *Server) failedWebhooks(ctx context.Context, now time.Time) []attention {
+	targets, err := s.Store.WebhookTargets(ctx)
+	if err != nil {
+		s.Log.Error("webhook targets", "err", err)
+		return nil
+	}
+	var out []attention
+	for _, t := range targets {
+		if t.Enabled && t.FailingSince != nil && now.Sub(*t.FailingSince) >= webhookPatience {
+			out = append(out, attention{Kind: "webhook_failing", ID: t.ID, Name: "Weiterleitung an " + t.Name, Href: "/webhooks", Since: *t.FailingSince, Detail: t.LastError})
+		}
+	}
+	return out
 }
 
 func (s *Server) failedConnectors(ctx context.Context) []attention {

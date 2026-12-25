@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/excubra/excubra/internal/server/notsent"
 	"github.com/excubra/excubra/internal/server/store"
 )
 
@@ -60,7 +60,7 @@ func (s *Service) push(ctx context.Context, r store.AlarmRecipient, m message) e
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return failure(err, name, token)
+		return notsent.Why(err, name, token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "excubra")
@@ -69,22 +69,9 @@ func (s *Service) push(ctx context.Context, r store.AlarmRecipient, m message) e
 	}
 	resp, err := s.client(u).Do(req)
 	if err != nil {
-		return failure(err, name, token)
+		return notsent.Why(err, name, token)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	return failure(answered(resp.StatusCode), name, token)
-}
-
-// answered judges the answer of a web server.
-func answered(code int) error {
-	switch {
-	case code >= 200 && code <= 299:
-		return nil
-	case code >= 300 && code <= 399:
-		return trouble(fmt.Sprintf("Der Server leitet um (%d), die Adresse stimmt nicht ganz", code))
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return trouble(fmt.Sprintf("Der Server verweigert den Zugriff (%d)", code))
-	}
-	return trouble(fmt.Sprintf("Der Server antwortet mit %d", code))
+	return notsent.Why(notsent.Answer(resp.StatusCode), name, token)
 }

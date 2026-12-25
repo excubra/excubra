@@ -7,7 +7,8 @@ is versioned (v1) and only grows: [ADR-0003](../adr/0003-event-and-heartbeat-sch
 ## Webhook: EX0 reports
 
 *Webhooks → Ziel anlegen*, a name and an address. The secret for the signature appears once.
-„Test-Ereignis senden“ sends a `test.ping`.
+„Test-Ereignis senden“ sends a `test.ping`. The list says whether events arrive; when nothing does for
+five minutes, it is a problem on the overview.
 
 | Event | Meaning |
 | --- | --- |

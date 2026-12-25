@@ -7,7 +7,8 @@ Vertrag ist versioniert (v1) und wächst nur: [ADR-0003](../adr/0003-event-and-h
 ## Webhook: EX0 meldet
 
 **Webhooks → Ziel anlegen**, Name und Adresse. Das Geheimnis für die Signatur erscheint einmal.
-„Test-Ereignis senden“ schickt ein `test.ping`.
+„Test-Ereignis senden“ schickt ein `test.ping`. Ob Ereignisse ankommen, steht dort in der Liste; kommt
+fünf Minuten lang nichts an, ist es eine Störung auf der Übersicht.
 
 | Ereignis | Bedeutung |
 | --- | --- |

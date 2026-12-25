@@ -31,7 +31,7 @@ import { Sign, type Icon } from "@/components/sign"
 import { slugOf } from "@/components/create"
 import { weekText } from "@/lib/week"
 import { get, post, type Week, type AuditRow, type InstallerCommand, type KeyRow, type KeysData, type MaintenanceData, type MaintenanceWindow, type Role, type SetupLink, type SiteOption, type TokenRow, type UserRow, type WebhookRow } from "@/lib/api"
-import { fmtDateTime, fmtShort } from "@/lib/format"
+import { count, fmtDateTime, fmtShort } from "@/lib/format"
 import { ROLES, needsAdmin, useAdmin } from "@/lib/role"
 
 const quiet = { className: "hidden md:table-cell" }
@@ -174,15 +174,24 @@ export function TokensPage() {
 
 // ---- Webhooks --------------------------------------------------------------------------
 
+/** Whether a target takes what it is sent, and what it never took. */
+function Arrives({ r }: { r: WebhookRow }) {
+  const lost = r.lost > 0 && <span className="block text-xs text-muted-foreground">{count(r.lost, "Ereignis", "Ereignisse")} in 7 Tagen verloren</span>
+  if (!r.enabled) return <><StateBadge cls="suppressed" label="aus" />{lost}</>
+  if (r.failingSince) return <><span className="flex flex-wrap items-center gap-x-2 gap-y-1"><StateBadge cls="bad" label="kommt nicht an" /><span className="text-xs text-muted-foreground">seit <Ago t={r.failingSince} bare /></span></span><span className="mt-1 block max-w-md text-xs whitespace-normal text-destructive">{r.error}</span>{lost}</>
+  return <><span className="flex flex-wrap items-center gap-x-2 gap-y-1">{r.lastOk ? <><StateBadge cls="ok" label="kommt an" /><span className="text-xs text-muted-foreground"><Ago t={r.lastOk} /></span></> : <StateBadge cls="wait" label="noch nichts gesendet" />}</span>{lost}</>
+}
+
 export function WebhooksPage() {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ["webhooks"], queryFn: () => get<{ targets: WebhookRow[]; failed: unknown[] | null; tenants: { ID: string; Name: string }[] | null }>("/api/webhooks") })
+  const q = useQuery({ queryKey: ["webhooks"], queryFn: () => get<{ targets: WebhookRow[]; tenants: { ID: string; Name: string }[] | null }>("/api/webhooks"), refetchInterval: 30_000 })
   const act = useAct([["webhooks"]])
   const [fresh, setFresh] = useState<{ name: string; secret: string } | null>(null)
   const [v, setV] = useState({ name: "", url: "" })
   const [gone, setGone] = useState<WebhookRow | null>(null)
   const cols: ColumnDef<WebhookRow, unknown>[] = [
     { id: "name", header: "Ziel", accessorFn: (r) => r.name, cell: ({ row }) => <><span className="block font-medium">{row.original.name}</span><span className="block font-mono text-xs break-all whitespace-normal text-muted-foreground">{row.original.url}</span></> },
+    { id: "arrives", header: "Zustellung", accessorFn: (r) => (!r.enabled ? 2 : r.failingSince ? 0 : 1), cell: ({ row }) => <Arrives r={row.original} /> },
     { id: "created", header: "Angelegt", accessorFn: (r) => r.createdAt, meta: quiet, cell: ({ getValue }) => <Quiet>{fmtShort(String(getValue()))}</Quiet> },
     { id: "state", header: "Aktiv", accessorFn: (r) => (r.enabled ? 1 : 0), cell: ({ row }) => <Switch checked={row.original.enabled} disabled={act.isPending} aria-label={`${row.original.name} aktiv`} onCheckedChange={(on) => act.mutate({ path: `/api/webhooks/${row.original.id}`, form: { name: row.original.name, url: row.original.url, enabled: on ? "1" : "0" } })} /> },
     { id: "act", header: "", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => (

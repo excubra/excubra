@@ -372,7 +372,32 @@ func seedPreview(t *testing.T) *fixture {
 	for ago := 24 * time.Hour; ago > 0; ago -= 10 * time.Minute {
 		seedSyslog(t, f, now.Add(-ago), 10*time.Minute)
 	}
+	seedForwarding(t, f, now)
 	return f
+}
+
+// seedForwarding has two ticket systems: one that takes events and one that stopped; and a
+// machine the scan leaves alone.
+func seedForwarding(t *testing.T, f *fixture, now time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	for _, h := range []store.WebhookTarget{{ID: "tgt_1", Name: "Ticketsystem", URL: "https://tickets.muster.example/hook"}, {ID: "tgt_2", Name: "SOC", URL: "https://soc.example/in"}, {ID: "tgt_3", Name: "Altes CRM", URL: "https://crm.example/hook"}} {
+		h.Secret, h.TenantScope, h.Enabled, h.CreatedAt = "preview", "*", h.ID != "tgt_3", now.Add(-90*24*time.Hour)
+		must(t, f.st.CreateWebhookTarget(ctx, h))
+	}
+	must(t, f.st.WebhookOutcome(ctx, "tgt_1", now.Add(-2*time.Hour), "Der Server verweigert den Zugriff (401)"))
+	must(t, f.st.WebhookOutcome(ctx, "tgt_2", now.Add(-20*time.Minute), ""))
+	ts, err := f.st.Tenants(ctx)
+	must(t, err)
+	for _, tn := range ts {
+		devs, err := f.st.Devices(ctx, tn.ID, "", time.Time{})
+		must(t, err)
+		for _, d := range devs {
+			if strings.HasPrefix(d.Hostname, "IPCAM") {
+				must(t, f.st.SetDeviceScanSkip(ctx, d.ID, true))
+			}
+		}
+	}
 }
 
 // seedAlarms sets up who hears about an outage (ADR-0029): one whose messages arrive,

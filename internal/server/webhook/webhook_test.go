@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -170,6 +171,49 @@ func TestRetryWithBackoffAndIdenticalBody(t *testing.T) {
 	dls, _ = f.st.Deliveries(context.Background(), "ten_a", ev.ID)
 	if dls[0].State != store.DeliveryDelivered || dls[0].Attempts != 3 {
 		t.Fatalf("after success: %+v", dls[0])
+	}
+}
+
+// A ticket system that takes nothing opens no ticket. The target says since when, and stops
+// saying so with the first event it takes.
+func TestATargetSaysWhetherItTakesEvents(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	target := func() store.WebhookTarget {
+		t.Helper()
+		tgt, err := f.st.WebhookTarget(ctx, "tgt_crm")
+		must(t, err)
+		return tgt
+	}
+	if tgt := target(); tgt.LastOKAt != nil || tgt.FailingSince != nil {
+		t.Fatalf("before anything was sent: %+v", tgt)
+	}
+	f.fail.Store(2)
+	f.publish(t, event.HostDown)
+	f.d.RunOnce(ctx)
+	first := f.now
+	f.now = f.now.Add(30 * time.Second)
+	f.d.RunOnce(ctx)
+	if tgt := target(); tgt.FailingSince == nil || !tgt.FailingSince.Equal(first) || tgt.LastError != "Der Server hat selbst einen Fehler (503)" || tgt.LastOKAt != nil {
+		t.Fatalf("failing: %+v", tgt)
+	}
+	f.now = f.now.Add(time.Minute)
+	f.d.RunOnce(ctx)
+	if tgt := target(); tgt.FailingSince != nil || tgt.LastError != "" || tgt.LastOKAt == nil || !tgt.LastOKAt.Equal(f.now) {
+		t.Fatalf("it takes them again: %+v", tgt)
+	}
+	// the address of a target can be its password: it is not in what the console shows
+	f.srv.Close()
+	f.publish(t, event.HostUp)
+	f.d.RunOnce(ctx)
+	if tgt := target(); tgt.FailingSince == nil || tgt.LastError == "" || strings.Contains(tgt.LastError, f.srv.URL) {
+		t.Fatalf("nobody there: %+v", tgt)
+	}
+	// somebody corrected the target: what was wrong with it before is over
+	tgt := target()
+	tgt.URL = "https://crm.muster.example/hook"
+	must(t, f.st.UpdateWebhookTarget(ctx, tgt))
+	if tgt := target(); tgt.FailingSince != nil || tgt.LastError != "" {
+		t.Fatalf("after a change: %+v", tgt)
 	}
 }
 
