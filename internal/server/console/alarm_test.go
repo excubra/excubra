@@ -142,8 +142,8 @@ func TestAlarmSettings(t *testing.T) {
 		t.Fatalf("%d pushes, %+v", pushes, v.Recipients[0])
 	}
 	works = false
-	send(anna+"/test", false, "Nicht angekommen: Der Server antwortet mit 502", nil)
-	if v := read(); v.Recipients[0].FailingSince == nil || v.Recipients[0].Error != "Der Server antwortet mit 502" {
+	send(anna+"/test", false, "Nicht angekommen: Der Server hat selbst einen Fehler (502)", nil)
+	if v := read(); v.Recipients[0].FailingSince == nil || v.Recipients[0].Error != "Der Server hat selbst einen Fehler (502)" {
 		t.Fatalf("%+v", v.Recipients[0])
 	}
 	if body := overview(); !strings.Contains(body, `"kind":"alarm_failing"`) || !strings.Contains(body, "Alarm an Anna") {
