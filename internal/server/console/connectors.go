@@ -17,6 +17,7 @@ import (
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/seal"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/devsay"
 	"github.com/excubra/excubra/internal/server/rules"
 	"github.com/excubra/excubra/internal/server/store"
 	"github.com/excubra/excubra/internal/wire"
@@ -47,7 +48,8 @@ type connectorView struct {
 	SeenFingerprint string             `json:"seenFingerprint"`
 	Disabled        bool               `json:"disabled"`
 	LastOK          *bool              `json:"lastOk"`
-	LastError       string             `json:"lastError"`
+	LastError       string             `json:"lastError"` // in German
+	Said            string             `json:"said"`      // the same as the box said it
 	LastAt          *time.Time         `json:"lastAt"`
 	Facts           json.RawMessage    `json:"facts"`
 	FactsAt         *time.Time         `json:"factsAt"`
@@ -99,8 +101,8 @@ func viewBackups(c store.Connector, cons []store.Connector, now time.Time) *back
 
 func viewConnector(c store.Connector, now time.Time) connectorView {
 	v := connectorView{ID: c.ID, DeviceID: c.DeviceID, Kind: c.Kind, KindLabel: ConnectorLabel(c.Kind), URL: c.URL, SealedBy: strings.TrimPrefix(c.SealedBy, "console:"), SealedAt: c.SealedAt,
-		IntervalS: c.IntervalS, TLSFingerprint: c.TLSFingerprint, SeenFingerprint: c.SeenFingerprint, Disabled: c.Disabled, LastOK: c.LastOK, LastError: c.LastError, LastAt: c.LastAt,
-		Facts: c.Facts, FactsAt: c.FactsAt, Metrics: c.Metrics}
+		IntervalS: c.IntervalS, TLSFingerprint: c.TLSFingerprint, SeenFingerprint: c.SeenFingerprint, Disabled: c.Disabled, LastOK: c.LastOK, LastError: devsay.Error(c.LastError), Said: c.LastError, LastAt: c.LastAt,
+		Facts: germanProblems(c.Facts), FactsAt: c.FactsAt, Metrics: c.Metrics}
 	if len(v.Facts) == 0 {
 		v.Facts = json.RawMessage("{}")
 	}
@@ -120,6 +122,25 @@ func viewConnector(c store.Connector, now time.Time) connectorView {
 		v.Class = "failed"
 	}
 	return v
+}
+
+// germanProblems puts the parts that could not be read into German and leaves the rest of
+// the facts as they came.
+func germanProblems(facts json.RawMessage) json.RawMessage {
+	var all map[string]json.RawMessage
+	var problems []any
+	if json.Unmarshal(facts, &all) != nil || json.Unmarshal(all["problems"], &problems) != nil {
+		return facts
+	}
+	b, err := json.Marshal(devsay.Problems(problems))
+	if err != nil {
+		return facts
+	}
+	all["problems"] = b
+	if b, err = json.Marshal(all); err != nil {
+		return facts
+	}
+	return b
 }
 
 // deviceConnectors feeds the connector tab of a device page.

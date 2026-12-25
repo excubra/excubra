@@ -1,6 +1,6 @@
 # ADR-0015: Connectors read devices from the box; credentials are sealed to the box
 
-Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6), 2026-12-22 (§7, §8), 2026-12-23 (§9), 2026-12-25 (§10)
+Status: accepted · Date: 2026-09-11 · Amended 2026-12-19 (§6), 2026-12-22 (§7, §8), 2026-12-23 (§9), 2026-12-25 (§10, §11)
 
 ## Context
 
@@ -125,6 +125,11 @@ listens; ADR-0014 already lets the server choose the moment for box-local work.
    and the server refuses a heartbeat above 1 MiB with all that is in it. Refused logins of a
    device that locks accounts are counted for all connectors of the box together
    (ADR-0041 §2).
+11. **The box speaks English, the console German.** What went wrong is in the box's log, in
+   its report and in the database as the reader said it. The server puts it into German when
+   it shows it (`internal/server/devsay`), so that it holds for older boxes too, and keeps
+   the original for the mouse. A phrase nobody translated stays as it is. A test reads the
+   sources of the readers and fails when a sentence is missing.
 
 ## Rejected
 

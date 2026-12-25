@@ -19,6 +19,7 @@ import (
 	"github.com/excubra/excubra/internal/pki"
 	"github.com/excubra/excubra/internal/server/booking"
 	"github.com/excubra/excubra/internal/server/core"
+	"github.com/excubra/excubra/internal/server/devsay"
 	"github.com/excubra/excubra/internal/server/feed"
 	"github.com/excubra/excubra/internal/server/installer"
 	"github.com/excubra/excubra/internal/server/operator"
@@ -1143,7 +1144,7 @@ func (s *Server) failedConnectors(ctx context.Context) []attention {
 				return out
 			}
 		}
-		a := attention{Kind: "connector_failed", ID: c.ID, Name: ConnectorLabel(c.Kind), Address: c.URL, Href: "/devices/" + c.DeviceID + "?tab=konnektor", Detail: c.LastError, TenantID: c.TenantID, SiteID: c.SiteID}
+		a := attention{Kind: "connector_failed", ID: c.ID, Name: ConnectorLabel(c.Kind), Address: c.URL, Href: "/devices/" + c.DeviceID + "?tab=konnektor", Detail: devsay.Error(c.LastError), TenantID: c.TenantID, SiteID: c.SiteID}
 		if c.FailingSince != nil {
 			a.Since = *c.FailingSince
 		}

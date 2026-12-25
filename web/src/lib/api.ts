@@ -283,7 +283,7 @@ export interface AuditRow { ID: number; At: string; Actor: string; Action: strin
 export interface SearchHit { kind: string; id: string; title: string; sub: string; href: string; tenant: string }
 export interface ConnectorView {
   id: string; deviceId: string; kind: string; kindLabel: string; url: string; sealedBy: string; sealedAt: string; intervalS: number
-  tlsFingerprint: string; seenFingerprint: string; disabled: boolean; lastOk: boolean | null; lastError: string; lastAt: string | null
+  tlsFingerprint: string; seenFingerprint: string; disabled: boolean; lastOk: boolean | null; lastError: string; said: string; lastAt: string | null
   facts: Record<string, unknown>; factsAt: string | null; metrics: Record<string, number>; class: "ok" | "stale" | "failed" | "paused" | "pending"
   forwards?: ForwardsView
   /** what the server makes of a backup server's machines (ADR-0034) */

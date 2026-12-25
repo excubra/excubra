@@ -114,11 +114,14 @@ func TestConnectorLifecycle(t *testing.T) {
 	must(t, err)
 	_, _, body = f.getJSON("/api/devices/" + dev.ID + "/connectors")
 	must(t, json.Unmarshal([]byte(body), &dc))
+	if !strings.Contains(body, `"lastError":"Das Gerät lehnt den Zugang ab","said":"device refused the credential"`) {
+		t.Fatalf("the error in German, and as the box said it: %s", body)
+	}
 	if dc.Connectors[0].Class != "failed" || dc.Connectors[0].Facts["serial"] != "FGT60F123" {
 		t.Fatalf("after failure: %+v", dc.Connectors[0])
 	}
 	_, _, body = f.getJSON("/api/overview")
-	if !strings.Contains(body, `"kind":"connector_failed"`) || !strings.Contains(body, "refused the credential") {
+	if !strings.Contains(body, `"kind":"connector_failed"`) || !strings.Contains(body, "Das Gerät lehnt den Zugang ab") {
 		t.Fatalf("overview lacks the failed connector: %s", body)
 	}
 

@@ -54,7 +54,7 @@ export function ProxmoxFacts({ facts }: { facts: Record<string, unknown> }) {
   const quietDisks = disks.length - badDisks.length
   // An auditor may not ask for waiting updates; that is how the token is meant
   // to be, the column says so, and it is no line under "not readable".
-  const problems = (f.problems ?? []).filter((p) => !/^updates on .+: not permitted$/.test(p))
+  const problems = (f.problems ?? []).filter((p) => !/^Updates \(.+\): nicht erlaubt$/.test(p))
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2 text-sm">
