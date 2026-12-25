@@ -1,0 +1,107 @@
+package console_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/excubra/excubra/internal/pin"
+	"github.com/excubra/excubra/internal/wire"
+)
+
+// The PIN of a box's screen: whoever is signed in gets the one the box computes, and it is
+// written down who looked at which day. It stands nowhere else.
+func TestThePINOfABox(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	if status, body := f.postJSON("/api/boxes/box_x/pin", nil, f.csrf); status != 400 || !strings.Contains(body, "noch keine PIN") {
+		t.Fatalf("a PIN for a box without a menu: %d %s", status, body)
+	}
+	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", PIN: true})
+	must(t, err)
+	secret, err := f.st.ScreenSecret(ctx, "box_x")
+	must(t, err)
+
+	ask := func(day string) (pinCode, on string) {
+		t.Helper()
+		status, body := f.postJSON("/api/boxes/box_x/pin", url.Values{"day": {day}}, f.csrf)
+		var got struct {
+			PIN, Day string
+			Until    time.Time
+		}
+		must(t, json.Unmarshal([]byte(body), &got))
+		if status != 200 || got.Until.Sub(pin.Start(pin.Day(got.Until.Add(-time.Second)))) != 24*time.Hour {
+			t.Fatalf("pin: %d %s", status, body)
+		}
+		return got.PIN, got.Day
+	}
+	today, _ := ask("")
+	if !pin.Check(secret, today, time.Now()) {
+		t.Fatal("the box would not take it")
+	}
+	other, on := ask("2026-01-02")
+	if want, _ := pin.Code(secret, pin.Day(time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC))); other != want || on != "2026-01-02" || other == today {
+		t.Fatalf("the PIN of another day: %s on %s", other, on)
+	}
+	for _, bad := range []string{"gestern", "2026-13-01", "0001-01-01"} {
+		if status, _ := f.postJSON("/api/boxes/box_x/pin", url.Values{"day": {bad}}, f.csrf); status != 400 {
+			t.Errorf("day %q: %d", bad, status)
+		}
+	}
+	if status, _ := f.postJSON("/api/boxes/box_none/pin", nil, f.csrf); status != 404 {
+		t.Errorf("a box that does not exist: %d", status)
+	}
+
+	entries, err := f.st.AuditEntries(ctx, 50, 0)
+	must(t, err)
+	n := 0
+	for _, e := range entries {
+		if e.Action == "box.pin" {
+			n++
+		}
+		if strings.Contains(e.Summary, today) || strings.Contains(e.Summary, other) {
+			t.Fatalf("the PIN stands in the audit log: %+v", e)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d entries about two looks", n)
+	}
+	for _, p := range []string{"/api/boxes/box_x", "/api/boxes", "/api/sites/site_x"} {
+		if _, _, body := f.getJSON(p); strings.Contains(body, secret) || strings.Contains(body, today) {
+			t.Errorf("%s gives the secret away", p)
+		}
+	}
+}
+
+// The jobs of the root helper are refused where the box could not do them, in words.
+func TestJobsOfTheRootHelper(t *testing.T) {
+	f := newFixture(t)
+	f.login(t)
+	seedDownHost(t, f)
+	ctx := context.Background()
+	job := func(kind string) string {
+		_, body := f.postJSON("/api/boxes/box_x/tasks", url.Values{"kind": {kind}}, f.csrf)
+		return body
+	}
+	if b := job(wire.TaskOSUpdate); !strings.Contains(b, "Installer") {
+		t.Fatalf("without a helper: %s", b)
+	}
+	_, err := f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0", Guest: true})
+	must(t, err)
+	if b := job(wire.TaskNetbirdUpdate); !strings.Contains(b, "schon vor EX0") {
+		t.Fatalf("a guest: %s", b)
+	}
+	if b := job(wire.TaskReboot); !strings.Contains(b, "Box neu starten: Die Box holt") {
+		t.Fatalf("restart: %s", b)
+	}
+	_, err = f.st.TakeBoxCare(ctx, "box_x", &wire.CareReport{Version: "0.22.0"})
+	must(t, err)
+	if b := job(wire.TaskOSUpdate); !strings.Contains(b, "Linux aktualisieren: Die Box holt") {
+		t.Fatalf("update: %s", b)
+	}
+}

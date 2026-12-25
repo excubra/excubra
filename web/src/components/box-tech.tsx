@@ -21,14 +21,14 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
-import { post, type BoxRow, type Site } from "@/lib/api"
+import { post, type BoxRow, type BoxTask, type Site } from "@/lib/api"
 import { fmtDateTime, gb, humanDur, platform } from "@/lib/format"
 import { useAdmin } from "@/lib/role"
 
 const none = (s: string) => <span className="text-muted-foreground">{s}</span>
 
-export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, subnets, onChanged }: {
-  box: BoxRow; site?: Site; sites: Site[]; tenantNames: Record<string, string>; fingerprint: string; netbird: { ManagementURL: string; ClaimedAt: string | null } | null; subnets: string; onChanged: () => void
+export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, subnets, tasks = [], onChanged }: {
+  box: BoxRow; site?: Site; sites: Site[]; tenantNames: Record<string, string>; fingerprint: string; netbird: { ManagementURL: string; ClaimedAt: string | null } | null; subnets: string; tasks?: BoxTask[]; onChanged: () => void
 }) {
   const navigate = useNavigate()
   const admin = useAdmin()
@@ -96,7 +96,7 @@ export function BoxTech({ box, site, sites, tenantNames, fingerprint, netbird, s
           </Fold>
         </CardContent>
       </Card>
-      <BoxSystem box={box} />
+      <BoxSystem box={box} tasks={tasks} onDone={onChanged} />
       </div>
       {!admin ? (
         <Card>

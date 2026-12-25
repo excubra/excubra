@@ -27,6 +27,10 @@ var taskLabels = map[string]string{
 	wire.TaskRecheck: "Hosts jetzt prüfen",
 	wire.TaskUpdate:  "Update holen",
 	wire.TaskRestart: "Agent neu starten",
+
+	wire.TaskOSUpdate:      "Linux aktualisieren",
+	wire.TaskNetbirdUpdate: "NetBird aktualisieren",
+	wire.TaskReboot:        "Box neu starten",
 }
 
 // TaskLabel names a task kind for people.
@@ -68,6 +72,8 @@ func (s *Server) queueTask(w http.ResponseWriter, r *http.Request, boxID, kind, 
 		s.flashErr(w, r, TaskLabel(kind)+" wartet bereits seit "+humanDur(s.Now().Sub(t.IssuedAt))+" auf die Box.", back)
 	case errors.Is(err, core.ErrBadTask):
 		s.flashErr(w, r, "Unbekannte Aufgabe.", back)
+	case errors.Is(err, core.ErrNoHelper), errors.Is(err, core.ErrGuestBox), errors.Is(err, core.ErrContainer):
+		s.flashErr(w, r, err.Error(), back)
 	case err != nil:
 		s.fail(w, r, err, statusFor(err))
 	default:

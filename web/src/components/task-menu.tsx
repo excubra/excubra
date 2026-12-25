@@ -15,7 +15,10 @@ const TASKS: { kind: string; label: string; icon: typeof Radar; confirm?: string
   { kind: "restart", label: "Agent neu starten", icon: RotateCw, confirm: "Die Prüfungen setzen ein paar Sekunden aus. Ereignisse gehen nicht verloren." },
 ]
 
-export function taskLabel(kind: string) { return TASKS.find((t) => t.kind === kind)?.label ?? kind }
+// What the box's root helper does (ADR-0043). It has its buttons in the card of the system.
+export const CARE: Record<string, string> = { "os-update": "Linux aktualisieren", "netbird-update": "NetBird aktualisieren", reboot: "Neu starten" }
+
+export function taskLabel(kind: string) { return TASKS.find((t) => t.kind === kind)?.label ?? CARE[kind] ?? kind }
 
 // A dropdown that queues one task for a box; `path` is the tasks endpoint of a box or a site.
 export function TaskMenu({ path, onDone, label = "Aktionen" }: { path: string; onDone?: () => void; label?: string }) {

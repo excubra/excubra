@@ -106,7 +106,11 @@ export interface BoxRow {
   /** Silent and not reported: "quiet" (its line may be cut now) or "maintenance", and until when. */
   HeldBy?: string; HeldUntil?: string
   System?: BoxSystem | null; Health: BoxHealth
+  /** The box's root helper (ADR-0043); null on a box whose installer is older. */
+  Care?: BoxCare | null; NetbirdOld?: boolean
 }
+export interface BoxCare { version: string; netbird?: string; guest?: boolean; screen?: boolean; pin?: boolean; running?: string; restart_at?: string }
+export interface BoxPIN { pin: string; day: string; until: string }
 /** What the box last said about its own Linux, and since when it has been so. */
 export interface BoxSystem {
   info?: SystemInfo; netbird_customer?: string; netbird_operator?: string; clock_offset_ms?: number

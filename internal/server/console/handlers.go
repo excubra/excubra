@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/excubra/excubra/internal/debver"
 	"github.com/excubra/excubra/internal/event"
 	"github.com/excubra/excubra/internal/id"
 	"github.com/excubra/excubra/internal/overlay"
@@ -47,6 +48,8 @@ type boxRow struct {
 	HeldUntil time.Time
 	// Health says whether the box's own Linux needs a person (ADR-0031).
 	Health boxhealth.Verdict
+	// NetbirdOld: the box's root helper would bring NetBird further (ADR-0043).
+	NetbirdOld bool
 }
 
 type siteBlock struct {
@@ -265,6 +268,9 @@ func (s *Server) hostRow(v core.HostView) hostRow {
 
 func (s *Server) boxRow(b store.Box, sites map[string]store.Site, tenants map[string]store.Tenant) boxRow {
 	r := boxRow{Box: b, Health: s.Engine.BoxHealth(b)}
+	if b.Care != nil && b.Care.Netbird != "" && b.System != nil && b.System.Info != nil && b.System.Info.Netbird != "" {
+		r.NetbirdOld = debver.Newer(b.Care.Netbird, b.System.Info.Netbird)
+	}
 	if st, ok := s.Engine.BoxState(b.ID); ok {
 		r.State = st
 		r.HeldBy, r.HeldUntil = s.Engine.BoxHeld(b.ID)

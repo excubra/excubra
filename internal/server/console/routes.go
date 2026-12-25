@@ -130,6 +130,7 @@ func (s *Server) routes() []route {
 		{"POST /api/patches/assign", techniker, s.patchesAssign},
 		{"POST /api/sites/{id}/watch/suggested", techniker, s.siteWatchSuggested},
 		{"POST /api/boxes/{id}/tasks", techniker, s.boxTask},
+		{"POST /api/boxes/{id}/pin", techniker, s.boxPIN},
 		{"POST /api/sites/{id}/tasks", techniker, s.siteTask},
 		{"POST /api/ack", techniker, s.ackSet},
 		{"POST /api/ack/delete", techniker, s.ackDelete},

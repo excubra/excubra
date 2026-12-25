@@ -52,6 +52,7 @@ func TestPreviewServe(t *testing.T) {
 	seedPortal(t, f)
 	seedReach(t, f)
 	seedVMware(t, f)
+	seedCare(t, f)
 	u, _ := url.Parse(f.srv.URL)
 	raw, tech := sessionOf(f, u), sessionOf(seedAccounts(t, f), u)
 	if addr := os.Getenv("EX0_PREVIEW_ADDR"); addr != "" {

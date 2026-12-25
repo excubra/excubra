@@ -2,11 +2,12 @@ import type { ReactNode } from "react"
 import { CheckCircle2, Terminal, TriangleAlert } from "lucide-react"
 import { CardHead, Fact } from "@/components/card-head"
 import { Ago } from "@/components/clock"
+import { BoxCare } from "@/components/box-care"
 import { Hint } from "@/components/hint"
 import { Split } from "@/components/sign"
 import { StateBadge } from "@/components/status"
 import { Card, CardContent } from "@/components/ui/card"
-import type { BoxHealth, BoxRow, SystemInfo } from "@/lib/api"
+import type { BoxHealth, BoxRow, BoxTask, SystemInfo } from "@/lib/api"
 import { count, fmtDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -41,8 +42,8 @@ export function BoxLinux({ b }: { b: BoxRow }) {
 const Good = ({ children }: { children: ReactNode }) => <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="size-4 shrink-0 text-primary" />{children}</span>
 const Bad = ({ on, children }: { on: boolean; children: ReactNode }) => on ? <span className="inline-flex items-center gap-1.5 text-destructive"><TriangleAlert className="size-4 shrink-0" />{children}</span> : <>{children}</>
 
-/** The box's own Linux: what a technician would log in for. It only shows. */
-export function BoxSystem({ box }: { box: BoxRow }) {
+/** The box's own Linux: how it is, and what a technician used to log in for. */
+export function BoxSystem({ box, tasks, onDone }: { box: BoxRow; tasks: BoxTask[]; onDone: () => void }) {
   const s = box.System, i = s?.info, h = box.Health, bad = (key: string) => pointed(h, key)
   const badge = h.state === "attention" ? <StateBadge cls="bad" label="braucht jemanden" /> : h.state === "ok" ? <StateBadge cls="ok" label="in Ordnung" /> : <StateBadge cls="unknown" label={i ? "veraltet" : "noch nicht gemeldet"} />
   const up = i?.updates, off = Math.round(Math.abs(s?.clock_offset_ms ?? 0) / 1000)
@@ -75,6 +76,7 @@ export function BoxSystem({ box }: { box: BoxRow }) {
           {other && <span className="block text-xs text-muted-foreground">installiert <span className="font-mono">{i.netbird}</span></span>}
           {i?.netbird_available && <span className="block text-xs text-muted-foreground">verfügbar <span className="font-mono">{i.netbird_available}</span></span>}
         </Fact>}
+        {box.Role !== "outpost" && i && <BoxCare box={box} tasks={tasks} onDone={onDone} />}
       </CardContent>
     </Card>
   )

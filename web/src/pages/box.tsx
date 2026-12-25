@@ -31,7 +31,7 @@ export default function BoxPage() {
         extra={<><BoxState b={b} />{!b.Assigned && <StateBadge cls="bad" label="ohne Standort" />}{pending > 0 && <Badge variant="secondary">{count(pending, "Aufgabe wartet", "Aufgaben warten")}</Badge>}</>}
         sub={b.Assigned && <Link className="underline-offset-2 hover:underline" to={`/sites/${b.SiteID}`}>{b.TenantName} · {b.SiteName}</Link>}
         actions={<TaskMenu path={`/api/boxes/${id}/tasks`} onDone={refresh} />} />
-      <BoxTech key={[b.ID, b.Name, b.Channel, b.DiscoveryMode, b.SiteID, d.Subnets].join("|")} box={b} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} onChanged={refresh} />
+      <BoxTech key={[b.ID, b.Name, b.Channel, b.DiscoveryMode, b.SiteID, d.Subnets].join("|")} box={b} sites={d.Sites ?? []} tenantNames={d.TenantNames} fingerprint={d.Fingerprint} netbird={d.Netbird} subnets={d.Subnets} tasks={d.Tasks ?? []} onChanged={refresh} />
       <div className="grid items-start gap-4 @4xl/main:grid-cols-2">
         <Card><CardHead icon={ListChecks} title="Aufgaben" /><CardContent><TaskList tasks={d.Tasks ?? []} /></CardContent></Card>
         <Card><CardHead icon={MessageSquareText} title="Meldungen der Box" /><CardContent><NoteList notes={d.Notes ?? []} /></CardContent></Card>
