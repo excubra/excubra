@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -102,9 +104,31 @@ type lab struct {
 
 var hosts = []string{"host_gw", "host_1", "host_2"}
 
+// emptyStore is a new database, made once: with the race detector the migrations take
+// longer than the tests.
+var emptyStore = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "ex0alarm")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	st, err := store.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := st.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(dir, "main.db"))
+})
+
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	dir := t.TempDir()
+	empty, err := emptyStore()
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "main.db"), empty, 0o600))
+	st, err := store.Open(dir)
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
 	l := &lab{t: t, st: st, log: &bytes.Buffer{}, now: time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC), down: map[string]bool{},
