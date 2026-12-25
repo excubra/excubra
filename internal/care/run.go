@@ -30,7 +30,7 @@ const spacing = 10 * time.Minute
 const (
 	writeTries = 10
 	writePause = 10 * time.Second
-	resumeTime = 30 * time.Minute // for the tidying up after an interrupted job
+	resumeTime = 15 * time.Minute // for each step of tidying up after an interrupted job
 )
 
 // Runner does the jobs, one after the other. Only one runs on a box.
@@ -154,8 +154,8 @@ func lastOf(rs []Result) []Result {
 }
 
 // Tell notes what somebody did at the screen. The agent brings it to the server.
-func Tell(p Paths, kind, detail string, at time.Time) {
-	_ = change(p, func(s *State) {
+func Tell(p Paths, kind, detail string, at time.Time) error {
+	return change(p, func(s *State) {
 		s.Actions = append(s.Actions, wire.CareAction{ID: id.New("act"), Kind: kind, Detail: detail, At: at.UTC()})
 	})
 }
@@ -313,17 +313,18 @@ func (r *Runner) resume(ctx context.Context) error {
 	r.Log.Warn("care: a job was interrupted", "kind", j.Kind, "id", j.ID, "since", j.Since)
 	q := Request{ID: j.ID, Kind: j.Kind}
 	// What hung once hangs again: it gets its time, then the box is free for something else.
-	ctx, cancel := context.WithTimeout(ctx, resumeTime)
-	defer cancel()
+	// The way back of NetBird has a time of its own.
 	if j.Kind != wire.TaskReboot {
-		ctx, cancel := context.WithTimeout(ctx, resumeTime/2)
+		tidy, cancel := context.WithTimeout(ctx, resumeTime)
 		defer cancel()
-		if out, err := r.Exec(ctx, "dpkg", "--configure", "-a"); err != nil {
+		if out, err := r.Exec(tidy, "dpkg", "--configure", "-a"); err != nil {
 			r.Log.Error("care: dpkg", "err", err, "said", lastLine(out))
 		}
 	}
 	if j.Kind == wire.TaskNetbirdUpdate && j.Netbird != nil {
-		detail, err := r.finishNetbird(ctx, *j.Netbird)
+		back, cancel := context.WithTimeout(ctx, resumeTime)
+		defer cancel()
+		detail, err := r.finishNetbird(back, *j.Netbird)
 		if err != nil {
 			detail = err.Error()
 		}

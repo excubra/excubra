@@ -237,6 +237,9 @@ func (r *Runner) connected(ctx context.Context, unit string) bool {
 func (r *Runner) settled(ctx context.Context, st netbirdStep) error {
 	for end := r.Now().Add(settleTime); ; r.Wait(ctx, settleStep) {
 		why := r.asBefore(ctx, st)
+		if ctx.Err() != nil { // then every question fails, and says nothing about the box
+			return sentence("Die Zeit war um, bevor alles geprüft war")
+		}
 		if why == nil || r.Now().After(end) {
 			return why
 		}

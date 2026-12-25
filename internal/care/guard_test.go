@@ -3,6 +3,7 @@ package care
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -112,6 +113,15 @@ func TestThePINGoesByTheServersDay(t *testing.T) {
 	if ok, _, err := tryPIN(b.r.P, code(t, secret, real), b.now); !ok || err != nil {
 		t.Fatalf("today's PIN on a box whose clock is ahead: %v", err)
 	}
+	// A clock that was behind, and that somebody sets right while the line is down: today is
+	// today, and as long as it is behind the day of the last contact counts.
+	b.now = real.AddDate(0, 0, -5)
+	b.serverSays(real)
+	for off, want := range map[int]int64{-5: 0, 0: 0, 2: 2} {
+		if got := day(real.AddDate(0, 0, off)); got != want {
+			t.Errorf("a clock that was behind says day %d: %d, want %d", off, got, want)
+		}
+	}
 	// nonsense is not kept
 	was := readLock(b.r.P)
 	for _, s := range []string{"clock 0", "clock 99999999999", "clock x", "day 1"} {
@@ -209,6 +219,10 @@ func TestAJobThatDoesNotBegin(t *testing.T) {
 	p.sees("gleich los")
 	b.later(startWithin + time.Second)
 	p.sees("Das hat nicht angefangen")
+	// and it does not come later, when nobody expects it
+	if q, _, waits := b.r.next(); waits {
+		t.Fatalf("still waiting: %+v", q)
+	}
 }
 
 // Without the PIN a refused box goes back to its own server only.
@@ -302,19 +316,87 @@ func TestAFullDiskDoesNotRunItTwice(t *testing.T) {
 	}
 }
 
-// The right PIN opens the menu of a box whose disk is full: that is when somebody comes.
-func TestAFullDiskDoesNotLockTheMenu(t *testing.T) {
+// full makes the disk of the box take nothing.
+func (b *fakeBox) full() (room func()) {
+	b.t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root writes anyway")
+		b.t.Skip("root writes anyway")
 	}
+	must(b.t, os.Chmod(b.r.P.State, 0o500))            //nolint:gosec // stands for a disk that is full
+	return func() { _ = os.Chmod(b.r.P.State, 0o755) } //nolint:gosec // room again
+}
+
+// The right PIN opens the menu of a box whose disk is full: that is when somebody comes.
+// A wrong one counts there like anywhere else.
+func TestAFullDiskDoesNotLockTheMenu(t *testing.T) {
 	b := enrolled(t)
-	must(t, os.Chmod(b.r.P.State, 0o500))               //nolint:gosec // stands for a disk that is full
-	defer func() { _ = os.Chmod(b.r.P.State, 0o755) }() //nolint:gosec // for the cleaning up
-	if ok, _, err := tryPIN(b.r.P, b.today(), b.now); !ok || err != nil {
-		t.Fatalf("the right one: %v", err)
+	if _, _, err := tryPIN(b.r.P, "00000000", b.now); err != nil {
+		t.Fatal(err)
 	}
-	if ok, _, err := tryPIN(b.r.P, "00000000", b.now); ok || err == nil {
-		t.Fatal("a wrong one that nobody counts")
+	room := b.full()
+	defer room()
+	if ok, _, err := tryPIN(b.r.P, b.today(), b.now); !ok || err != nil {
+		t.Fatalf("the right one after a wrong one from before: %v", err)
+	}
+	for i := 1; i < freeTries; i++ {
+		if ok, wait, err := tryPIN(b.r.P, "00000000", b.now); ok || wait != 0 || err != nil {
+			t.Fatalf("try %d: %v %v %v", i, ok, wait, err)
+		}
+	}
+	if _, wait, err := tryPIN(b.r.P, "00000000", b.now); wait != firstPause || err != nil {
+		t.Fatalf("no pause: %v %v", wait, err)
+	}
+	if ok, wait, _ := tryPIN(b.r.P, b.today(), b.now); ok || wait == 0 {
+		t.Fatal("the right one during the pause")
+	}
+	// with room again the disk has the count, and memory none
+	room()
+	b.later(firstPause)
+	if _, wait, err := tryPIN(b.r.P, "00000000", b.now); wait != 2*firstPause || err != nil {
+		t.Fatalf("the count began anew: %v %v", wait, err)
+	}
+	if _, err := os.Stat(b.r.P.triesFile()); err == nil {
+		t.Fatal("two counts")
+	}
+}
+
+// Where a try cannot be counted at all nobody gets in, not even with the right one.
+func TestWhatCannotBeCountedIsNotTried(t *testing.T) {
+	b := enrolled(t)
+	defer b.full()()
+	must(t, os.MkdirAll(filepath.Join(b.r.P.triesFile(), "x"), 0o755)) // in the way of the file
+	for range 3 {
+		if ok, _, err := tryPIN(b.r.P, b.today(), b.now); ok || err == nil {
+			t.Fatalf("%v %v", ok, err)
+		}
+	}
+}
+
+// A key is written down first. What the box cannot note it does not change.
+func TestNoKeyWithoutANote(t *testing.T) {
+	b := enrolled(t)
+	defer b.full()()
+	p := b.sit(true)
+	p.opens()
+	p.types("4")
+	p.sees("eintippen")
+	p.types("t")
+	p.sees("Der ganze öffentliche Schlüssel")
+	p.types("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl neu\r")
+	p.sees("Nichts geändert")
+	if ks, _ := technicians(b.r.P.SSHKeys); len(ks) != 1 {
+		t.Fatalf("%d keys, and the server will not know", len(ks))
+	}
+}
+
+// Tidying up that hangs comes to an end, and says so.
+func TestTheWayBackHasAnEnd(t *testing.T) {
+	b := newFakeBox(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := b.r.settled(ctx, netbirdStep{Runs: []string{customerUnit}})
+	if err == nil || !strings.Contains(err.Error(), "Die Zeit war um") {
+		t.Fatalf("%v", err)
 	}
 }
 
@@ -367,9 +449,9 @@ func TestManyRequestsDoNotBringAJobBack(t *testing.T) {
 // Opening the menu again and again does not push out who put a key on the box.
 func TestWhatMattersIsNotPushedOut(t *testing.T) {
 	b := enrolled(t)
-	Tell(b.r.P, wire.CareKeyAdded, "SHA256:x evil", b.now)
+	must(t, Tell(b.r.P, wire.CareKeyAdded, "SHA256:x evil", b.now))
 	for range keepActions + 20 {
-		Tell(b.r.P, wire.CareUnlocked, "", b.now)
+		must(t, Tell(b.r.P, wire.CareUnlocked, "", b.now))
 	}
 	s, _ := ReadState(b.r.P.stateFile())
 	if len(s.Actions) != keepActions || s.Actions[0].Kind != wire.CareKeyAdded {
@@ -377,7 +459,7 @@ func TestWhatMattersIsNotPushedOut(t *testing.T) {
 	}
 	// what the server has goes, except the last of it: the agent goes on after that one
 	b.write(b.r.P.agent(AgentSeen), s.Actions[50].ID+"\n")
-	Tell(b.r.P, wire.CareUnlocked, "", b.now)
+	must(t, Tell(b.r.P, wire.CareUnlocked, "", b.now))
 	now, _ := ReadState(b.r.P.stateFile())
 	if len(now.Actions) != keepActions-50+1 || now.Actions[0].ID != s.Actions[50].ID {
 		t.Fatalf("%d actions left", len(now.Actions))
@@ -389,7 +471,7 @@ func TestWhatMattersIsNotPushedOut(t *testing.T) {
 func TestNoKeyIsChangedUnseen(t *testing.T) {
 	b := enrolled(t)
 	for i := range keepActions {
-		Tell(b.r.P, wire.CareKeyAdded, "SHA256:"+strconv.Itoa(i), b.now)
+		must(t, Tell(b.r.P, wire.CareKeyAdded, "SHA256:"+strconv.Itoa(i), b.now))
 	}
 	p := b.sit(false)
 	p.sees("Techniker-Schlüssel")
@@ -412,7 +494,7 @@ func TestNoKeyIsChangedUnseen(t *testing.T) {
 func TestTheAgentCanReadTheStateWhateverTheUmask(t *testing.T) {
 	b := enrolled(t)
 	defer syscall.Umask(syscall.Umask(0o077))
-	Tell(b.r.P, wire.CareUnlocked, "", b.now)
+	must(t, Tell(b.r.P, wire.CareUnlocked, "", b.now))
 	fi, err := os.Stat(b.r.P.stateFile())
 	must(t, err)
 	if fi.Mode().Perm() != 0o644 {

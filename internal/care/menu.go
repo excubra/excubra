@@ -201,11 +201,11 @@ func (m *menu) unlock() bool {
 			return false
 		case ok:
 			m.unlocked = true
-			Tell(m.r.P, wire.CareUnlocked, "", m.r.Now())
+			m.tell(wire.CareUnlocked, "")
 			return true
 		case wait > 0:
 			why = "Zu oft falsch."
-			Tell(m.r.P, wire.CareWrongPIN, strconv.Itoa(readLock(m.r.P).Wrong), m.r.Now())
+			m.tell(wire.CareWrongPIN, strconv.Itoa(readLock(m.r.P).Wrong))
 		default:
 			why = "Falsche PIN."
 		}
@@ -227,6 +227,7 @@ func (m *menu) main() {
 				m.asked, m.last, shown = "", res, m.r.Now()
 				m.readNetbird(ctx)
 			} else if st.Job == nil && m.r.Now().Sub(m.askedAt) > startWithin {
+				m.withdraw(m.asked)
 				m.asked, m.last, shown = "", Result{ID: m.asked, Detail: "Das hat nicht angefangen. Bitte noch einmal versuchen."}, m.r.Now()
 			}
 		}
@@ -354,27 +355,47 @@ func (m *menu) readNetbird(ctx context.Context) {
 // ask hands a job to the runner. The menu does not do it itself: it may be stopped, and a
 // half-installed package is worse than an old one.
 func (m *menu) ask(ctx context.Context, kind string) {
-	p := m.r.P
-	var reqs []Request
-	st, _ := ReadState(p.stateFile())
-	if b, err := readBounded(p.screenAsks(), 4096); err == nil {
-		for _, q := range ParseRequests(b) {
-			if _, done := st.Find(q.ID); !done {
-				reqs = append(reqs, q)
-			}
-		}
-	}
 	q := Request{ID: id.New("screen"), Kind: kind}
-	if err := WriteRequests(p.screenAsks(), append(reqs, q)); err != nil {
+	if err := WriteRequests(m.r.P.screenAsks(), append(m.waitingJobs(""), q)); err != nil {
 		m.say(jobName(kind), err.Error(), false)
 		return
 	}
 	if out, err := m.r.Exec(ctx, "systemctl", "start", "--no-block", careUnit); err != nil {
+		m.withdraw(q.ID)
 		m.say(jobName(kind), said("Das startet nicht", out, err).Error(), false)
 		return
 	}
 	m.asked, m.askedAt, m.last = q.ID, m.r.Now(), Result{}
-	Tell(p, wire.CareAsked, kind, m.r.Now())
+	m.tell(wire.CareAsked, kind)
+}
+
+// waitingJobs are the jobs of the screen that have not run yet, all but one.
+func (m *menu) waitingJobs(but string) []Request {
+	var reqs []Request
+	st, _ := ReadState(m.r.P.stateFile())
+	if b, err := readBounded(m.r.P.screenAsks(), 4096); err == nil {
+		for _, q := range ParseRequests(b) {
+			if _, done := st.Find(q.ID); !done && q.ID != but {
+				reqs = append(reqs, q)
+			}
+		}
+	}
+	return reqs
+}
+
+// withdraw takes a job back that has not begun. Nobody expects it any more when the box
+// gets to it later.
+func (m *menu) withdraw(id string) {
+	if err := WriteRequests(m.r.P.screenAsks(), m.waitingJobs(id)); err != nil {
+		m.r.Log.Error("care: taking a job back", "err", err)
+	}
+}
+
+// tell writes down what changed nothing that would have to wait for it.
+func (m *menu) tell(kind, detail string) {
+	if err := Tell(m.r.P, kind, detail, m.r.Now()); err != nil {
+		m.r.Log.Error("care: state", "err", err)
+	}
 }
 
 func (m *menu) restart(ctx context.Context, job *Job) {
@@ -385,7 +406,7 @@ func (m *menu) restart(ctx context.Context, job *Job) {
 	if !m.yes("Neu starten", text) {
 		return
 	}
-	Tell(m.r.P, wire.CareRestart, "", m.r.Now())
+	m.tell(wire.CareRestart, "")
 	m.t.paint(append(m.head("Neu starten"), "Die Box startet neu …"))
 	if out, err := m.r.Exec(ctx, "systemctl", "reboot"); err != nil {
 		m.say("Neu starten", said("Das ging nicht", out, err).Error(), false)
@@ -453,14 +474,14 @@ func (m *menu) keys(ctx context.Context) {
 			if !m.yes("Schlüssel löschen", text) {
 				continue
 			}
-			if !m.noted(title) {
+			if !m.noted(title, wire.CareKeyRemoved, ks[i]) {
 				continue
 			}
 			if err := removeKey(m.r.P.SSHKeys, ks[i]); err != nil {
+				m.tell(wire.CareKeyAdded, ks[i].says()) // it is still there
 				m.say(title, err.Error(), false)
 				continue
 			}
-			Tell(m.r.P, wire.CareKeyRemoved, ks[i].says(), m.r.Now())
 			m.say(title, "Gelöscht: "+name(ks[i]), true)
 		}
 	}
@@ -468,24 +489,29 @@ func (m *menu) keys(ctx context.Context) {
 
 func (m *menu) addKey(k sshKey) {
 	const title = "Techniker-Schlüssel"
-	if !m.noted(title) {
+	ks, err := technicians(m.r.P.SSHKeys)
+	if err != nil {
+		m.say(title, err.Error(), false)
 		return
 	}
-	added, err := addKey(m.r.P.SSHKeys, k)
-	switch {
-	case err != nil:
-		m.say(title, err.Error(), false)
-	case !added:
+	if hasKey(ks, k) {
 		m.say(title, "Der ist schon auf der Box: "+name(k), true)
-	default:
-		Tell(m.r.P, wire.CareKeyAdded, k.says(), m.r.Now())
-		m.say(title, "Eingetragen: "+name(k), true)
+		return
 	}
+	if !m.noted(title, wire.CareKeyAdded, k) {
+		return
+	}
+	if _, err := addKey(m.r.P.SSHKeys, k); err != nil {
+		m.tell(wire.CareKeyRemoved, k.says()) // it never came
+		m.say(title, err.Error(), false)
+		return
+	}
+	m.say(title, "Eingetragen: "+name(k), true)
 }
 
-// noted says whether there is room to write one more change of a key down. The server has
-// to learn of every one.
-func (m *menu) noted(title string) bool {
+// noted writes the change of a key down before it is made. The server has to learn of
+// every one: without room for it nothing is changed.
+func (m *menu) noted(title, kind string, k sshKey) bool {
 	st, _ := ReadState(m.r.P.stateFile())
 	n := 0
 	for _, a := range st.Actions {
@@ -493,11 +519,16 @@ func (m *menu) noted(title string) bool {
 			n++
 		}
 	}
-	if n < keepActions {
-		return true
+	if n >= keepActions {
+		m.say(title, "Zu viele Änderungen, von denen EX0 noch nichts weiß. Erst muss die Box wieder verbunden sein.", false)
+		return false
 	}
-	m.say(title, "Zu viele Änderungen, von denen EX0 noch nichts weiß. Erst muss die Box wieder verbunden sein.", false)
-	return false
+	if err := Tell(m.r.P, kind, k.says(), m.r.Now()); err != nil {
+		m.r.Log.Error("care: state", "err", err)
+		m.say(title, "Nichts geändert: Die Box kann es nicht aufschreiben. Ist die Platte voll?", false)
+		return false
+	}
+	return true
 }
 
 func name(k sshKey) string {
@@ -583,7 +614,7 @@ func (m *menu) enroll(ctx context.Context) {
 			m.say(title, said("Angemeldet, aber EX0 startet nicht", out, err).Error(), false)
 			return
 		}
-		Tell(m.r.P, wire.CareEnrolled, more, m.r.Now())
+		m.tell(wire.CareEnrolled, more)
 		m.say(title, "Angemeldet als "+more+".", true)
 	case word == "refused":
 		m.say(title, "Der Server nimmt diesen Schlüssel nicht: Er ist benutzt, abgelaufen oder gesperrt. Es bleibt alles, wie es war.", false)

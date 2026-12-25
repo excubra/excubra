@@ -132,10 +132,14 @@ func addKey(path string, k sshKey) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if slices.ContainsFunc(have, func(h sshKey) bool { return h.Blob == k.Blob }) {
+	if hasKey(have, k) {
 		return false, nil
 	}
 	return true, editKeys(path, func(ls []string) []string { return append(ls, k.line()) })
+}
+
+func hasKey(ks []sshKey, k sshKey) bool {
+	return slices.ContainsFunc(ks, func(h sshKey) bool { return h.Blob == k.Blob })
 }
 
 func removeKey(path string, k sshKey) error {

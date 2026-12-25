@@ -2,6 +2,8 @@ package care
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,7 +22,7 @@ type lockState struct {
 	// Day is the server's day when the box last spoke to it (pin.Day). The clock of the
 	// box alone could be set back to a day whose PIN somebody still knows.
 	Day   int64 `json:"day,omitempty"`
-	Ahead int64 `json:"ahead,omitempty"` // seconds the box's clock was before the server's then
+	Ahead int64 `json:"ahead,omitempty"` // seconds the box's clock was before the server's then, never less than 0
 }
 
 const (
@@ -29,11 +31,16 @@ const (
 	maxPause   = 15 * time.Minute
 )
 
+// readLock reads the state. A count that did not fit on the disk lies in memory, and is
+// the newer one.
 func readLock(p Paths) lockState {
-	var l lockState
+	var l, m lockState
 	b, err := readBounded(p.pinFile(), 4096)
 	if err != nil || json.Unmarshal(b, &l) != nil {
 		return lockState{}
+	}
+	if b, err := readBounded(p.triesFile(), 4096); err == nil && json.Unmarshal(b, &m) == nil {
+		l.Wrong, l.Until = m.Wrong, m.Until
 	}
 	return l
 }
@@ -43,16 +50,42 @@ func writeLock(p Paths, l lockState) error {
 	if err != nil {
 		return err
 	}
-	return durable.WriteFile(p.pinFile(), b, 0o600)
+	if err := durable.WriteFile(p.pinFile(), b, 0o600); err != nil {
+		return err
+	}
+	if err := os.Remove(p.triesFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
-func lockFile(p Paths) string { return filepath.Join(p.State, "pin.lock") }
+// keepTries keeps the count: on the disk, or in memory while the disk takes nothing.
+func keepTries(p Paths, l lockState) error {
+	if writeLock(p, l) == nil {
+		return nil
+	}
+	b, err := json.Marshal(lockState{Wrong: l.Wrong, Until: l.Until})
+	if err != nil {
+		return err
+	}
+	return durable.WriteFile(p.triesFile(), b, 0o600)
+}
+
+// lockedPIN holds the lock of the PIN. It lies in memory: a disk that takes nothing must
+// not stand in the way.
+func lockedPIN(p Paths, f func() error) error {
+	if err := os.MkdirAll(p.Run, 0o755); err != nil { //nolint:gosec // everybody may look, the secrets in it have their own mode
+		return err
+	}
+	_, err := locked(filepath.Join(p.Run, "pin.lock"), true, f)
+	return err
+}
 
 // takeSecret keeps the secret the server sent, through the agent, for root alone. It says
 // whether there is one.
 func (r *Runner) takeSecret() bool {
 	has := false
-	_, err := locked(lockFile(r.P), true, func() error {
+	err := lockedPIN(r.P, func() error {
 		l := readLock(r.P)
 		b, err := readBounded(r.P.agent(AgentSecret), 256)
 		if s := strings.TrimSpace(string(b)); err == nil && pin.Valid(s) && s != l.Secret {
@@ -79,16 +112,17 @@ func noteClock(p Paths, now time.Time) error {
 	if err != nil || aerr != nil || server < firstClock || server > lastClock || !a.fresh(now) {
 		return nil
 	}
-	day, ahead := pin.Day(time.Unix(server, 0)), at-server
+	// Only a clock that is ahead is put right. One that is behind has the day of the last
+	// contact, whose PIN everybody can look up, and somebody may have set it right since.
+	day, ahead := pin.Day(time.Unix(server, 0)), max(at-server, 0)
 	if l := readLock(p); l.Day == day && max(l.Ahead-ahead, ahead-l.Ahead) < 60 {
 		return nil
 	}
-	_, err = locked(lockFile(p), true, func() error {
+	return lockedPIN(p, func() error {
 		l := readLock(p)
 		l.Day, l.Ahead = day, ahead
 		return writeLock(p, l)
 	})
-	return err
 }
 
 // What a server's clock can say: from the first box with a PIN to the year 2199.
@@ -108,31 +142,34 @@ func pinTime(p Paths, now time.Time) time.Time {
 	return t
 }
 
-// tryPIN checks a PIN and counts. wait is how long nobody may try again; while it runs,
-// even the right one is refused.
+// tryPIN checks a PIN. It counts the try first and looks then: what cannot be counted is
+// not looked at, or somebody could try for ever. wait is how long nobody may try again;
+// while it runs, even the right one is refused.
 func tryPIN(p Paths, code string, now time.Time) (ok bool, wait time.Duration, err error) {
 	if wait, err = waiting(p, now); err != nil || wait > 0 {
 		return false, wait, err
 	}
 	at := pinTime(p, now)
-	_, err = locked(lockFile(p), true, func() error {
+	err = lockedPIN(p, func() error {
 		l := readLock(p)
-		if ok = l.Secret != "" && pin.Check(l.Secret, code, at); ok {
-			if l.Wrong == 0 && l.Until.IsZero() {
-				return nil // nothing to write: the disk may be the reason somebody is here
-			}
-			l.Wrong, l.Until = 0, time.Time{}
-		} else if l.Wrong++; l.Wrong >= freeTries {
-			d := maxPause
+		if l.Wrong++; l.Wrong >= freeTries {
+			wait = maxPause
 			if n := l.Wrong - freeTries; n < 4 {
-				d = min(firstPause<<n, maxPause)
+				wait = min(firstPause<<n, maxPause)
 			}
-			l.Until, wait = now.Add(d), d
+			l.Until = now.Add(wait)
 		}
-		return writeLock(p, l)
+		if err := keepTries(p, l); err != nil {
+			return err
+		}
+		if ok = l.Secret != "" && pin.Check(l.Secret, code, at); ok {
+			l.Wrong, l.Until, wait = 0, time.Time{}, 0
+			return keepTries(p, l)
+		}
+		return nil
 	})
 	if err != nil {
-		return false, 0, err // not counted is not allowed
+		return false, 0, err
 	}
 	return ok, wait, nil
 }
@@ -144,10 +181,9 @@ func waiting(p Paths, now time.Time) (time.Duration, error) {
 	if left <= maxPause {
 		return left, nil
 	}
-	_, err := locked(lockFile(p), true, func() error {
+	return maxPause, lockedPIN(p, func() error {
 		l := readLock(p)
 		l.Until = now.Add(maxPause)
-		return writeLock(p, l)
+		return keepTries(p, l)
 	})
-	return maxPause, err
 }

@@ -164,6 +164,7 @@ func DefaultPaths() Paths {
 func (p Paths) stateFile() string     { return filepath.Join(p.State, filepath.Base(StateFile)) }
 func (p Paths) screenAsks() string    { return filepath.Join(p.Run, "request") }
 func (p Paths) pinFile() string       { return filepath.Join(p.State, "pin.json") }
+func (p Paths) triesFile() string     { return filepath.Join(p.Run, "tries.json") }
 func (p Paths) packageDir() string    { return filepath.Join(p.State, "packages") }
 func (p Paths) agent(f string) string { return filepath.Join(p.Agent, f) }
 
