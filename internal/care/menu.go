@@ -26,9 +26,11 @@ const (
 	menuEvery = 2 * time.Second
 	menuIdle  = 5 * time.Minute // then it closes: somebody walked away
 	noteFor   = 4 * time.Second
-	agentUnit = "excubra-agent.service"
-	careUnit  = "excubra-care.service"
-	agentUser = "excubra-agent"
+	// a job that was asked for begins at once, or a minute later when another one was killed
+	startWithin = 3 * time.Minute
+	agentUnit   = "excubra-agent.service"
+	careUnit    = "excubra-care.service"
+	agentUser   = "excubra-agent"
 )
 
 type menu struct {
@@ -45,6 +47,7 @@ type menu struct {
 	netbird  string // the installed version
 	box      bool   // no container
 	asked    string // the request whose result is to be shown
+	askedAt  time.Time
 	last     Result
 }
 
@@ -81,6 +84,10 @@ func newMenu(r *Runner, t *term, screen bool) *menu {
 	m.pipe = func(ctx context.Context, in, name string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // names and arguments are this package's
 		cmd.Stdin = strings.NewReader(in)
+		// Without the terminal: it runs as the agent's user, and whoever took the agent over
+		// could type into root's menu through it.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		cmd.WaitDelay = 5 * time.Second
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
@@ -117,6 +124,9 @@ func (m *menu) state() []string {
 func (m *menu) home() {
 	for {
 		m.unlocked = false
+		if err := noteDay(m.r.P, m.r.Now()); err != nil {
+			m.r.Log.Error("care: the day of the PIN", "err", err)
+		}
 		m.t.paint(append(append(m.head("Zustand"), m.state()...), "", dim+"Enter: Menü"))
 		switch m.t.key(homeEvery) {
 		case keyEOF:
@@ -135,11 +145,10 @@ func (m *menu) home() {
 
 // enter asks for the PIN. A box without an identity, or one its server does not take any
 // more, opens without: nobody could look its PIN up. All one can do then is enroll it.
-func (m *menu) enter() bool {
-	if readBoxID(m.r.P) == "" || readAgent(m.r.P.AgentSays).refused() {
-		return true
-	}
-	return m.unlock()
+func (m *menu) enter() bool { return m.stranded() || m.unlock() }
+
+func (m *menu) stranded() bool {
+	return readBoxID(m.r.P) == "" || readAgent(m.r.P.AgentSays).refused()
 }
 
 func (m *menu) unlock() bool {
@@ -153,13 +162,18 @@ func (m *menu) unlock() bool {
 	why := ""
 	for {
 		now := m.r.Now()
-		ls := append(m.head("PIN vom "+pin.Start(pin.Day(now)).Format("02.01.2006")),
+		ls := append(m.head("PIN vom "+pin.Start(pin.Day(pinTime(m.r.P, now))).Format("02.01.2006")),
 			"Sie steht in der EX0-Konsole bei dieser Box und gilt nur an diesem Tag.",
 			dim+readBoxID(m.r.P), "")
 		if why != "" {
 			ls = append(ls, red+why, "")
 		}
-		if d := pause(readLock(m.r.P), now); d > 0 {
+		d, err := waiting(m.r.P, now)
+		if err != nil {
+			m.say("PIN", "Die PIN lässt sich nicht prüfen: "+err.Error(), false)
+			return false
+		}
+		if d > 0 {
 			m.t.paint(append(ls, "Wieder möglich in "+short(d)+".", "", dim+"Esc: zurück"))
 			switch m.t.key(menuEvery) {
 			case keyEOF, keyEsc:
@@ -203,25 +217,32 @@ func (m *menu) main() {
 	m.box = m.r.machine(ctx).Container == ""
 	m.readNetbird(ctx)
 	m.last, m.asked = Result{}, ""
-	touched := m.r.Now()
+	touched := m.r.Now() // the last key
+	shown := touched     // or the last news
 	for {
 		st, _ := ReadState(m.r.P.stateFile())
 		if m.asked != "" {
 			if res, done := st.Find(m.asked); done {
-				m.asked, m.last = "", res
+				m.asked, m.last, shown = "", res, m.r.Now()
 				m.readNetbird(ctx)
+			} else if st.Job == nil && m.r.Now().Sub(m.askedAt) > startWithin {
+				m.asked, m.last, shown = "", Result{ID: m.asked, Detail: "Das hat nicht angefangen. Bitte noch einmal versuchen."}, m.r.Now()
 			}
-			touched = m.r.Now() // whoever waits for a job is not gone
 		}
 		m.t.paint(m.menuLines(st))
 		c := m.t.key(menuEvery)
 		if c == keyNo {
+			// Whoever waits for a job may go on looking. The next key needs the PIN again: it
+			// may be somebody else's.
 			if m.r.Now().Sub(touched) > m.idle {
-				return
+				m.unlocked = !m.screen
+				if m.asked == "" && m.r.Now().Sub(shown) > m.idle {
+					return
+				}
 			}
 			continue
 		}
-		touched = m.r.Now()
+		touched, shown = m.r.Now(), m.r.Now()
 		busy := st.Job != nil || m.asked != ""
 		switch c {
 		case keyEOF, keyEsc, '0', 'q':
@@ -243,7 +264,7 @@ func (m *menu) main() {
 				m.keys(ctx)
 			}
 		case '5':
-			if !busy {
+			if !busy && (m.stranded() || m.unlock()) {
 				m.enroll(ctx)
 			}
 		}
@@ -348,7 +369,7 @@ func (m *menu) ask(ctx context.Context, kind string) {
 		m.say(jobName(kind), said("Das startet nicht", out, err).Error(), false)
 		return
 	}
-	m.asked, m.last = q.ID, Result{}
+	m.asked, m.askedAt, m.last = q.ID, m.r.Now(), Result{}
 	Tell(p, wire.CareAsked, kind, m.r.Now())
 }
 
@@ -511,6 +532,14 @@ func (m *menu) enroll(ctx context.Context) {
 	default:
 		return
 	}
+	// Without the PIN a box only goes back to the server it knows. Another one would send
+	// its own PIN, and with that comes the page with the technicians' keys.
+	if e, err := pki.ParseEnrollmentKey(key); err == nil && old != "" && e.CAFingerprint != serverOf(m.r.P) && !m.unlocked {
+		m.say(title, "Dieser Schlüssel gehört zu einem anderen Server. Dafür braucht es die PIN.", false)
+		if !m.unlock() {
+			return
+		}
+	}
 	m.t.paint(append(m.head(title), "Die Box meldet sich an …"))
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -532,6 +561,12 @@ func (m *menu) enroll(ctx context.Context) {
 	default:
 		m.say(title, "Das ging nicht. Es bleibt alles, wie es war. "+clip(lastLine(out), 200), false)
 	}
+}
+
+// serverOf is the fingerprint of the server's CA this box was enrolled at.
+func serverOf(p Paths) string {
+	b, _ := readBounded(p.agent("ca.fp"), 256)
+	return strings.TrimSpace(string(b))
 }
 
 // ---- pieces ----------------------------------------------------------------------------

@@ -33,16 +33,15 @@ type careWait struct {
 }
 
 const (
-	careSeenFile = "care.seen"
-	carePoll     = 3 * time.Second
-	careAgain    = 90 * time.Second // the helper did not start: ask again
-	careGiveUp   = 4 * time.Hour
-	careMissing  = "Auf dieser Box fehlt der Teil dafür. Der Installer muss einmal neu laufen."
+	carePoll    = 3 * time.Second
+	careAgain   = 90 * time.Second // the helper did not start: ask again
+	careGiveUp  = 4 * time.Hour
+	careMissing = "Auf dieser Box fehlt der Teil dafür. Der Installer muss einmal neu laufen."
 )
 
 func newCareLink(dir, state string, now func() time.Time) *careLink {
 	c := &careLink{dir: dir, state: state, now: now}
-	if b, err := os.ReadFile(c.path(careSeenFile)); err == nil {
+	if b, err := os.ReadFile(c.path(care.AgentSeen)); err == nil {
 		c.seen = strings.TrimSpace(string(b))
 	}
 	// what was asked for before this process started still wants its answer
@@ -156,7 +155,7 @@ func (c *careLink) ack() {
 	defer c.mu.Unlock()
 	if c.sent != "" {
 		c.seen, c.sent = c.sent, ""
-		_ = os.WriteFile(c.path(careSeenFile), []byte(c.seen+"\n"), 0o600)
+		_ = os.WriteFile(c.path(care.AgentSeen), []byte(c.seen+"\n"), 0o600)
 	}
 	if c.poked {
 		return

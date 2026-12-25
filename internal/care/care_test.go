@@ -556,7 +556,7 @@ func TestWrongPINsWait(t *testing.T) {
 	}
 	// a clock that was set back a year
 	must(t, writeLock(b.r.P, lockState{Secret: secret, Wrong: 9, Until: b.now.AddDate(1, 0, 0)}))
-	if d := pause(readLock(b.r.P), b.now); d != maxPause {
+	if d, err := waiting(b.r.P, b.now); d != maxPause || err != nil {
 		t.Fatalf("pause %v", d)
 	}
 }

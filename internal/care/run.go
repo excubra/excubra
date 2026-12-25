@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -24,6 +25,12 @@ import (
 // spacing is the least time between two starts of the same job that the agent asks for: a
 // request costs whoever took the agent over nothing, the box a lot.
 const spacing = 10 * time.Minute
+
+// How long a result that cannot be written is tried again.
+const (
+	writeTries = 10
+	writePause = 10 * time.Second
+)
 
 // Runner does the jobs, one after the other. Only one runs on a box.
 type Runner struct {
@@ -90,9 +97,7 @@ func change(p Paths, f func(*State)) error {
 		if n := len(s.Done) - keepResults; n > 0 {
 			s.Done = append([]Result(nil), s.Done[n:]...)
 		}
-		if n := len(s.Actions) - keepActions; n > 0 {
-			s.Actions = append([]wire.CareAction(nil), s.Actions[n:]...)
-		}
+		s.Actions = queue(p, s.Actions)
 		b, err := json.MarshalIndent(s, "", " ")
 		if err != nil {
 			return err
@@ -100,6 +105,24 @@ func change(p Paths, f func(*State)) error {
 		return durable.WriteFile(p.stateFile(), append(b, '\n'), 0o644)
 	})
 	return err
+}
+
+// queue lets go of the actions the server has. A box without a connection keeps the ones
+// that matter: opening the menu again and again must not push out who put a key on it.
+func queue(p Paths, as []wire.CareAction) []wire.CareAction {
+	if b, err := readBounded(p.agent(AgentSeen), 256); err == nil {
+		seen := strings.TrimSpace(string(b))
+		if i := slices.IndexFunc(as, func(a wire.CareAction) bool { return a.ID == seen }); i > 0 {
+			as = slices.Clone(as[i:]) // that one stays: the agent goes on after it
+		}
+	}
+	for over := len(as) - keepActions; over > 0; over-- {
+		i := slices.IndexFunc(as, func(a wire.CareAction) bool {
+			return a.Kind == wire.CareUnlocked || a.Kind == wire.CareWrongPIN || a.Kind == wire.CareAsked
+		})
+		as = slices.Delete(slices.Clone(as), max(i, 0), max(i, 0)+1)
+	}
+	return as
 }
 
 // Tell notes what somebody did at the screen. The agent brings it to the server.
@@ -142,13 +165,17 @@ func (r *Runner) run(ctx context.Context) error {
 	// Whoever stops the service waits for the job that has begun: a package that is half
 	// installed is worse than a box that needs a few minutes to shut down.
 	job := context.WithoutCancel(ctx)
-	r.resume(job)
+	if err := r.resume(job); err != nil {
+		return err
+	}
 	for ctx.Err() == nil {
 		req, fromScreen, ok := r.next()
 		if !ok {
 			return nil
 		}
-		r.do(job, req, fromScreen)
+		if err := r.do(job, req, fromScreen); err != nil {
+			return err // systemd starts the helper again in a minute
+		}
 	}
 	return nil
 }
@@ -173,21 +200,27 @@ func (r *Runner) next() (req Request, fromScreen, ok bool) {
 	return Request{}, false, false
 }
 
-func (r *Runner) do(ctx context.Context, q Request, fromScreen bool) {
+// do runs one request. An error means that the state cannot be written: nothing more is
+// begun then, because nobody would know that it ran.
+func (r *Runner) do(ctx context.Context, q Request, fromScreen bool) error {
 	r.Log.Info("care: job", "kind", q.Kind, "id", q.ID)
 	now := r.Now().UTC()
 	st, _ := ReadState(r.P.stateFile())
-	if !fromScreen && q.Kind != wire.TaskReboot {
-		for _, d := range st.Done {
-			if since := now.Sub(d.At); d.Kind == q.Kind && !d.Refused && since >= 0 && since < spacing {
-				r.refuse(q, "Das lief gerade erst. In ein paar Minuten geht es wieder.")
-				return
-			}
+	if last, ran := st.Started[q.Kind]; ran && !fromScreen && q.Kind != wire.TaskReboot {
+		if since := now.Sub(last); since >= 0 && since < spacing {
+			return r.write(func(s *State) {
+				s.Done = append(s.Done, Result{ID: q.ID, Kind: q.Kind, Detail: "Das lief gerade erst. In ein paar Minuten geht es wieder.", At: now})
+			})
 		}
 	}
-	if err := change(r.P, func(s *State) { s.Job = &Job{ID: q.ID, Kind: q.Kind, Since: now} }); err != nil {
-		r.Log.Error("care: state", "err", err)
-		return
+	if err := change(r.P, func(s *State) {
+		s.Job = &Job{ID: q.ID, Kind: q.Kind, Since: now}
+		if s.Started == nil {
+			s.Started = map[string]time.Time{}
+		}
+		s.Started[q.Kind] = now
+	}); err != nil {
+		return err
 	}
 	var detail string
 	var err error
@@ -202,26 +235,29 @@ func (r *Runner) do(ctx context.Context, q Request, fromScreen bool) {
 	if err != nil {
 		detail = err.Error()
 	}
-	r.end(q, err == nil, detail)
+	return r.end(q, err == nil, detail)
 }
 
-func (r *Runner) refuse(q Request, why string) {
-	if err := change(r.P, func(s *State) {
-		s.Done = append(s.Done, Result{ID: q.ID, Kind: q.Kind, Refused: true, Detail: why, At: r.Now().UTC()})
-	}); err != nil {
-		r.Log.Error("care: state", "err", err)
-	}
-}
-
-// end writes the result down. It must get there: a request without one runs again.
-func (r *Runner) end(q Request, ok bool, detail string) {
+// end writes the result down.
+func (r *Runner) end(q Request, ok bool, detail string) error {
 	r.Log.Info("care: done", "kind", q.Kind, "ok", ok, "detail", detail)
-	if err := change(r.P, func(s *State) {
-		s.Job = nil
-		s.Done = append(s.Done, Result{ID: q.ID, Kind: q.Kind, OK: ok, Detail: detail, At: r.Now().UTC()})
-	}); err != nil {
+	res := Result{ID: q.ID, Kind: q.Kind, OK: ok, Detail: detail, At: r.Now().UTC()}
+	return r.write(func(s *State) { s.Job, s.Done = nil, append(s.Done, res) })
+}
+
+// write changes the state and tries for a while when that fails: a disk the update filled
+// may have room again. Until it works the job stands there as begun, so the next start
+// says "interrupted" and does not run it a second time.
+func (r *Runner) write(f func(*State)) error {
+	var err error
+	for range writeTries {
+		if err = change(r.P, f); err == nil {
+			return nil
+		}
 		r.Log.Error("care: state", "err", err)
+		r.Wait(context.Background(), writePause)
 	}
+	return err
 }
 
 func (r *Runner) step(text string) {
@@ -233,11 +269,11 @@ func (r *Runner) step(text string) {
 }
 
 // resume deals with a job that was interrupted: nobody else can be at it, the lock is ours.
-func (r *Runner) resume(ctx context.Context) {
+func (r *Runner) resume(ctx context.Context) error {
 	st, _ := ReadState(r.P.stateFile())
 	j := st.Job
 	if j == nil {
-		return
+		return nil
 	}
 	r.Log.Warn("care: a job was interrupted", "kind", j.Kind, "id", j.ID, "since", j.Since)
 	q := Request{ID: j.ID, Kind: j.Kind}
@@ -251,10 +287,9 @@ func (r *Runner) resume(ctx context.Context) {
 		if err != nil {
 			detail = err.Error()
 		}
-		r.end(q, err == nil, detail)
-		return
+		return r.end(q, err == nil, detail)
 	}
-	r.end(q, false, "Unterbrochen, zum Beispiel durch einen Stromausfall. Bitte noch einmal starten.")
+	return r.end(q, false, "Unterbrochen, zum Beispiel durch einen Stromausfall. Bitte noch einmal starten.")
 }
 
 // ---- the machine ---------------------------------------------------------------------

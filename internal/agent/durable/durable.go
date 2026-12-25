@@ -17,7 +17,9 @@ func WriteFile(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	if err = f.Chmod(mode); err == nil { // the umask of whoever started this has no say
+		_, err = f.Write(data)
+	}
 	if err == nil {
 		err = f.Sync()
 	}

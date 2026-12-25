@@ -30,6 +30,7 @@ const SecretBytes = 20
 
 var (
 	fpRe     = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	hostRe   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,253}$`) // it is shown to people: nothing a terminal would obey
 	secretRe = regexp.MustCompile(`^[0-9a-hjkmnp-tv-z]{32}$`)
 )
 
@@ -101,7 +102,7 @@ func ParseEnrollmentKey(s string) (EnrollmentKey, error) {
 }
 
 func (k EnrollmentKey) validate() error {
-	if k.Host == "" || strings.ContainsAny(k.Host, " /[]") {
+	if !hostRe.MatchString(k.Host) {
 		return errors.New("enrollment key: bad host")
 	}
 	if k.Port < 1 || k.Port > 65535 {

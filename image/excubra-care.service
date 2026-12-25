@@ -10,6 +10,11 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
+# killed, or no room to write down what it did: the next start ends the job properly
+Restart=on-failure
+RestartSec=1min
+# the agent may ask as often as it likes; watching the network comes first
+CPUWeight=30
 ExecStart=/usr/local/lib/excubra/excubra care run
 # a job that has begun is brought to its end, also while the box shuts down: only the
 # helper itself hears that it should stop

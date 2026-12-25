@@ -3,6 +3,7 @@ package care
 import (
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ type lockState struct {
 	Secret string    `json:"secret"`
 	Wrong  int       `json:"wrong,omitempty"`
 	Until  time.Time `json:"until,omitzero"`
+	// Day is the server's day when the box last spoke to it (pin.Day). The clock of the
+	// box alone could be set back to a day whose PIN somebody still knows.
+	Day int64 `json:"day,omitempty"`
 }
 
 const (
@@ -65,15 +69,52 @@ func (r *Runner) takeSecret() bool {
 	return has
 }
 
+// noteDay keeps the day the server named last. The agent leaves it with every heartbeat
+// that got through.
+func noteDay(p Paths, now time.Time) error {
+	a := readAgent(p.AgentSays)
+	d, err := strconv.ParseInt(a["day"], 10, 64)
+	if err != nil || d < firstDay || d > lastDay || !a.fresh(now) || readLock(p).Day == d {
+		return nil
+	}
+	_, err = locked(lockFile(p), true, func() error {
+		l := readLock(p)
+		l.Day = d
+		return writeLock(p, l)
+	})
+	return err
+}
+
+// The days that can be true: from the first box with a PIN to the year 2199.
+const (
+	firstDay = 20800
+	lastDay  = 84005
+)
+
+// pinTime is the time the PIN goes by: the box's clock, but never a day before the one the
+// server named last, and that one while the clock is ahead of a server that answers.
+func pinTime(p Paths, now time.Time) time.Time {
+	l, d := readLock(p), pin.Day(now)
+	if l.Day == 0 || d == l.Day {
+		return now
+	}
+	a := readAgent(p.AgentSays)
+	if d < l.Day || d > l.Day+1 && a["day"] == strconv.FormatInt(l.Day, 10) && a.fresh(now) {
+		return pin.Start(l.Day).Add(12 * time.Hour)
+	}
+	return now
+}
+
 // tryPIN checks a PIN and counts. wait is how long nobody may try again; while it runs,
 // even the right one is refused.
 func tryPIN(p Paths, code string, now time.Time) (ok bool, wait time.Duration, err error) {
+	if wait, err = waiting(p, now); err != nil || wait > 0 {
+		return false, wait, err
+	}
+	at := pinTime(p, now)
 	_, err = locked(lockFile(p), true, func() error {
 		l := readLock(p)
-		if wait = pause(l, now); wait > 0 {
-			return nil
-		}
-		if ok = l.Secret != "" && pin.Check(l.Secret, code, now); ok {
+		if ok = l.Secret != "" && pin.Check(l.Secret, code, at); ok {
 			l.Wrong, l.Until = 0, time.Time{}
 		} else if l.Wrong++; l.Wrong >= freeTries {
 			d := maxPause
@@ -90,7 +131,17 @@ func tryPIN(p Paths, code string, now time.Time) (ok bool, wait time.Duration, e
 	return ok, wait, nil
 }
 
-// pause is how long is left. A clock that was set back does not make it longer than it was.
-func pause(l lockState, now time.Time) time.Duration {
-	return min(max(l.Until.Sub(now), 0), maxPause)
+// waiting is how long nobody may try. A pause that began while the clock was ahead ends
+// after its time all the same, not when the clock gets there.
+func waiting(p Paths, now time.Time) (time.Duration, error) {
+	left := max(readLock(p).Until.Sub(now), 0)
+	if left <= maxPause {
+		return left, nil
+	}
+	_, err := locked(lockFile(p), true, func() error {
+		l := readLock(p)
+		l.Until = now.Add(maxPause)
+		return writeLock(p, l)
+	})
+	return maxPause, err
 }

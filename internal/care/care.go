@@ -36,6 +36,7 @@ const NetbirdVersion = "0.78.1"
 const (
 	AgentRequest   = "care.request"       // one "id word" per line
 	AgentSecret    = "screen.secret"      // for the PIN, as the server sent it
+	AgentSeen      = "care.seen"          // the last action at the screen the server has
 	AgentSignature = update.SignatureFile // of the agent's binary
 )
 
@@ -45,15 +46,18 @@ const StateFile = "/var/lib/excubra-care/state.json"
 // State says what the helper can, what it is doing and what it did. Everybody on the box
 // may read it, only root writes it.
 type State struct {
-	Version   string            `json:"version"`
-	Netbird   string            `json:"netbird"`
-	Guest     bool              `json:"guest,omitempty"`
-	Screen    bool              `json:"screen,omitempty"`
-	PIN       bool              `json:"pin,omitempty"`
-	Job       *Job              `json:"job,omitempty"`
-	Done      []Result          `json:"done,omitempty"`
-	RestartAt *time.Time        `json:"restart_at,omitempty"`
-	Actions   []wire.CareAction `json:"actions,omitempty"`
+	Version   string     `json:"version"`
+	Netbird   string     `json:"netbird"`
+	Guest     bool       `json:"guest,omitempty"`
+	Screen    bool       `json:"screen,omitempty"`
+	PIN       bool       `json:"pin,omitempty"`
+	Job       *Job       `json:"job,omitempty"`
+	Done      []Result   `json:"done,omitempty"`
+	RestartAt *time.Time `json:"restart_at,omitempty"`
+	// Started is when each kind of job began last, for the pause between two of them.
+	Started map[string]time.Time `json:"started,omitempty"`
+	// Actions wait for the agent to bring them to the server.
+	Actions []wire.CareAction `json:"actions,omitempty"`
 }
 
 // Job is what the helper is at.
@@ -72,8 +76,6 @@ type Result struct {
 	OK     bool      `json:"ok"`
 	Detail string    `json:"detail"` // a sentence for people
 	At     time.Time `json:"at"`
-	// Refused is a request that was not started because the same had just run.
-	Refused bool `json:"refused,omitempty"`
 }
 
 // How much of the past is kept: enough that no request runs twice.
