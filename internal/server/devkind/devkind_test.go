@@ -1,9 +1,11 @@
 package devkind
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/wire"
 )
 
 func TestClassify(t *testing.T) {
@@ -52,6 +54,25 @@ func TestOutside(t *testing.T) {
 	} {
 		if got := HostOutside(c.h, c.dev); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.h, got, c.want)
+		}
+	}
+}
+
+// What a connector reads says more than the maker of the network card.
+func TestRead(t *testing.T) {
+	boxes := map[string]bool{"ex0-werk": true}
+	for _, c := range []struct{ name, vendor, host, kind, facts, want string }{
+		{"a host on Dell hardware", "Dell Inc.", "esx1", wire.ConnectorVMware, `{"vcenter":false}`, "srv"},
+		{"a vCenter is a machine", "VMware, Inc.", "vcenter", wire.ConnectorVMware, `{"vcenter":true}`, "vm"},
+		{"a host nobody has read yet", "Dell Inc.", "esx1", wire.ConnectorVMware, ``, "lap"},
+		{"a UPS", "American Power Conversion Corp", "usv", wire.ConnectorSNMP, `{"kind":"ups"}`, "ups"},
+		{"a printer", "Hewlett Packard", "NPI1", wire.ConnectorSNMP, `{"kind":"printer"}`, "prn"},
+		{"something else that speaks SNMP", "Dell Inc.", "pc-1", wire.ConnectorSNMP, `{"kind":"device"}`, "lap"},
+		{"a UniFi application on a server", "Supermicro", "srv-1", wire.ConnectorUniFi, `{}`, "srv"},
+		{"our own box", "", "ex0-werk", wire.ConnectorSNMP, `{"kind":"nas"}`, "box"},
+	} {
+		if got := Read(c.vendor, c.host, boxes, []store.Connector{{Kind: c.kind, Facts: json.RawMessage(c.facts)}}); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
 }

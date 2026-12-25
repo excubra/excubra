@@ -81,7 +81,7 @@ func (s *Server) navCounts(ctx context.Context) navCounts {
 var devKinds = devkind.All
 
 var (
-	classifyDevice = devkind.Classify
+	classifyDevice = devkind.Read
 	kindLabel      = devkind.Label
 	kindIndex      = devkind.Index
 	deviceName     = devkind.Name
@@ -320,7 +320,7 @@ func (s *Server) buildSite(ctx context.Context, siteID, tab, rng string) (siteDa
 		if host := connHost[dev.GuestConnector]; host != "" && host != dev.ID {
 			c.GuestHost, c.GuestHostName = host, nameOf[host]
 		}
-		c.Kind = classifyDevice(dev.Vendor, dev.Hostname, boxNames)
+		c.Kind = classifyDevice(dev.Vendor, dev.Hostname, boxNames, connByDevice[dev.ID])
 		if dev.External {
 			c.Kind = "wan"
 		}

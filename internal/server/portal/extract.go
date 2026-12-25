@@ -153,9 +153,19 @@ func (s *Service) site(ctx context.Context, st store.Site, views []core.HostView
 	if err != nil {
 		return out, false, err
 	}
+	conns, err := s.Store.Connectors(ctx, st.TenantID)
+	if err != nil {
+		return out, false, err
+	}
+	readers := map[string][]store.Connector{}
+	for _, c := range conns {
+		if !c.Disabled {
+			readers[c.DeviceID] = append(readers[c.DeviceID], c)
+		}
+	}
 	kinds, watched, byID := map[string]string{}, map[string]string{}, map[string]store.Device{}
 	for _, d := range devices {
-		kinds[d.ID], byID[d.ID] = devkind.Classify(d.Vendor, d.Hostname, boxNames), d
+		kinds[d.ID], byID[d.ID] = devkind.Read(d.Vendor, d.Hostname, boxNames, readers[d.ID]), d
 	}
 	past, class := h.sites[st.ID], map[string]string{}
 	for _, v := range views {

@@ -2,11 +2,13 @@
 package devkind
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/excubra/excubra/internal/server/store"
+	"github.com/excubra/excubra/internal/wire"
 )
 
 // Kind groups inventory devices by what they are, from the OUI vendor and the name
@@ -15,7 +17,7 @@ type Kind struct{ Key, Label string }
 
 // All are the kinds in the order a page lists them.
 var All = []Kind{
-	{"fw", "Firewall"}, {"rt", "Netzwerk"}, {"srv", "Server"}, {"vm", "VM"}, {"tel", "Telefonie"},
+	{"fw", "Firewall"}, {"rt", "Netzwerk"}, {"srv", "Server"}, {"ups", "USV"}, {"vm", "VM"}, {"tel", "Telefonie"},
 	{"prn", "Drucker"}, {"lap", "Client"}, {"mob", "Mobil"}, {"box", "EX0-Box"}, {"wan", "Internet-Adresse"}, {"app", "Anwendung"}, {"q", "Unbekannt"},
 }
 
@@ -79,6 +81,44 @@ func Classify(vendor, hostname string, boxNames map[string]bool) string {
 		return "srv"
 	}
 	return "q"
+}
+
+// Read is Classify for a device that connectors read: what EX0 reads as a server, a UPS or a
+// printer is one, whoever made its network card.
+func Read(vendor, hostname string, boxNames map[string]bool, conns []store.Connector) string {
+	kind := Classify(vendor, hostname, boxNames)
+	if kind == "box" || kind == "app" {
+		return kind
+	}
+	for _, c := range conns {
+		if k := connected(c); k != "" {
+			return k
+		}
+	}
+	return kind
+}
+
+func connected(c store.Connector) string {
+	var f struct {
+		Kind    string `json:"kind"`    // SNMP
+		VCenter bool   `json:"vcenter"` // VMware
+	}
+	_ = json.Unmarshal(c.Facts, &f) // none yet, or not these: the zero values say so
+	switch c.Kind {
+	case wire.ConnectorFortiGate:
+		return "fw"
+	case wire.ConnectorStarface:
+		return "tel"
+	case wire.ConnectorProxmox, wire.ConnectorPBS:
+		return "srv"
+	case wire.ConnectorVMware:
+		if len(c.Facts) > 0 && !f.VCenter { // a vCenter is a machine on one of its hosts
+			return "srv"
+		}
+	case wire.ConnectorSNMP:
+		return map[string]string{"nas": "srv", "ups": "ups", "printer": "prn", "switch": "rt"}[f.Kind]
+	}
+	return ""
 }
 
 func vendorKind(vendor string) string {

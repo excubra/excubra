@@ -1,8 +1,8 @@
-import { AppWindow, Box, CircleHelp, Globe, Laptop, Monitor, Network, Phone, Printer, Server, Shield, Smartphone } from "lucide-react"
+import { BatteryCharging, AppWindow, Box, CircleHelp, Globe, Laptop, Monitor, Network, Phone, Printer, Server, Shield, Smartphone } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { VendorMark } from "@/components/vendor-mark"
 
-const map: Record<string, typeof Box> = { fw: Shield, rt: Network, srv: Server, vm: Monitor, tel: Phone, prn: Printer, lap: Laptop, mob: Smartphone, box: Box, wan: Globe, app: AppWindow, q: CircleHelp }
+const map: Record<string, typeof Box> = { fw: Shield, rt: Network, srv: Server, ups: BatteryCharging, vm: Monitor, tel: Phone, prn: Printer, lap: Laptop, mob: Smartphone, box: Box, wan: Globe, app: AppWindow, q: CircleHelp }
 
 export function KindIcon({ kind, className }: { kind: string; className?: string }) {
   const Icon = map[kind] ?? CircleHelp
