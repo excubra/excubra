@@ -128,10 +128,17 @@ type scanView struct {
 	Services  int               `json:"services"` // open services on the site's devices
 	Devices   int               `json:"devices"`  // devices with at least one service
 	Findings  int               `json:"findings"` // open findings from the scan
+	Skipped   []skippedDevice   `json:"skipped"`  // devices it leaves alone
 	WAN       *wanView          `json:"wan"`      // nil until an outpost looked
 	IPv6      *ipv6View         `json:"ipv6"`     // nil while nobody looks from outside
 
 	Published *publishedView `json:"published"` // what the site's firewall says it publishes, nil when none told us
+}
+
+// skippedDevice is one the scan leaves alone because somebody said so.
+type skippedDevice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type wanView struct {
@@ -198,7 +205,7 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err, statusFor(err))
 		return
 	}
-	v := scanView{Enabled: site.ScanEnabled, Outside: site.OutsideEnabled, Canary: site.CanaryEnabled, NewDevice: site.NewDeviceAlarm, Armed: []int{}}
+	v := scanView{Enabled: site.ScanEnabled, Outside: site.OutsideEnabled, Canary: site.CanaryEnabled, NewDevice: site.NewDeviceAlarm, Armed: []int{}, Skipped: []skippedDevice{}}
 	if rs, err := s.Store.AlarmRecipients(ctx); err == nil {
 		v.Told = slices.ContainsFunc(rs, func(r store.AlarmRecipient) bool { return r.Enabled && r.HearsOf(site.TenantID) })
 	}
@@ -246,6 +253,19 @@ func (s *Server) apiSiteScan(w http.ResponseWriter, r *http.Request) {
 	ext, extErr := s.Store.ExternalDevice(ctx, siteID)
 	if extErr == nil {
 		wan.DeviceID = ext.ID
+	}
+	if devs, err := s.Store.Devices(ctx, site.TenantID, siteID, time.Time{}); err == nil {
+		names := map[string]string{} // what is watched has a name of its own
+		if hosts, err := s.Store.Hosts(ctx, site.TenantID, ""); err == nil {
+			for _, h := range hosts {
+				names[h.DeviceID] = h.Name
+			}
+		}
+		for _, d := range devs {
+			if d.ScanSkip {
+				v.Skipped = append(v.Skipped, skippedDevice{ID: d.ID, Name: firstNonEmpty(names[d.ID], deviceName(d))})
+			}
+		}
 	}
 	if svcs, err := s.Store.OpenServicesForSite(ctx, siteID); err == nil {
 		devs := map[string]bool{}

@@ -41,6 +41,7 @@ export function ScanCard({ siteId }: { siteId: string }) {
           {(d.enabled || last) && <Fact k="Letzte Runde">{last ? <>{last.FinishedAt ? <Ago t={last.FinishedAt} /> : <>läuft seit <Ago t={last.StartedAt} bare /></>}{last.Errors ? <span className="text-destructive"> · {last.Errors} Fehler</span> : ""}</> : "beginnt in wenigen Minuten"}</Fact>}
           <Fact k="Dienste">{d.services ? `${d.services} auf ${count(d.devices, "Gerät", "Geräten")}` : "–"}</Fact>
           <Fact k="Befunde"><FindingsLink n={d.findings} site={siteId} only="regel=scan." /></Fact>
+          {d.skipped.length > 0 && <Fact k="Ausgenommen"><span className="flex flex-wrap gap-x-3 gap-y-1">{d.skipped.map((s) => <Link key={s.id} className="underline underline-offset-2" to={`/devices/${s.id}`}>{s.name}</Link>)}</span></Fact>}
         </CardContent>
       </Card>
       <Card>

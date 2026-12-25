@@ -20,7 +20,7 @@ import (
 // adds a route for the daily work says so here as well as in the table.
 var technicianWrites = []string{
 	"POST /logout", "POST /api/logout", "POST /api/account/sessions/end", "POST /account/password", "POST /api/pins",
-	"POST /api/devices/{id}/watch", "POST /api/devices/{id}/monitor", "POST /api/devices/{id}/ignore", "POST /api/sites/{id}/watch/suggested",
+	"POST /api/devices/{id}/watch", "POST /api/devices/{id}/monitor", "POST /api/devices/{id}/ignore", "POST /api/devices/{id}/scan-skip", "POST /api/sites/{id}/watch/suggested",
 	"POST /api/hosts/{id}", "POST /api/hosts/{id}/unwatch", "POST /api/hosts/{id}/uplink", "POST /api/hosts/{id}/delete",
 	"POST /api/hosts/{id}/maintenance", "POST /api/hosts/{id}/hours", "POST /api/sites/{id}/cut", "POST /api/maintenance", "POST /api/maintenance/{id}/end",
 	"POST /api/ack", "POST /api/ack/delete", "POST /api/boxes/{id}/tasks", "POST /api/sites/{id}/tasks",

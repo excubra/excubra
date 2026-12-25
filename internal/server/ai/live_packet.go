@@ -70,6 +70,7 @@ type LDevice struct {
 	OwnBox    bool     `json:"is_the_ex0_box,omitempty"`
 	Watched   string   `json:"watched,omitempty"`
 	Ignored   bool     `json:"ignored_by_technician,omitempty"`
+	Unscanned bool     `json:"left_out_of_scan,omitempty"` // no open_ports then says nothing
 	FirstSeen string   `json:"first_seen"`
 	LastSeen  string   `json:"last_seen"`
 	Services  []string `json:"open_ports,omitempty"`
@@ -242,7 +243,7 @@ func (s *Service) livePacket(ctx context.Context, site store.Site, batch []store
 	}
 	device := func(d store.Device) LDevice {
 		ld := LDevice{Ref: ref(d.ID), Hostname: observed.Text(cleanHost(d.Hostname), 120), IP: observed.Text(d.IP, 45), Vendor: observed.Text(d.Vendor, observed.MaxVendor),
-			OwnBox: boxIPs[d.IP] && d.IP != "", Ignored: d.Ignored, FirstSeen: s.stamp(d.FirstSeen), LastSeen: s.stamp(d.LastSeen), Services: ports[d.ID]}
+			OwnBox: boxIPs[d.IP] && d.IP != "", Ignored: d.Ignored, Unscanned: d.ScanSkip, FirstSeen: s.stamp(d.FirstSeen), LastSeen: s.stamp(d.LastSeen), Services: ports[d.ID]}
 		known := observed.Text(d.GuestName, 80)
 		if !strings.HasPrefix(d.GuestRef, store.UniFiRef) { // an access point is no virtual machine
 			ld.Guest = known

@@ -76,12 +76,13 @@ export default function DevicePage() {
   // The ways in come with the device, worked out on the server from the scan and
   // the connectors — not from a table of port numbers in the browser.
   const ways = d.device.Ways ?? []
+  const scan = (on: boolean) => act.mutate({ path: `/api/devices/${dev.ID}/scan-skip`, form: { skip: on ? "0" : "1" } })
   const watch = (on: boolean) => act.mutate({ path: on ? `/api/devices/${dev.ID}/watch` : `/api/hosts/${dev.HostID}/unwatch` })
   return (
     <>
       <PageHeader crumbs={[{ label: "Kunden", to: "/tenants" }, { label: d.tenant.Name, to: `/tenants/${d.tenant.ID}` }, { label: d.site.Name, to: `/sites/${d.site.ID}` }, { label: dev.Name }]}
         title={<><Sign tone={!dev.Monitored ? "plain" : dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : "plain"} className="size-11 rounded-xl [&>svg]:size-6"><DeviceMark kind={dev.Kind} vendor={dev.Vendor} className="size-6" /></Sign>{dev.Name}</>}
-        extra={<>{dev.Monitored && <StateBadge cls={dev.StateClass} label={dev.StateLabel} />}{dev.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}{dev.IsBox && <Badge variant="secondary">diese Box</Badge>}{src && <Badge variant="outline">meldet sich selbst</Badge>}{dev.Ignored && <Badge variant="secondary">ignoriert</Badge>}</>}
+        extra={<>{dev.Monitored && <StateBadge cls={dev.StateClass} label={dev.StateLabel} />}{dev.IsUplink && <Badge variant="outline" className="border-primary/40 text-primary">Uplink</Badge>}{dev.IsBox && <Badge variant="secondary">diese Box</Badge>}{dev.ScanSkip && <Badge variant="secondary"><Radar />vom Scan ausgenommen</Badge>}{src && <Badge variant="outline">meldet sich selbst</Badge>}{dev.Ignored && <Badge variant="secondary">ignoriert</Badge>}</>}
         sub={<span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{dev.KindLabel} · <ConnectIP ip={dev.IP} ways={ways} />{!src && dev.Vendor && <> · {dev.Vendor}</>}</span>}
         actions={!dev.IsBox && <>
           <label className="flex min-h-8 items-center gap-2 text-sm font-medium">Beobachten<Switch checked={dev.Monitored} disabled={!dev.IP || act.isPending} onCheckedChange={watch} /></label>
@@ -90,6 +91,7 @@ export default function DevicePage() {
             <DropdownMenuContent align="end" className="w-52">
               {host && <DropdownMenuItem asChild><Link to={`/hosts/${host.ID}`}><SlidersHorizontal />Prüfung einstellen</Link></DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => act.mutate({ path: `/api/devices/${dev.ID}/ignore`, form: { ignored: dev.Ignored ? "0" : "1" } })}>{dev.Ignored ? <Eye /> : <EyeOff />}{dev.Ignored ? "Nicht mehr ignorieren" : "Ignorieren"}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => scan(dev.ScanSkip)}><Radar />{dev.ScanSkip ? "Wieder scannen" : "Nicht scannen"}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
         </>} />
@@ -102,7 +104,7 @@ export default function DevicePage() {
           <StatCard icon={HeartPulse} label="Zustand" value={dev.IsBox ? "unsere Box" : dev.Monitored ? dev.StateLabel : dev.GoneAt ? "weg" : "im Netz"} tone={dev.Monitored ? (dev.StateClass === "down" ? "bad" : dev.StateClass === "up" ? "ok" : undefined) : undefined}
             line={host && !host.State.Since.startsWith("0001") ? <>seit <Ago t={host.State.Since} bare /></> : <>gesehen <Ago t={dev.GoneAt ?? dev.LastSeen} /></>} />
           <StatCard icon={History} label="Letzte 24 h" value={host ? share(host.Avail.Pct) : "–"} tone={host && host.Avail.Pct >= 0 && host.Avail.Pct < 90 ? "bad" : undefined} bar={host && host.Avail.Rounds ? [{ n: host.Avail.Failed, tone: "bad", label: "fehlgeschlagen" }, { n: host.Avail.Rounds - host.Avail.Failed, tone: "ok", label: "beantwortet" }] : undefined} line={!host ? "nicht beobachtet" : host.Avail.Rounds ? `${host.Avail.Failed} von ${n(host.Avail.Rounds)} Prüfungen fehlgeschlagen` : "noch nicht geprüft"} />
-          <StatCard icon={Network} label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || (d.site.ScanEnabled ? "noch nichts gefunden" : "noch kein Scan")} />
+          <StatCard icon={Network} label="Offene Dienste" value={openServices || "–"} active={tab === "dienste"} onClick={() => setTab("dienste")} line={(d.services ?? []).filter((x) => !x.GoneAt).slice(0, 3).map((x) => x.Name || x.Port).join(", ") || (dev.ScanSkip ? "wird nicht gescannt" : d.site.ScanEnabled ? "noch nichts gefunden" : "noch kein Scan")} />
         </>}
         <StatCard icon={Activity} label="Ereignisse 24 h" value={d.events?.length ?? 0} active={tab === "ereignisse"} onClick={() => setTab("ereignisse")} line={d.events?.[0] ? <>{d.events[0].Title} <Ago t={d.events[0].occurred_at} /></> : "keine"} />
       </StatGrid>
@@ -157,7 +159,7 @@ export default function DevicePage() {
         <TabsContent value="dienste" className="mt-4">
           {(d.services ?? []).length > 0
             ? <DataTable columns={svcCols} data={d.services ?? []} rowClass={(r) => r.GoneAt ? "opacity-60" : ""} initialSort={[{ id: "port", desc: false }]} emptyTitle="Nichts gefunden" />
-            : <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Network /></EmptyMedia><EmptyTitle>{d.site.ScanEnabled ? "Noch nichts gefunden" : "Noch kein Scan"}</EmptyTitle></EmptyHeader><Button size="sm" variant="outline" asChild><Link to={`/sites/${d.site.ID}?tab=technik`}>{admin && !d.site.ScanEnabled ? "Scan am Standort einschalten" : "Am Standort ansehen"}</Link></Button></Empty>}
+            : <Empty className="border"><EmptyHeader><EmptyMedia variant="icon"><Network /></EmptyMedia><EmptyTitle>{dev.ScanSkip ? "Vom Scan ausgenommen" : d.site.ScanEnabled ? "Noch nichts gefunden" : "Noch kein Scan"}</EmptyTitle></EmptyHeader>{dev.ScanSkip ? <Button size="sm" variant="outline" disabled={act.isPending} onClick={() => scan(true)}><Radar />Wieder scannen</Button> : <Button size="sm" variant="outline" asChild><Link to={`/sites/${d.site.ID}?tab=technik`}>{admin && !d.site.ScanEnabled ? "Scan am Standort einschalten" : "Am Standort ansehen"}</Link></Button>}</Empty>}
         </TabsContent>
         <TabsContent value="logs" className="mt-4">
           {src ? <SourceLogs deviceId={id} note={d.logsNote} /> : <DeviceLogs siteId={d.site.ID} refId={id} on={!!d.site.SyslogEnabled} has={d.hasLogs} />}

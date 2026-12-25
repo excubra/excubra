@@ -70,8 +70,9 @@ type Config struct {
 	MaxPPS   int
 	Ports    []int
 	Exclude  []netip.Prefix
-	External []Target      // set: scan these public addresses instead of the LAN
-	Full     time.Duration // ask every port of an external address this often; 0: never
+	Spared   map[string]bool // MAC addresses never touched, whatever address they have
+	External []Target        // set: scan these public addresses instead of the LAN
+	Full     time.Duration   // ask every port of an external address this often; 0: never
 }
 
 // ParseConfig validates the pulled configuration and returns what the box will do
@@ -142,6 +143,17 @@ func ParseConfig(c wire.ScanConfig) (Config, []string) {
 		} else {
 			errs = append(errs, fmt.Sprintf("scan: exclude %q is neither an address nor a network", x))
 		}
+	}
+	for _, x := range c.ExcludeMACs {
+		m, err := net.ParseMAC(strings.TrimSpace(x))
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("scan: exclude %q is no MAC address", x))
+			continue
+		}
+		if cfg.Spared == nil {
+			cfg.Spared = map[string]bool{}
+		}
+		cfg.Spared[m.String()] = true
 	}
 	return cfg, errs
 }
@@ -322,7 +334,7 @@ func (s *Scanner) nextFull(cfg Config) (Target, bool) {
 // one every night); the server notices within a minute, and the round stops.
 func (s *Scanner) wanted(t Target) bool {
 	cfg := s.config()
-	if !cfg.Enabled || cfg.Full <= 0 || s.excludedNow(t.IP) {
+	if !cfg.Enabled || cfg.Full <= 0 || s.excludedNow(t.IP, t.MAC) {
 		return false
 	}
 	for _, x := range cfg.External {
@@ -398,7 +410,7 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
 	hosts := make([]wire.ScanHost, 0, len(results))
 	found := 0
 	for _, h := range results {
-		if s.excludedNow(h.IP) {
+		if s.excludedNow(h.IP, h.MAC) {
 			continue // it was not asked everything
 		}
 		sort.Slice(h.Services, func(i, j int) bool { return h.Services[i].Port < h.Services[j].Port })
@@ -412,9 +424,9 @@ func (s *Scanner) Round(ctx context.Context, cfg Config) (whole bool) {
 }
 
 // excludedNow asks the configuration of this moment, not the one the round started with.
-func (s *Scanner) excludedNow(ip string) bool {
+func (s *Scanner) excludedNow(ip, mac string) bool {
 	a, err := netip.ParseAddr(ip)
-	return err == nil && excluded(s.config().Exclude, a)
+	return err == nil && s.config().leaves(a, mac)
 }
 
 // job is one port to ask on one target.
@@ -431,7 +443,7 @@ func (s *Scanner) ask(ctx context.Context, limiter *limiter, jobs []job, results
 	var mu sync.Mutex
 	var errs int
 	for _, j := range jobs {
-		if s.excludedNow(j.t.IP) {
+		if s.excludedNow(j.t.IP, j.t.MAC) {
 			continue
 		}
 		if ctx.Err() != nil || !limiter.wait(ctx) {
@@ -606,7 +618,7 @@ func (s *Scanner) targets(cfg Config) []Target {
 		if err != nil || !a.Is4() || seen[t.IP] || a.IsLinkLocalUnicast() {
 			continue
 		}
-		if excluded(cfg.Exclude, a) {
+		if cfg.leaves(a, t.MAC) {
 			continue
 		}
 		seen[t.IP] = true
@@ -619,13 +631,9 @@ func (s *Scanner) targets(cfg Config) []Target {
 	return out
 }
 
-func excluded(ex []netip.Prefix, a netip.Addr) bool {
-	for _, p := range ex {
-		if p.Contains(a) {
-			return true
-		}
-	}
-	return false
+// leaves says whether a device is left alone, by its address or by its MAC.
+func (c Config) leaves(a netip.Addr, mac string) bool {
+	return c.Spared[strings.ToLower(mac)] || slices.ContainsFunc(c.Exclude, func(p netip.Prefix) bool { return p.Contains(a) })
 }
 
 // Drain returns the next chunk of the oldest finished round for a heartbeat, or

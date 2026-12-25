@@ -1037,6 +1037,27 @@ func (s *Server) deviceMonitor(w http.ResponseWriter, r *http.Request) {
 	s.flash(w, r, "Wird jetzt beobachtet.", "/hosts/"+h.ID)
 }
 
+// deviceScanSkip keeps the service scan away from one device, or lets it back.
+func (s *Server) deviceScanSkip(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	dev, err := s.Store.Device(ctx, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err, http.StatusNotFound)
+		return
+	}
+	skip := r.PostForm.Get("skip") == "1"
+	if err := s.Store.SetDeviceScanSkip(ctx, dev.ID, skip); err != nil {
+		s.fail(w, r, err, statusFor(err))
+		return
+	}
+	_ = s.Store.Audit(ctx, s.Now(), actor(r), "device.scan_skip", dev.ID, strconv.FormatBool(skip))
+	msg := "Der Scan nimmt das Gerät wieder mit."
+	if skip {
+		msg = "Der Scan lässt das Gerät ab jetzt aus."
+	}
+	s.flash(w, r, msg, "/devices/"+dev.ID)
+}
+
 func (s *Server) deviceIgnore(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	dev, err := s.Store.Device(ctx, r.PathValue("id"))

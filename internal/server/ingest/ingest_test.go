@@ -429,6 +429,77 @@ func TestAssignedBoxLifecycle(t *testing.T) {
 // The service scan (ADR-0018): the switch reaches the box through its config, a
 // report becomes services on the device and findings from the scan rules, and a
 // later round that no longer sees a service marks it gone and resolves its finding.
+// Some devices do not bear being asked. Whoever says so for one is heard at once: the box
+// gets its address and its MAC, and a round that was on its way changes nothing about it.
+func TestADeviceIsLeftOutOfTheScan(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	boxID, boxClient, _ := f.enroll(f.key.String())
+	must(t, f.eng.AssignBox(ctx, boxID, "site_a", "test"))
+	must(t, f.eng.SetSiteScan(ctx, "site_a", true, "test"))
+	beat := func(hb wire.Heartbeat) {
+		t.Helper()
+		f.now = f.now.Add(60 * time.Second)
+		hb.SentAt, hb.Agent = f.now, wire.AgentInfo{Version: "0.3.0", OS: "linux", Arch: "amd64"}
+		if status, body := f.do(boxClient, "POST", "/v1/heartbeat", hb, nil); status != 200 {
+			t.Fatalf("heartbeat: %d %s", status, body)
+		}
+	}
+	seen := func(mac, ip string) {
+		t.Helper()
+		beat(wire.Heartbeat{Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: mac, IP: ip, LastSeen: f.now}}}})
+	}
+	scan := func() (cfg wire.Config) {
+		t.Helper()
+		_, body := f.do(boxClient, "GET", "/v1/config", nil, nil)
+		must(t, json.Unmarshal(body, &cfg))
+		return cfg
+	}
+	round := func(id string, services ...wire.ScanService) {
+		t.Helper()
+		beat(wire.Heartbeat{
+			Discovery: wire.DiscoveryReport{Seen: []wire.Sighting{{MAC: "00:11:22:33:44:55", IP: "192.168.1.50", LastSeen: f.now}}},
+			Scan:      &wire.ScanReport{Round: id, StartedAt: f.now, Final: true, Scanned: 1, Hosts: []wire.ScanHost{{IP: "192.168.1.50", MAC: "00:11:22:33:44:55", Services: services}}},
+		})
+	}
+	seen("00:11:22:33:44:55", "192.168.1.50")
+	dev, err := f.st.DeviceByAddress(ctx, "site_a", "00:11:22:33:44:55", "")
+	must(t, err)
+	round("scan_1", wire.ScanService{Port: 23, Proto: "tcp", Name: "telnet"})
+	before := scan()
+	if len(before.Scan.Exclude)+len(before.Scan.ExcludeMACs) != 0 {
+		t.Fatalf("left out without anybody saying so: %+v", before.Scan)
+	}
+
+	must(t, f.st.SetDeviceScanSkip(ctx, dev.ID, true))
+	cfg := scan()
+	if !slices.Equal(cfg.Scan.Exclude, []string{"192.168.1.50"}) || !slices.Equal(cfg.Scan.ExcludeMACs, []string{"00:11:22:33:44:55"}) || !cfg.Scan.Enabled {
+		t.Fatalf("scan config: %+v", cfg.Scan)
+	}
+	if cfg.Version == before.Version {
+		t.Error("the box does not hear of it")
+	}
+	round("scan_2") // on its way when somebody said so: it closes nothing and finds nothing
+	open, err := f.st.OpenFindings(ctx, "ten_a")
+	must(t, err)
+	if len(open) != 1 || open[0].Rule != "scan.telnet" {
+		t.Fatalf("findings of a device nobody asked: %+v", open)
+	}
+
+	// its address goes to somebody else: they are asked, it is still known by its MAC
+	seen("00:11:22:33:44:66", "192.168.1.50")
+	if cfg := scan(); len(cfg.Scan.Exclude) != 0 || len(cfg.Scan.ExcludeMACs) != 1 {
+		t.Fatalf("after the address changed hands: %+v", cfg.Scan)
+	}
+	seen("00:11:22:33:44:55", "192.168.1.51")
+	if cfg := scan(); !slices.Equal(cfg.Scan.Exclude, []string{"192.168.1.51"}) {
+		t.Fatalf("at its new address: %+v", cfg.Scan)
+	}
+	must(t, f.st.SetDeviceScanSkip(ctx, dev.ID, false))
+	if cfg := scan(); len(cfg.Scan.Exclude)+len(cfg.Scan.ExcludeMACs) != 0 {
+		t.Fatalf("let back in: %+v", cfg.Scan)
+	}
+}
+
 func TestScanReportBecomesServicesAndFindings(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

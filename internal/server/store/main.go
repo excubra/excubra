@@ -665,16 +665,16 @@ func (s *Store) DeleteRemoteAccess(ctx context.Context, siteID string) error {
 // its default. deviceCols is what every read scans.
 const (
 	deviceInsertCols = `id, tenant_id, site_id, mac, ip, vendor, hostname, first_seen, last_seen, gone_at, ignored, external`
-	deviceCols       = deviceInsertCols + `, guest_connector, guest_ref, guest_name`
+	deviceCols       = deviceInsertCols + `, guest_connector, guest_ref, guest_name, scan_skip`
 )
 
 func scanDevice(sc interface{ Scan(...any) error }) (Device, error) {
 	var d Device
 	var first, last string
 	var gone sql.NullString
-	var ignored, external int
-	err := sc.Scan(&d.ID, &d.TenantID, &d.SiteID, &d.MAC, &d.IP, &d.Vendor, &d.Hostname, &first, &last, &gone, &ignored, &external, &d.GuestConnector, &d.GuestRef, &d.GuestName)
-	d.FirstSeen, d.LastSeen, d.GoneAt, d.Ignored, d.External = parseTS(first), parseTS(last), parseTSP(gone), ignored != 0, external != 0
+	var ignored, external, skip int
+	err := sc.Scan(&d.ID, &d.TenantID, &d.SiteID, &d.MAC, &d.IP, &d.Vendor, &d.Hostname, &first, &last, &gone, &ignored, &external, &d.GuestConnector, &d.GuestRef, &d.GuestName, &skip)
+	d.FirstSeen, d.LastSeen, d.GoneAt, d.Ignored, d.External, d.ScanSkip = parseTS(first), parseTS(last), parseTSP(gone), ignored != 0, external != 0, skip != 0
 	return d, err
 }
 
@@ -798,6 +798,36 @@ func (s *Store) MarkDevicesGone(ctx context.Context, cutoff, now time.Time, blin
 		out[i].GoneAt = &t
 	}
 	return out, nil
+}
+
+// SetDeviceScanSkip keeps the service scan away from a device, or lets it back. The
+// device that stands for a public address is not one: that has a switch of its own.
+func (s *Store) SetDeviceScanSkip(ctx context.Context, deviceID string, skip bool) error {
+	return s.exec1(ctx, "skip device in scan", `UPDATE devices SET scan_skip = ? WHERE id = ? AND external = 0`, boolInt(skip), deviceID)
+}
+
+// ScanSkipped lists what the scan of a site leaves alone: the devices' addresses and
+// MACs. An address counts for as long as nobody else was seen on it later.
+func (s *Store) ScanSkipped(ctx context.Context, siteID string) (ips, macs []string, err error) {
+	rows, err := s.main.QueryContext(ctx, `SELECT mac, CASE WHEN EXISTS (SELECT 1 FROM devices o WHERE o.site_id = d.site_id AND o.ip = d.ip AND o.id <> d.id AND o.external = 0 AND o.scan_skip = 0 AND o.last_seen > d.last_seen)
+		THEN '' ELSE ip END FROM devices d WHERE site_id = ? AND scan_skip = 1 ORDER BY id`, siteID)
+	if err != nil {
+		return nil, nil, wrap("scan skipped", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var mac, ip string
+		if err := rows.Scan(&mac, &ip); err != nil {
+			return nil, nil, wrap("scan skipped", err)
+		}
+		if ip != "" && !slices.Contains(ips, ip) {
+			ips = append(ips, ip)
+		}
+		if mac != "" && !slices.Contains(macs, mac) {
+			macs = append(macs, mac)
+		}
+	}
+	return ips, macs, wrap("scan skipped", rows.Err())
 }
 
 // SetDeviceIgnored hides a device from "to be assigned" lists.

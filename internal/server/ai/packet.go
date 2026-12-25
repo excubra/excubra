@@ -64,7 +64,8 @@ type PDevice struct {
 	LastSeen  string     `json:"last_seen"`
 	Gone      string     `json:"gone_since,omitempty"`
 	Ignored   bool       `json:"ignored,omitempty"`
-	Watched   string     `json:"watched,omitempty"` // up, down or unknown when somebody has it watched
+	Unscanned bool       `json:"left_out_of_scan,omitempty"` // no services then says nothing
+	Watched   string     `json:"watched,omitempty"`          // up, down or unknown when somebody has it watched
 	Services  []PService `json:"services,omitempty"`
 }
 
@@ -210,7 +211,7 @@ func (s *Service) packet(ctx context.Context, tenant store.Tenant, site store.Si
 			pk.notListed().Devices = len(devs) - i
 			break
 		}
-		pd := PDevice{ID: d.ID, Name: firstNonEmpty(cleanHost(d.Hostname), d.Vendor, d.IP, d.MAC), IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, FirstSeen: rel(d.FirstSeen, now), LastSeen: rel(d.LastSeen, now), Ignored: d.Ignored, Services: byDevice[d.ID]}
+		pd := PDevice{ID: d.ID, Name: firstNonEmpty(cleanHost(d.Hostname), d.Vendor, d.IP, d.MAC), IP: d.IP, MAC: d.MAC, Vendor: d.Vendor, Hostname: d.Hostname, FirstSeen: rel(d.FirstSeen, now), LastSeen: rel(d.LastSeen, now), Ignored: d.Ignored, Unscanned: d.ScanSkip, Services: byDevice[d.ID]}
 		if h, ok := watched[d.ID]; ok {
 			pd.Name, pd.Watched = firstNonEmpty(h.Name, pd.Name), string(states[h.ID].Reported)
 			if pd.Watched == "" {

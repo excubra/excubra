@@ -137,6 +137,26 @@ func TestRoundReadsBannersTitlesAndCertificates(t *testing.T) {
 	}
 }
 
+// DHCP gives a machine that is to be left alone another address, and the server hears of it
+// a moment after the box: the box knows it by its MAC.
+func TestADeviceIsLeftAloneWhateverItsAddress(t *testing.T) {
+	cfg, errs := ParseConfig(wire.ScanConfig{Enabled: true, Exclude: []string{"192.168.1.10"}, ExcludeMACs: []string{"00:11:22:AA:BB:CC", "nope"}})
+	if len(cfg.Spared) != 1 || len(errs) != 1 {
+		t.Fatalf("cfg %+v errs %v", cfg, errs)
+	}
+	s := New(nil, func() []Target {
+		return []Target{{IP: "192.168.1.10"}, {IP: "192.168.1.77", MAC: "00:11:22:aa:bb:cc"}, {IP: "192.168.1.11", MAC: "00:11:22:aa:bb:cd"}, {IP: "192.168.1.12"}}
+	})
+	got := s.targets(cfg)
+	if len(got) != 2 || got[0].IP != "192.168.1.11" || got[1].IP != "192.168.1.12" {
+		t.Fatalf("targets: %+v", got)
+	}
+	s.Apply(cfg)
+	if !s.excludedNow("192.168.1.77", "00:11:22:aa:bb:cc") || s.excludedNow("192.168.1.11", "00:11:22:aa:bb:cd") || s.excludedNow("192.168.1.12", "") {
+		t.Error("a running round goes by something else")
+	}
+}
+
 func TestParseConfigLimits(t *testing.T) {
 	cfg, errs := ParseConfig(wire.ScanConfig{Enabled: true, IntervalS: 60, MaxPPS: 500, Ports: []int{0, 70000, 22, 22, 443}, Exclude: []string{"192.168.1.1", "10.0.0.0/8", "nope"}})
 	if cfg.Interval != MinInterval || cfg.MaxPPS != HardMaxPPS || len(cfg.Ports) != 2 || len(cfg.Exclude) != 2 || len(errs) != 3 {

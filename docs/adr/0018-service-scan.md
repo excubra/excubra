@@ -40,6 +40,14 @@ wants. The tool is now the product: open, announced, with the customer's consent
    because it disturbs something. Nothing of a stopped round is reported: a port
    nobody had asked yet would look closed. Rejected: reporting the devices that
    were done — a service a round does not report is marked gone.
+   *Amended 2026-12-25:* a person takes one device out of the scan, on its page
+   (`devices.scan_skip`): an old machine controller that hangs when it is asked, or
+   something the customer did not agree to. The box gets its address and its MAC,
+   because DHCP may give it another address before the server knows; one that does not
+   know the MAC list yet goes by the address. An address counts only until somebody
+   else is seen on it. What was found before stays as it was, like at a site whose scan
+   is switched off: nobody has looked since. Device, site and assessment say that it is
+   left out, so that "no services" is not read as "nothing open".
 3. **Results live per device.** `services` keeps what listens on which device with
    first and last sighting; a service a later round no longer sees is marked gone,
    not deleted. The round is bookkept in `scan_rounds`. Reports travel in the

@@ -532,6 +532,9 @@ func (s *Server) devices(ctx context.Context, siteID string) (string, error) {
 		if d.Ignored {
 			row["ignored"] = true
 		}
+		if d.ScanSkip {
+			row["left_out_of_scan"] = true // no services then says nothing
+		}
 		if len(byDev[d.ID]) > 0 {
 			row["services"] = byDev[d.ID]
 		}

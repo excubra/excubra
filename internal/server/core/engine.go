@@ -852,7 +852,11 @@ func (e *Engine) config(ctx context.Context, box store.Box) (wire.Config, error)
 		// the switches are read fresh: the CLI flips them in the store, not in this cache
 		if site, err := e.Store.Site(ctx, box.SiteID); err == nil && box.Role != store.RoleOutpost {
 			if site.ScanEnabled {
-				cfg.Scan = wire.ScanConfig{Enabled: true, IntervalS: 24 * 3600, MaxPPS: 20}
+				ips, macs, err := e.Store.ScanSkipped(ctx, box.SiteID)
+				if err != nil { // rather no answer than a scan of what is to be left alone
+					return wire.Config{}, err
+				}
+				cfg.Scan = wire.ScanConfig{Enabled: true, IntervalS: 24 * 3600, MaxPPS: 20, Exclude: ips, ExcludeMACs: macs}
 			}
 			cfg.Canary = wire.CanaryConfig{Enabled: site.CanaryEnabled}
 			if site.DNSEnabled {
@@ -1547,6 +1551,9 @@ func (e *Engine) absorbScan(ctx context.Context, site store.Site, box store.Box,
 		dev, err := e.scannedDevice(ctx, site.ID, h, began)
 		if err != nil {
 			continue // the scan knows a device the inventory does not have yet; the next round will
+		}
+		if dev.ScanSkip {
+			continue // a round that was on its way when somebody said so
 		}
 		if len(h.Services) == 0 && absentSince(dev, began) {
 			e.Log.Info("scan: device was not there", "site", site.ID, "device", dev.ID, "last_seen", dev.LastSeen)

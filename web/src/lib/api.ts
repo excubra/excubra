@@ -179,7 +179,7 @@ export interface ReportMailData { available: boolean; mailServer: boolean; booke
 export interface ReportMailRecipient { id: string; name: string; mail: string; month: string; state: "" | "pending" | "sent" | "failed" | "nothing"; at: string | null; error: string }
 export interface PackagesData { packages: BookPackage[]; functions: BookFunction[] }
 export interface DeviceCard {
-  ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean
+  ID: string; TenantID: string; SiteID: string; MAC: string; IP: string; Vendor: string; Hostname: string; FirstSeen: string; LastSeen: string; GoneAt: string | null; Ignored: boolean; ScanSkip: boolean
   Kind: string; KindLabel: string; Name: string; Monitored: boolean; HostID: string; IsUplink: boolean; StateClass: string; StateLabel: string; IsBox: boolean; Text: string
   /** How to reach this device, worked out by the server from the scan and the connectors. */
   Ways?: WayIn[] | null
@@ -217,7 +217,7 @@ export interface SiteDNS { enabled: boolean; block: boolean; upstreams: string[]
 export interface PublishedView { internet: number; restricted: number; unknown: number; more: boolean; findings: number; deviceId: string }
 /** Whether the internet reaches the site over IPv6, or why nobody can tell. */
 export interface IPv6View { state: "open" | "shut" | "none" | "old" | "outpost" | "path" | "waiting"; at: string | null; ports: number[] }
-export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; newDevice: boolean; told: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; wan: WanView | null; ipv6: IPv6View | null; published: PublishedView | null }
+export interface SiteScan { enabled: boolean; outside: boolean; hasBox: boolean; canary: boolean; newDevice: boolean; told: boolean; armed: number[] | null; signals: number; last: ScanRound | null; rounds: ScanRound[] | null; services: number; devices: number; findings: number; skipped: { id: string; name: string }[]; wan: WanView | null; ipv6: IPv6View | null; published: PublishedView | null }
 export interface DeviceDetail { device: DeviceCard; tenant: Tenant; site: Site; host: HostCard | null; events: EventRow[] | null; services: ServiceRow[] | null; logsNote: string; source: SourceCard | null; exposed: ExposedView[] | null; hasLogs: boolean }
 /** What the box says of its log collector, since its last heartbeat (ADR-0030). */
 export interface SyslogReport { listening?: string; error?: string; blocked?: boolean; received?: number; queued?: number }

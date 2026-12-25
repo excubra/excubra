@@ -115,6 +115,7 @@ func (s *Server) routes() []route {
 		{"POST /api/devices/{id}/watch", techniker, s.deviceWatch},
 		{"POST /api/devices/{id}/monitor", techniker, s.deviceMonitor},
 		{"POST /api/devices/{id}/ignore", techniker, s.deviceIgnore},
+		{"POST /api/devices/{id}/scan-skip", techniker, s.deviceScanSkip},
 		{"POST /api/hosts/{id}", techniker, s.hostUpdate},
 		{"POST /api/hosts/{id}/unwatch", techniker, s.hostUnwatch},
 		{"POST /api/hosts/{id}/uplink", techniker, s.hostUplink},

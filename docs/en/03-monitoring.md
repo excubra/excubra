@@ -32,6 +32,10 @@ then asks known devices in its own network which services they offer. It only re
 anybody: no login, no trying of vulnerabilities, throttled ([ADR-0018](../adr/0018-service-scan.md)). The
 customer should have it in writing beforehand; other security software in the network may notice the scan.
 
+When a device does not bear that, an old machine controller for example: on its page `…` → *Nicht scannen*.
+The box then leaves it out, also under a new address. What was found before stays, because nobody has
+looked since.
+
 After two weeks EX0 knows what is usual at a device. When SSH, remote desktop, a Windows share or Windows
 remote management is open there for the first time after that, it is a finding, *Neuer Zugang* (new way in).
 Mostly it was a technician; acknowledge it then.

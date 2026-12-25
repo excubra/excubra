@@ -255,6 +255,7 @@ type Device struct {
 	LastSeen  time.Time
 	GoneAt    *time.Time
 	Ignored   bool
+	ScanSkip  bool // the service scan leaves it alone (ADR-0018 §2)
 	External  bool // stands for the site's public address, not a device in the LAN
 	// A device that is a guest of a hypervisor read through a connector
 	// (ADR-0027 §6): which connector says so, where the guest runs, and the name

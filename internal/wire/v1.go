@@ -392,6 +392,9 @@ type ScanConfig struct {
 	MaxPPS    int      `json:"max_pps,omitempty"`    // connection attempts per second; default 20, at most 50
 	Ports     []int    `json:"ports,omitempty"`      // empty: the built-in list
 	Exclude   []string `json:"exclude,omitempty"`    // addresses or networks never touched
+	// ExcludeMACs are the same devices by what does not change when DHCP gives them
+	// another address. A box that does not know the field goes by the addresses.
+	ExcludeMACs []string `json:"exclude_macs,omitempty"`
 	// External is the outpost's list (ADR-0018, outside view): public addresses of
 	// customer sites to scan from our own infrastructure. A box with this list scans
 	// these instead of its LAN, with the external port list.
