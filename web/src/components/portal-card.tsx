@@ -122,7 +122,7 @@ export function CustomerPortalCard({ tenantId, name }: { tenantId: string; name:
           </CardContent>
         )}
       </Card>
-      <Confirm open={ask?.what === "again"} onOpenChange={(o) => { if (!o) setAsk(null) }} title={`Neuer Link für ${ask?.a.name}?`} action="Neuer Link" onConfirm={() => ask && again.mutate(ask.a)}>Kennwort und zweiter Faktor gelten nicht mehr, alle Sitzungen enden.</Confirm>
+      <Confirm open={ask?.what === "again"} onOpenChange={(o) => { if (!o) setAsk(null) }} title={`Neuer Link für ${ask?.a.name}?`} action="Neuer Link" onConfirm={() => ask && again.mutate(ask.a)}>Passwort und zweiter Faktor gelten nicht mehr, alle Sitzungen enden.</Confirm>
       <Confirm open={ask?.what === "delete"} onOpenChange={(o) => { if (!o) setAsk(null) }} title={`Zugang von ${ask?.a.name} löschen?`} action="Löschen" onConfirm={() => ask && run.mutate({ path: `/api/tenants/${tenantId}/portal/accounts/${ask.a.id}/delete` })}>{ask?.a.name} kommt nicht mehr ins Portal.</Confirm>
       {link && (
         <OnceShown key={link.link} title={link.name} onClose={() => setLink(null)}>
@@ -138,7 +138,7 @@ function Invite({ tenantId, first, onMade }: { tenantId: string; first: boolean;
   const [v, setV] = useState({ name: "", mail: "" })
   return (
     <FormDialog trigger={<Button size="sm" variant={first ? "default" : "outline"}><UserPlus />Einladen</Button>} title="Ins Kundenportal einladen" submit="Link erzeugen" ready={!!v.name.trim() && !!v.mail.trim()} onOpen={() => setV({ name: "", mail: "" })}
-      hint="Kennwort und zweiten Faktor legt die Person selbst fest."
+      hint="Passwort und zweiten Faktor legt die Person selbst fest."
       onSubmit={async () => { const r = await post<PortalInvitation>(`/api/tenants/${tenantId}/portal/accounts`, v); onMade(v.name.trim(), r); return r }}>
       <Field id="pi-name" label="Name"><Input id="pi-name" autoComplete="off" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} placeholder="Kim Muster" /></Field>
       <Field id="pi-mail" label="Mailadresse" hint="Damit meldet sich die Person an."><Input id="pi-mail" type="email" inputMode="email" autoComplete="off" spellCheck={false} value={v.mail} onChange={(e) => setV({ ...v, mail: e.target.value })} placeholder="kim@muster.example" /></Field>

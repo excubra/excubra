@@ -86,7 +86,7 @@ func TestServerAndPortalTogether(t *testing.T) {
 	}
 	code := inv.Link[strings.LastIndex(inv.Link, "/")+1:]
 	page(c.PostForm(web.URL+"/einladung", url.Values{"code": {code}}))
-	m := regexp.MustCompile(`<code>([A-Z2-7 ]+)</code>`).FindStringSubmatch(page(c.PostForm(web.URL+"/einladung/kennwort", url.Values{"new": {"ein langes Kennwort"}, "again": {"ein langes Kennwort"}})))
+	m := regexp.MustCompile(`<code>([A-Z2-7 ]+)</code>`).FindStringSubmatch(page(c.PostForm(web.URL+"/einladung/passwort", url.Values{"new": {"ein langes Passwort"}, "again": {"ein langes Passwort"}})))
 	if m == nil {
 		t.Fatal("no second factor")
 	}

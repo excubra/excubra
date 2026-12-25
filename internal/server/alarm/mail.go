@@ -39,7 +39,7 @@ const (
 const (
 	errNoServer = trouble("Es ist kein Mailserver eingerichtet")
 	errNoTLS    = trouble("Der Mailserver bietet keine Verschlüsselung an, darum geht nichts an ihn")
-	errNoAuth   = trouble("Der Mailserver bietet keine Anmeldung mit Benutzer und Kennwort an")
+	errNoAuth   = trouble("Der Mailserver bietet keine Anmeldung mit Benutzer und Passwort an")
 )
 
 // post sends a message through the mail server.

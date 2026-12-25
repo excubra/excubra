@@ -72,7 +72,7 @@ func TestSNMPRules(t *testing.T) {
 		{"hardware", `{"hardware":{"system":"ok","fan":"failed","power":"failed"}}`, "snmp.hardware[fan] snmp.hardware[power]", Medium, "Lüfter steht", "Reinigen"},
 		{"an update", `{"update":"available","vendor":"Synology","model":"DS923+","version":"DSM 7.2-64570"}`, "snmp.update", Low, "Update für Synology DS923+", "Installiert ist DSM 7.2-64570."},
 		{"no update, or nobody knows", `{"update":"unknown"}`, "", "", "", ""},
-		{"a word everybody tries first", `{"security":"v2c","default_community":true}`, "snmp.default_community", Medium, "SNMP mit Standard-Kennwort", "v3 einrichten"},
+		{"a word everybody tries first", `{"security":"v2c","default_community":true}`, "snmp.default_community", Medium, "SNMP mit Standard-Passwort", "v3 einrichten"},
 		{"a word of its own", `{"security":"v2c"}`, "", "", "", ""},
 
 		{"a UPS in order", `{"ups":{"source":"mains","replace":false,"battery":"ok","load_pct":90}}`, "", "", "", ""},

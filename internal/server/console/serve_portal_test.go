@@ -203,7 +203,7 @@ func takeUp(t *testing.T, link string) string {
 		}
 	}
 	send("/einladung", url.Values{"code": {code}})
-	found := previewSecret.FindStringSubmatch(send("/einladung/kennwort", url.Values{"new": {"nur für die Vorschau"}, "again": {"nur für die Vorschau"}}))
+	found := previewSecret.FindStringSubmatch(send("/einladung/passwort", url.Values{"new": {"nur für die Vorschau"}, "again": {"nur für die Vorschau"}}))
 	if found == nil {
 		t.Fatal("portal: no second factor")
 	}

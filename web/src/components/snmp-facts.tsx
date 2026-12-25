@@ -234,7 +234,7 @@ export function SnmpFacts({ facts }: { facts: Record<string, unknown> }) {
         {f.printer && PRINTER[f.printer.status] && <StateBadge cls="ok" label={PRINTER[f.printer.status]} />}
         {alerts.map((a) => <Badge key={a} variant="outline" className={AMBER_BADGE}>{ALERT[a] ?? a}</Badge>)}
         {f.started && <Badge variant="outline" className="text-muted-foreground">läuft seit {span(f.started, now)}</Badge>}
-        {f.security === "v2c" && <Badge variant="outline" className={cn("gap-1.5", f.default_community ? AMBER_BADGE : "text-muted-foreground")}><LockOpen className="size-3" />{f.default_community ? "Standard-Kennwort" : "unverschlüsselt"}<Hint label="Warum steht das hier?">SNMP v2c schickt die Community im Klartext durchs Netz. Kann das Gerät v3, dort einen Benutzer anlegen und den Zugang hier ändern.</Hint></Badge>}
+        {f.security === "v2c" && <Badge variant="outline" className={cn("gap-1.5", f.default_community ? AMBER_BADGE : "text-muted-foreground")}><LockOpen className="size-3" />{f.default_community ? "Standard-Passwort" : "unverschlüsselt"}<Hint label="Warum steht das hier?">SNMP v2c schickt die Community im Klartext durchs Netz. Kann das Gerät v3, dort einen Benutzer anlegen und den Zugang hier ändern.</Hint></Badge>}
       </div>
 
       {f.ups && <Section title="USV"><Battery u={f.ups} now={now} /></Section>}

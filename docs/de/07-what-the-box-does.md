@@ -24,7 +24,7 @@ Für Kunden und Prüfer. Jede Aussage verweist auf die Entscheidung oder den Cod
 | Aussage | Beleg |
 | --- | --- |
 | Sie führt keine Befehle des Servers aus. Er gibt vor, was sie prüft, und kann aus vier Aufgaben wählen: Netz neu absuchen, neu prüfen, nach Updates sehen, das Programm neu starten. | [ADR-0014](../adr/0014-box-tasks.md) |
-| Sie nutzt keine Schwachstellen aus und probiert keine Kennwörter. | [ADR-0018](../adr/0018-service-scan.md) |
+| Sie nutzt keine Schwachstellen aus und probiert keine Passwörter. | [ADR-0018](../adr/0018-service-scan.md) |
 | Sie schneidet keinen Datenverkehr mit. Sie wertet nur aus, wer im Netz nach Adressen fragt (ARP und NDP), wer sich als IPv6-Router ausgibt und wer eine Verbindung zu ihr selbst versucht. | [`internal/agent/sentinel`](../../internal/agent/sentinel), [ADR-0007](../adr/0007-discovery-limits.md) |
 | Sie führt selbst kein Protokoll, wer welche Internetseite aufruft, auch nicht mit DNS-Sensor. In den Logs einer Firewall kann es stehen, wenn der Betreiber Geräte-Logs einschaltet. | [ADR-0020](../adr/0020-dns-sensor.md), [ADR-0030](../adr/0030-device-logs.md) |
 | Sie ändert nichts an den Geräten des Kunden; EX0 schreibt über die Zugänge nichts. | [ADR-0015](../adr/0015-connectors-and-sealed-credentials.md) |
@@ -59,7 +59,7 @@ Kunden und Geräten stehen nur darin, wenn er das einschaltet
 ## Was offen bleibt
 
 - Wer beim Betreiber Zugang zur Konsole oder zum VPN hat, sieht und erreicht viel. Die Konsole
-  verlangt Kennwort und zweiten Faktor, kennt zwei Rollen und schreibt mit, wer was geändert hat
+  verlangt Passwort und zweiten Faktor, kennt zwei Rollen und schreibt mit, wer was geändert hat
   ([ADR-0011](../adr/0011-console-auth.md), [ADR-0033](../adr/0033-an-account-per-person.md)). Wem der
   Betreiber einen Zugang gibt, regelt EX0 nicht.
 - Wer root auf der Box hat, kann sie ändern.

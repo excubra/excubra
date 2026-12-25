@@ -47,7 +47,7 @@ Environment="OLLAMA_NUM_PARALLEL=1"
 Environment="OLLAMA_NO_CLOUD=1"
 ```
 
-4. **Den Port zumachen.** Ollama fragt nach keinem Kennwort: Wer den Port erreicht, benutzt das Modell und
+4. **Den Port zumachen.** Ollama fragt nach keinem Passwort: Wer den Port erreicht, benutzt das Modell und
    kann es löschen. Nur der EX0-Server darf hin, zum Beispiel in `/etc/nftables.conf`:
 
 ```

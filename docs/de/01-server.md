@@ -6,7 +6,7 @@
   einzelnes Programm mit SQLite-Dateien und braucht keinen weiteren Dienst.
 - ein DNS-Name, unter dem die Boxen den Server finden, etwa `ingest.ex0.example.com`. Er steht im
   Zertifikat und in jeder Box, sollte also bleiben.
-- SSH als root mit Schlüssel. Kennwörter schaltet die Einrichtung für SSH ab.
+- SSH als root mit Schlüssel. Passwörter schaltet die Einrichtung für SSH ab.
 - ein Rechner zum Bauen, mit Go (Version in [`go.mod`](../../go.mod)) und Node 22.
 
 ## Einrichten
@@ -25,13 +25,13 @@ Sicherung und Aufräumen ein und prüft am Ende, ob der Server antwortet. Es dar
 Daten und Einstellungen bleiben. Alles, was es tut, steht in
 [`deploy/README.md`](../../deploy/README.md).
 
-**Danach sofort:** `/etc/excubra/secret.key` in den Kennwortspeicher kopieren. Der Schlüssel liegt
+**Danach sofort:** `/etc/excubra/secret.key` in den Passwortspeicher kopieren. Der Schlüssel liegt
 absichtlich nicht in der Sicherung, und ohne ihn ist sie wertlos
 ([Kapitel 6](06-backup.md)).
 
 ## Anmelden
 
-Auf dem Server das erste Konto anlegen. Kennwort und TOTP-Geheimnis erscheinen genau einmal:
+Auf dem Server das erste Konto anlegen. Passwort und TOTP-Geheimnis erscheinen genau einmal:
 
 ```
 excubra server user add anna
@@ -48,7 +48,7 @@ Unter **Einstellungen → Betreiber** steht, wessen Installation das ist. Der Na
 Konsole; ohne Namen steht dort niemand ([ADR-0032](../adr/0032-the-operator-is-a-setting.md)).
 
 Kollegen bekommen einen eigenen Zugang unter **Benutzer → Benutzer anlegen**. Dabei entsteht ein
-Link, der einmal und 48 Stunden gilt; Kennwort und zweiten Faktor legt die Person selbst fest. Ein
+Link, der einmal und 48 Stunden gilt; Passwort und zweiten Faktor legt die Person selbst fest. Ein
 **Techniker** macht die tägliche Arbeit, ein **Admin** auch alles, was Zugang gibt, Daten
 hinausschickt oder sich nicht zurücknehmen lässt
 ([ADR-0033](../adr/0033-an-account-per-person.md)). Kommt niemand mehr hinein, hilft auf dem Server

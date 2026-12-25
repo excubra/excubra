@@ -211,7 +211,7 @@ function MailServer({ m, needed, onSaved }: { m: AlarmMail; needed: boolean; onS
           </div>
           <div className="grid gap-2"><Label>Verschlüsselung</Label><ToggleGroup type="single" variant="outline" size="sm" value={v.tls} onValueChange={secure} aria-label="Verschlüsselung"><ToggleGroupItem value="starttls">STARTTLS</ToggleGroupItem><ToggleGroupItem value="tls">TLS</ToggleGroupItem></ToggleGroup></div>
           <Field id="sm-user" label="Benutzer" hint="Leer lassen, wenn der Server keine Anmeldung verlangt."><Input {...text("user")} autoComplete="off" spellCheck={false} className="font-mono" /></Field>
-          <Field id="sm-password" label="Kennwort"><SecretInput id="sm-password" value={v.password} onChange={(password) => setV({ ...v, password })} stored={m.hasPassword} /></Field>
+          <Field id="sm-password" label="Passwort"><SecretInput id="sm-password" value={v.password} onChange={(password) => setV({ ...v, password })} stored={m.hasPassword} /></Field>
           <Field id="sm-from" label="Absender"><Input {...text("from")} type="email" autoComplete="off" spellCheck={false} placeholder="ex0@muster.example" className="font-mono" /></Field>
           {m.host && <RemoveSecret title="Mailserver entfernen?" onConfirm={() => run.mutate({ path: "/api/settings/alarm/mail", form: { clear: "1" } })}>Alarme per Mail gehen dann nicht mehr hinaus.</RemoveSecret>}
         </FormDialog>

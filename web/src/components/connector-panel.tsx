@@ -187,7 +187,7 @@ function Cell({ v, k }: { v: unknown; k?: string }) {
 }
 
 const URL_HINT: Record<string, string> = { starface: "https://starface.kunde.example", proxmox: "https://192.168.1.10:8006", pbs: "https://192.168.1.20:8007", vmware: "https://esx.kunde.example", snmp: "snmp://192.168.1.30" }
-const FIELD: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID", secret: "Geheimnis des Tokens", key: "API-Schlüssel", auth_password: "Kennwort für die Anmeldung (SHA)", priv_password: "Kennwort für die Verschlüsselung (AES)", community: "Community", site: "Site, falls der Schlüssel mehrere sieht" }
+const FIELD: Record<string, string> = { token: "API-Token", user: "Benutzer", password: "Passwort", token_id: "Token-ID", secret: "Geheimnis des Tokens", key: "API-Schlüssel", auth_password: "Passwort für die Anmeldung (SHA)", priv_password: "Passwort für die Verschlüsselung (AES)", community: "Community", site: "Site, falls der Schlüssel mehrere sieht" }
 const FIELD_HINT: Record<string, Record<string, string>> = { proxmox: { token_id: "benutzer@pve!name" }, pbs: { token_id: "ex0@pbs!ex0" }, vmware: { user: "ex0" }, snmp: { user: "ex0", auth_password: "mindestens 8 Zeichen", priv_password: "mindestens 8 Zeichen" }, unifi: { site: "Name wie in UniFi" } }
 const SECRET = /^(token|secret|key|community)$|password$/
 const SHORTEST: Record<string, number> = { auth_password: 8, priv_password: 8 } // what SNMP v3 itself demands

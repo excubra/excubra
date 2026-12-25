@@ -166,7 +166,7 @@ nur diese eine ([ADR-0040](../adr/0040-unifi-is-read-one-site-at-a-time.md)).
 ### NAS, USV, Drucker und Switch
 
 NAS, USV, Drucker und Switch liest die Box über **SNMP**. Auf dem Gerät SNMP v3 einschalten und einen
-Benutzer anlegen, der nur lesen darf, mit SHA und AES und zwei verschiedenen Kennwörtern. Dann auf der
+Benutzer anlegen, der nur lesen darf, mit SHA und AES und zwei verschiedenen Passwörtern. Dann auf der
 Seite des Geräts **Konnektor → Verbinden → SNMP**. Was es ist, sagt das Gerät selbst. EX0 meldet:
 
 - eine Platte, die ausgefallen ist oder nachlässt, und ein RAID ohne volle Reserve,
@@ -175,6 +175,6 @@ Seite des Geräts **Konnektor → Verbinden → SNMP**. Was es ist, sagt das Ger
 - Netzteil, Lüfter, Hitze und ein Update bei einem NAS von Synology.
 
 Toner, Papier und Ports ohne Kabel zeigt es nur an. Kann ein Gerät kein v3 mit AES, bleibt SNMP v2c. Dort
-geht das Kennwort, die Community, im Klartext durchs Netz: eine eigene vergeben, nicht `public`. Ändern
+geht das Passwort, die Community, im Klartext durchs Netz: eine eigene vergeben, nicht `public`. Ändern
 kann EX0 über SNMP nichts, der Befehl dafür fehlt im Programm
 ([ADR-0039](../adr/0039-snmp-with-a-client-that-can-only-read.md)).

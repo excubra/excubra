@@ -29,7 +29,7 @@ func TestSaveRecipient(t *testing.T) {
 		"no topic":               {Input{Name: "Anna", Channel: "ntfy", Address: "https://push.example/"}, "Thema"},
 		"no server":              {Input{Name: "Anna", Channel: "ntfy", Address: "ex0"}, "https://"},
 		"a query":                {Input{Name: "Anna", Channel: "ntfy", Address: "https://push.example/ex0?auth=1"}, "Thema"},
-		"a password in the URL":  {Input{Name: "Anna", Channel: "ntfy", Address: "https://a:b@push.example/ex0"}, "Kennwort"},
+		"a password in the URL":  {Input{Name: "Anna", Channel: "ntfy", Address: "https://a:b@push.example/ex0"}, "Passwort"},
 		"another scheme":         {Input{Name: "Anna", Channel: "ntfy", Address: "file:///etc/passwd"}, "https://"},
 		"in the clear, outside":  {Input{Name: "Anna", Channel: "ntfy", Address: "http://192.0.2.1/ex0"}, "Verschlüsselung"},
 		"a token in the clear":   {Input{Name: "Anna", Channel: "ntfy", Address: "http://10.0.0.5/ex0", Token: "tk_1"}, "https://"},

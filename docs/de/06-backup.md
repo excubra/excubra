@@ -13,7 +13,7 @@ Geräte-Logs sind absichtlich nicht dabei: Sie sind groß, und eine Kopie würde
 Kunden zugesagt ist.
 
 **Nicht darin: `/etc/excubra/secret.key`.** Damit sind Token, API-Schlüssel und der private Schlüssel
-der Zertifizierungsstelle verschlüsselt. Er gehört in den Kennwortspeicher, getrennt von der
+der Zertifizierungsstelle verschlüsselt. Er gehört in den Passwortspeicher, getrennt von der
 Sicherung. Fehlt er, startet der Server aus der Sicherung nicht, und alle Boxen müssten neu
 angemeldet werden.
 

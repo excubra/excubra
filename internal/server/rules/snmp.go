@@ -43,7 +43,7 @@ func snmp(in Input) []Finding {
 			Evidence: map[string]any{"version": version, "model": text(f["model"])}})
 	}
 	if weak, _ := f["default_community"].(bool); weak {
-		out = append(out, Finding{Rule: "snmp.default_community", Severity: Medium, Title: "SNMP mit Standard-Kennwort",
+		out = append(out, Finding{Rule: "snmp.default_community", Severity: Medium, Title: "SNMP mit Standard-Passwort",
 			Detail:   "Das Gerät antwortet auf „public“ oder „private“. Damit kann es jeder im Netz auslesen und manches auch verstellen. SNMP v3 einrichten, das alte Wort abschalten und den Zugang hier ändern.",
 			Evidence: map[string]any{"security": text(f["security"])}})
 	}

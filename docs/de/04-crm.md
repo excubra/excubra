@@ -49,7 +49,7 @@ Adresse ([ADR-0022](../adr/0022-api-listener-on-our-own-network.md)).
 | `POST /v1/webhooks/{target_id}/test` | Test-Ereignis |
 
 Ein Token liest also nicht nur: Er kann Wartung setzen und damit Meldungen zurückhalten. Er gehört in
-den Kennwortspeicher und lässt sich in der Konsole widerrufen.
+den Passwortspeicher und lässt sich in der Konsole widerrufen.
 
 ## Eine eigene Anwendung meldet sich selbst
 

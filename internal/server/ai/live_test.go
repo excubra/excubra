@@ -516,14 +516,14 @@ func TestWhatWasSaidBeforeItGotWorseIsTold(t *testing.T) {
 	ctx := t.Context()
 	fnd := store.Finding{ID: "fnd_w", TenantID: "ten_a", SiteID: "site_a", DeviceID: f.dev["site_a"].ID, ConnectorID: "signal", Rule: "signal.fgt_vpn_fail", Key: "198.51.100.7", Severity: "medium"}
 	must(t, f.st.UpsertFinding(ctx, fnd, f.now))
-	must(t, f.st.SetAck(ctx, store.Ack{Kind: "finding", TargetID: "fnd_w", Since: f.now, Actor: "u", At: f.now, Note: "Frau Muster hat ihr Kennwort vergessen"}))
-	must(t, f.st.Audit(ctx, f.now, "u", "ack", "finding/fnd_w", "Frau Muster hat ihr Kennwort vergessen"))
+	must(t, f.st.SetAck(ctx, store.Ack{Kind: "finding", TargetID: "fnd_w", Since: f.now, Actor: "u", At: f.now, Note: "Frau Muster hat ihr Passwort vergessen"}))
+	must(t, f.st.Audit(ctx, f.now, "u", "ack", "finding/fnd_w", "Frau Muster hat ihr Passwort vergessen"))
 	f.now = f.now.Add(10 * time.Minute)
 	fnd.Severity = "high"
 	must(t, f.st.UpsertFinding(ctx, fnd, f.now))
 	f.pass(0)
 	f.pass(2 * time.Minute)
-	if got := f.asked[0].Judge[0]; got.Acked != "" || got.Explained != "2026-12-01 03:00:00: Frau Muster hat ihr Kennwort vergessen (danach wurde das Signal stärker)" {
+	if got := f.asked[0].Judge[0]; got.Acked != "" || got.Explained != "2026-12-01 03:00:00: Frau Muster hat ihr Passwort vergessen (danach wurde das Signal stärker)" {
 		t.Fatalf("%+v", got)
 	}
 }

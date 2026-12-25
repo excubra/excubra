@@ -249,7 +249,7 @@ func TestMailRefused(t *testing.T) {
 		want   string
 	}{
 		"no encryption": {&office{plain: true, auth: "PLAIN"}, false, "Der Mailserver bietet keine Verschlüsselung an, darum geht nichts an ihn"},
-		"no login":      {&office{auth: "GSSAPI"}, false, "Der Mailserver bietet keine Anmeldung mit Benutzer und Kennwort an"},
+		"no login":      {&office{auth: "GSSAPI"}, false, "Der Mailserver bietet keine Anmeldung mit Benutzer und Passwort an"},
 		"certificate":   {&office{auth: "PLAIN"}, true, "Das Zertifikat des Servers gilt nicht"},
 		"login refused": {&office{auth: "PLAIN", refuse: "AUTH"}, false, "Der Server lehnt ab: 550"},
 		"refused later": {&office{auth: "PLAIN", refuse: "RCPT"}, false, "Der Server lehnt ab: 550"},

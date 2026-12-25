@@ -207,7 +207,7 @@ var kindOptions = []kindOption{
 	// device in the clear, and says so here (ADR-0039 §3).
 	{Kind: wire.ConnectorSNMP, Label: "SNMP", Fields: []string{"user", "auth_password", "priv_password"}, Modes: []kindMode{
 		{ID: "v3", Label: "SNMP v3, verschlüsselt", Hint: "Für NAS, USV, Drucker und Switch. Auf dem Gerät SNMP v3 einschalten und einen Benutzer »ex0« anlegen, der nur lesen darf: Anmeldung mit SHA, Verschlüsselung mit AES.",
-			Why:    "Synology: Systemsteuerung → Terminal & SNMP → SNMP. QNAP: Systemsteuerung → Netzwerk- und Dateiservices → SNMP. APC: Configuration → Network → SNMPv3, dort Benutzer und Zugriff. Zwei verschiedene Kennwörter mit mindestens 12 Zeichen nehmen und, wo es geht, nur die Adresse der Box zulassen. EX0 liest nur, es kennt keinen Befehl zum Ändern.",
+			Why:    "Synology: Systemsteuerung → Terminal & SNMP → SNMP. QNAP: Systemsteuerung → Netzwerk- und Dateiservices → SNMP. APC: Configuration → Network → SNMPv3, dort Benutzer und Zugriff. Zwei verschiedene Passwörter mit mindestens 12 Zeichen nehmen und, wo es geht, nur die Adresse der Box zulassen. EX0 liest nur, es kennt keinen Befehl zum Ändern.",
 			Fields: []string{"user", "auth_password", "priv_password"}},
 		{ID: "v2c", Label: "SNMP v2c, unverschlüsselt", Hint: "Nur für Geräte, die v3 mit AES nicht können. Die Community geht im Klartext durchs Netz: eine eigene vergeben, nicht »public«, und nur zum Lesen.",
 			Why:    "Wer im Netz mitliest, kennt danach die Community und kann das Gerät selbst auslesen. Wo es geht, auf dem Gerät nur die Adresse der Box zulassen.",

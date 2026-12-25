@@ -37,7 +37,7 @@ func address(raw string) (*url.URL, error) {
 	case err != nil || u.Hostname() == "" || len(raw) > 500 || (u.Scheme != "https" && u.Scheme != "http"):
 		return nil, Refused("Die Adresse beginnt mit https:// und nennt einen Server.")
 	case u.User != nil:
-		return nil, Refused("In die Adresse gehört kein Kennwort.")
+		return nil, Refused("In die Adresse gehört kein Passwort.")
 	case u.Fragment != "":
 		return nil, Refused("Die Adresse endet vor dem #.")
 	}

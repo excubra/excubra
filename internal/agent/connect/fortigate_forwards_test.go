@@ -26,7 +26,7 @@ func named(names ...string) []row {
 
 func vip(name, ext, extPort, in, inPort string, more ...row) row {
 	v := row{"name": name, "status": "enable", "type": "static-nat", "extip": ext, "extintf": "wan1", "protocol": "tcp",
-		"portforward": "disable", "extport": "0-65535", "mappedport": "0-65535", "mappedip": []row{{"range": in, "q_origin_key": in}}, "comment": "Kennwort Muster-Geheim", "realservers": []row{}}
+		"portforward": "disable", "extport": "0-65535", "mappedport": "0-65535", "mappedip": []row{{"range": in, "q_origin_key": in}}, "comment": "Passwort Muster-Geheim", "realservers": []row{}}
 	if extPort != "" {
 		v["portforward"], v["extport"], v["mappedport"] = "enable", extPort, inPort
 	}
@@ -40,7 +40,7 @@ func vip(name, ext, extPort, in, inPort string, more ...row) row {
 
 func policy(id int, name string, dst []row, more ...row) row {
 	p := row{"policyid": id, "name": name, "status": "enable", "action": "accept", "srcintf": named("wan1"), "dstintf": named("internal"), "srcaddr": named("all"), "dstaddr": dst,
-		"service": named("ALL"), "schedule": "always", "nat": "disable", "users": []row{}, "groups": []row{}, "comments": "Kennwort Muster-Geheim"}
+		"service": named("ALL"), "schedule": "always", "nat": "disable", "users": []row{}, "groups": []row{}, "comments": "Passwort Muster-Geheim"}
 	for _, m := range more {
 		for k, x := range m {
 			p[k] = x

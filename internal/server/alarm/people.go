@@ -200,9 +200,9 @@ func (s *Service) SaveMailServer(ctx context.Context, m MailServer, password str
 		password = "" // nothing to log in with: a stored password goes
 	case password != "":
 	case old.Password == "":
-		return Refused("Zum Benutzer gehört ein Kennwort.")
+		return Refused("Zum Benutzer gehört ein Passwort.")
 	case old.Host != m.Host || old.User != m.User:
-		return Refused("Das hinterlegte Kennwort gehört zum bisherigen Server und Benutzer. Bitte neu eingeben.")
+		return Refused("Das hinterlegte Passwort gehört zum bisherigen Server und Benutzer. Bitte neu eingeben.")
 	default:
 		password = old.Password
 	}
