@@ -66,6 +66,7 @@ type Job struct {
 	Kind    string       `json:"kind"`
 	Since   time.Time    `json:"since"`
 	Step    string       `json:"step,omitempty"`    // for people
+	Screen  bool         `json:"screen,omitempty"`  // see Result
 	Netbird *netbirdStep `json:"netbird,omitempty"` // how far an update of NetBird is, to end it after a power cut
 }
 
@@ -76,6 +77,7 @@ type Result struct {
 	OK     bool      `json:"ok"`
 	Detail string    `json:"detail"` // a sentence for people
 	At     time.Time `json:"at"`
+	Screen bool      `json:"screen,omitempty"` // asked for there, not by the agent
 }
 
 // How much of the past is kept: enough that no request runs twice.

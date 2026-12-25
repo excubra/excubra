@@ -30,11 +30,13 @@ const (
 type term struct {
 	keys chan rune
 	out  io.Writer
+	now  func() time.Time
+	last time.Time // the last key
 }
 
 // newTerm reads the keyboard in the background until it is gone.
 func newTerm(in io.Reader, out io.Writer) *term {
-	t := &term{keys: make(chan rune, 4096), out: out}
+	t := &term{keys: make(chan rune, 4096), out: out, now: time.Now, last: time.Now()}
 	go func() {
 		defer close(t.keys)
 		br := bufio.NewReader(in)
@@ -68,6 +70,7 @@ func (t *term) key(wait time.Duration) rune {
 		if !ok {
 			return keyEOF
 		}
+		t.last = t.now()
 		if c == '\n' {
 			return keyRet
 		}

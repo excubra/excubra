@@ -2,15 +2,14 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/excubra/excubra/internal/agent/osinfo"
-	"github.com/excubra/excubra/internal/pin"
 	"github.com/excubra/excubra/internal/version"
 )
 
@@ -52,20 +51,24 @@ func TestTheBoxSaysHowItIs(t *testing.T) {
 		t.Fatalf("the screen:\n%s", s)
 	}
 
-	// the server's day, for the PIN of the menu; the clock of the box may say what it likes
+	// the server's clock, for the PIN of the menu; the box's may say what it likes
 	now = now.AddDate(0, 0, -30)
 	a.heartbeat(ctx)
 	a.heartbeat(ctx)
-	if b, _ := os.ReadFile(filepath.Join(a.screenDir, screenFile)); !strings.Contains(string(b), fmt.Sprintf("\nday %d\n", pin.Day(time.Now()))) {
-		t.Fatalf("no day of the server:\n%s", b)
+	b, err := os.ReadFile(filepath.Join(a.screenDir, screenFile))
+	must(t, err)
+	_, rest, _ := strings.Cut(string(b), "\nclock ")
+	word, _, _ := strings.Cut(rest, "\n")
+	if s, _ := strconv.ParseInt(word, 10, 64); time.Since(time.Unix(s, 0)).Abs() > time.Minute {
+		t.Fatalf("the server's clock is not in it:\n%s", b)
 	}
 	now = now.AddDate(0, 0, 30)
 	a.heartbeat(ctx)
 
 	w.srv.Close()
 	a.heartbeat(ctx)
-	if b, _ := os.ReadFile(filepath.Join(a.screenDir, screenFile)); strings.Contains(string(b), "\nday ") {
-		t.Fatalf("a day of the server without the server:\n%s", b)
+	if b, _ := os.ReadFile(filepath.Join(a.screenDir, screenFile)); strings.Contains(string(b), "\nclock ") {
+		t.Fatalf("a clock of the server without the server:\n%s", b)
 	}
 	if s := loginScreen(t, dir); !strings.Contains(s, "server      NO CONTACT since "+now.Local().Format("2006-01-02 15:04")+"\n") {
 		t.Fatalf("the screen:\n%s", s)

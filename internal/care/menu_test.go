@@ -105,6 +105,9 @@ func (b *fakeBox) sit(screen bool) *person {
 	p.m = newMenu(b.r, newTerm(r, p), screen)
 	p.m.replaced = func() bool { return false }
 	p.m.unlocked = !screen
+	if b.idle > 0 {
+		p.m.idle = b.idle
+	}
 	exec := b.r.Exec
 	b.r.Exec = func(ctx context.Context, name string, args ...string) (string, error) {
 		if name == "systemctl" && args[0] == "start" {

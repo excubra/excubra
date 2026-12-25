@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/excubra/excubra/internal/pin"
 	"github.com/excubra/excubra/internal/version"
 	"github.com/excubra/excubra/internal/wire"
 )
@@ -61,7 +60,7 @@ func (a *Agent) leaveForScreen(hb *wire.Heartbeat, err error) {
 		line("contact", "%s", a.lastContact.Local().Format("2006-01-02_15:04"))
 	}
 	if c := a.clock.Load(); err == nil && c != nil {
-		line("day", "%d", pin.Day(c.server.Add(now.Sub(c.local)))) // the server's, for the PIN (ADR-0043 §5)
+		line("clock", "%d", c.server.Add(now.Sub(c.local)).Unix()) // the server's, for the PIN (ADR-0043 §5)
 	}
 	line("customer", "%s", hb.Netbird.Status)
 	if hb.NetbirdOperator != nil {

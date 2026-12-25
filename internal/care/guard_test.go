@@ -25,8 +25,11 @@ func code(t *testing.T, secret string, at time.Time) string {
 	return c
 }
 
-func (b *fakeBox) serverDay(at time.Time) string {
-	return "server ok\nday " + strconv.FormatInt(pin.Day(at), 10)
+// serverSays is a heartbeat that got through: what the agent leaves then.
+func (b *fakeBox) serverSays(clock time.Time) {
+	b.t.Helper()
+	b.agentSays("server ok", "clock "+strconv.FormatInt(clock.Unix(), 10))
+	must(b.t, noteClock(b.r.P, b.r.Now()))
 }
 
 func (p *person) opens() {
@@ -60,8 +63,7 @@ func TestAnOldPINStaysOld(t *testing.T) {
 	b := enrolled(t)
 	old, then := b.now, b.now.AddDate(0, 0, 40)
 	b.now = then
-	b.agentSays(b.serverDay(then))
-	must(t, noteDay(b.r.P, then))
+	b.serverSays(then)
 	if ok, _, _ := tryPIN(b.r.P, code(t, secret, then), then); !ok {
 		t.Fatal("today's PIN")
 	}
@@ -81,37 +83,42 @@ func TestAnOldPINStaysOld(t *testing.T) {
 func TestThePINGoesByTheServersDay(t *testing.T) {
 	b := enrolled(t)
 	real := b.now
-	day := func(now time.Time) int64 { return pin.Day(pinTime(b.r.P, now)) }
-	if day(real) != pin.Day(real) {
+	day := func(now time.Time) int64 { return pin.Day(pinTime(b.r.P, now)) - pin.Day(real) }
+	if day(real) != 0 {
 		t.Fatal("without a word of the server the box goes by its clock")
 	}
-	b.agentSays(b.serverDay(real))
-	must(t, noteDay(b.r.P, real))
+	b.serverSays(real)
 	for name, c := range map[string]struct {
 		now  time.Time
 		want int64
 	}{
-		"the same day":               {real, pin.Day(real)},
-		"a day later, no connection": {real.AddDate(0, 0, 1), pin.Day(real) + 1},
-		"a week, no connection":      {real.AddDate(0, 0, 7), pin.Day(real) + 7},
-		"the clock behind":           {real.AddDate(-1, 0, 0), pin.Day(real)},
+		"the same day":               {real, 0},
+		"a day later, no connection": {real.AddDate(0, 0, 1), 1},
+		"a week, no connection":      {real.AddDate(0, 0, 7), 7},
+		"the clock set back":         {real.AddDate(-1, 0, 0), 0},
 	} {
 		if got := day(c.now); got != c.want {
 			t.Errorf("%s: %d, want %d", name, got, c.want)
 		}
 	}
-	// a clock that runs ahead while the server answers
-	b.now = real.AddDate(0, 0, 7)
-	b.agentSays(b.serverDay(real))
-	if got := day(b.now); got != pin.Day(real) {
-		t.Errorf("ahead of the server: %d, want %d", got, pin.Day(real))
+	// a clock that runs three days ahead: it is known by how much, also without a connection
+	b.now = real.AddDate(0, 0, 3)
+	b.serverSays(real)
+	for ahead, want := range map[int]int64{3: 0, 4: 1, 10: 7, 0: 0, -300: 0} { // 0 and less: somebody has set it right, or back
+		if got := day(real.AddDate(0, 0, ahead)); got != want {
+			t.Errorf("the clock is ahead and says day %d: %d, want %d", ahead, got, want)
+		}
+	}
+	if ok, _, err := tryPIN(b.r.P, code(t, secret, real), b.now); !ok || err != nil {
+		t.Fatalf("today's PIN on a box whose clock is ahead: %v", err)
 	}
 	// nonsense is not kept
-	for _, s := range []string{"day 0", "day 99999999", "day x"} {
+	was := readLock(b.r.P)
+	for _, s := range []string{"clock 0", "clock 99999999999", "clock x", "day 1"} {
 		b.agentSays("server ok", s)
-		must(t, noteDay(b.r.P, b.now))
-		if readLock(b.r.P).Day != pin.Day(real) {
-			t.Errorf("%q was kept", s)
+		must(t, noteClock(b.r.P, b.now))
+		if l := readLock(b.r.P); l != was {
+			t.Errorf("%q was kept: %+v", s, l)
 		}
 	}
 }
@@ -143,6 +150,53 @@ func TestAJobDoesNotKeepTheMenuOpen(t *testing.T) {
 	p.sees("alles ist aktuell")
 	b.later(menuIdle + time.Minute)
 	p.sees("Enter: Menü")
+}
+
+// The time without a key counts over all pages together.
+func TestAPageInsideDoesNotKeepTheMenuOpen(t *testing.T) {
+	b := enrolled(t)
+	b.r.Now, b.idle = time.Now, 400*time.Millisecond
+	must(t, change(b.r.P, func(*State) {}))
+	p := b.sit(true)
+	p.opens()
+	p.types("4")
+	p.sees("eintippen")
+	p.types("t")
+	p.sees("Der ganze öffentliche Schlüssel")
+	begun := time.Now()
+	p.sees("Enter: Menü")
+	if d := time.Since(begun); d > 700*time.Millisecond {
+		t.Fatalf("back at the start after %v", d)
+	}
+}
+
+// Somebody who worked on a page inside for a while is not thrown out when leaving it.
+func TestWhoWorksInsideStaysInside(t *testing.T) {
+	b := enrolled(t)
+	p := b.sit(true)
+	p.opens()
+	p.types("4")
+	p.sees("eintippen")
+	b.later(menuIdle - time.Minute)
+	p.types("x")
+	time.Sleep(50 * time.Millisecond)
+	b.later(menuIdle - time.Minute)
+	p.types("\x1b")
+	p.sees("5  Neu anmelden")
+	time.Sleep(menuEvery + 200*time.Millisecond)
+	p.sees("5  Neu anmelden")
+}
+
+// A job that hangs does not take the restart away.
+func TestARestartWhileAJobRuns(t *testing.T) {
+	b := enrolled(t)
+	must(t, change(b.r.P, func(s *State) { s.Job = &Job{ID: "task_x", Kind: wire.TaskOSUpdate, Since: b.now} }))
+	p := b.sit(true)
+	p.opens()
+	p.types("3")
+	p.sees("Es läuft noch: Linux aktualisieren.")
+	p.types("j")
+	p.sees("Die Box startet neu …")
 }
 
 // A job that never begins does not keep the menu waiting.
@@ -248,12 +302,50 @@ func TestAFullDiskDoesNotRunItTwice(t *testing.T) {
 	}
 }
 
+// The right PIN opens the menu of a box whose disk is full: that is when somebody comes.
+func TestAFullDiskDoesNotLockTheMenu(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes anyway")
+	}
+	b := enrolled(t)
+	must(t, os.Chmod(b.r.P.State, 0o500))               //nolint:gosec // stands for a disk that is full
+	defer func() { _ = os.Chmod(b.r.P.State, 0o755) }() //nolint:gosec // for the cleaning up
+	if ok, _, err := tryPIN(b.r.P, b.today(), b.now); !ok || err != nil {
+		t.Fatalf("the right one: %v", err)
+	}
+	if ok, _, err := tryPIN(b.r.P, "00000000", b.now); ok || err == nil {
+		t.Fatal("a wrong one that nobody counts")
+	}
+}
+
+// NetBird is on and connected, then the result cannot be written: the next start says what
+// is true and does not look for a way back.
+func TestANetbirdUpdateThatWorkedStaysOne(t *testing.T) {
+	b := newFakeBox(t)
+	must(t, os.MkdirAll(b.r.P.packageDir(), 0o755))
+	must(t, os.MkdirAll(b.r.P.Run, 0o755))
+	must(t, change(b.r.P, func(s *State) {
+		s.Version = "x"
+		s.Job = &Job{ID: "task_n", Kind: wire.TaskNetbirdUpdate, Since: b.now, Netbird: &netbirdStep{From: "0.70.0", To: NetbirdVersion, Phase: phaseDone}}
+	}))
+	if r := b.result(b.run(), "task_n"); !r.OK || r.Detail != "NetBird 0.70.0 → "+NetbirdVersion+"." {
+		t.Fatalf("%+v", r)
+	}
+	if _, err := os.Stat(b.r.P.packageDir()); err == nil {
+		t.Fatal("the packages are still there")
+	}
+}
+
 // Many requests do not make an old one run again, or the same job without a pause.
 func TestManyRequestsDoNotBringAJobBack(t *testing.T) {
 	b := newFakeBox(t)
 	b.say["apt-get"] = says("0 upgraded, 0 newly installed")
 	b.ask(Request{"task_a", wire.TaskOSUpdate})
 	b.run()
+	must(t, WriteRequests(b.r.P.screenAsks(), []Request{{"screen_1", wire.TaskOSUpdate}}))
+	must(t, change(b.r.P, func(s *State) {
+		s.Done = append(s.Done, Result{ID: "screen_1", Kind: wire.TaskOSUpdate, Detail: "asked for at the screen", At: b.now, Screen: true})
+	}))
 	for i := range 2 * keepResults / wire.MaxTasks {
 		var rs []Request
 		for j := range wire.MaxTasks {
@@ -263,6 +355,10 @@ func TestManyRequestsDoNotBringAJobBack(t *testing.T) {
 		b.run()
 	}
 	b.ask(Request{"task_a", wire.TaskOSUpdate})
+	// the line of the screen stays in its file; that one ran, and does not again
+	if r := b.result(b.run(), "screen_1"); r.OK || r.Detail != "asked for at the screen" {
+		t.Fatalf("%+v", r)
+	}
 	if r := b.result(b.run(), "task_a"); !strings.Contains(r.Detail, "gerade erst") || b.called("--with-new-pkgs upgrade") != 1 {
 		t.Fatalf("%+v, ran %d times", r, b.called("--with-new-pkgs upgrade"))
 	}
@@ -285,6 +381,31 @@ func TestWhatMattersIsNotPushedOut(t *testing.T) {
 	now, _ := ReadState(b.r.P.stateFile())
 	if len(now.Actions) != keepActions-50+1 || now.Actions[0].ID != s.Actions[50].ID {
 		t.Fatalf("%d actions left", len(now.Actions))
+	}
+}
+
+// When nothing else is left to let go of, no key is changed until the server knows of the
+// others.
+func TestNoKeyIsChangedUnseen(t *testing.T) {
+	b := enrolled(t)
+	for i := range keepActions {
+		Tell(b.r.P, wire.CareKeyAdded, "SHA256:"+strconv.Itoa(i), b.now)
+	}
+	p := b.sit(false)
+	p.sees("Techniker-Schlüssel")
+	p.types("4")
+	p.sees("löschen")
+	p.types("l")
+	p.sees("Welcher soll weg?")
+	p.types("1\r")
+	p.sees("Danach kommt niemand mehr")
+	p.types("j")
+	p.sees("von denen EX0 noch nichts weiß")
+	if ks, _ := technicians(b.r.P.SSHKeys); len(ks) != 1 {
+		t.Fatal("deleted, and nobody will know")
+	}
+	if s, _ := ReadState(b.r.P.stateFile()); s.Actions[0].Detail != "SHA256:0" {
+		t.Fatalf("pushed out: %+v", s.Actions[0])
 	}
 }
 

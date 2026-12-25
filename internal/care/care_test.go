@@ -30,6 +30,7 @@ type fakeBox struct {
 	r     *Runner
 	mu    sync.Mutex // the menu runs beside the test
 	now   time.Time
+	idle  time.Duration // for the menu, 0: as it is
 	calls []string
 	// answers by the start of the command line; the longest one that fits wins
 	say map[string]func(args string) (string, error)

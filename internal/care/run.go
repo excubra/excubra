@@ -30,6 +30,7 @@ const spacing = 10 * time.Minute
 const (
 	writeTries = 10
 	writePause = 10 * time.Second
+	resumeTime = 30 * time.Minute // for the tidying up after an interrupted job
 )
 
 // Runner does the jobs, one after the other. Only one runs on a box.
@@ -44,6 +45,8 @@ type Runner struct {
 	Replaced func() error
 	// Wait is for the pauses while NetBird connects.
 	Wait func(ctx context.Context, d time.Duration)
+
+	spent bool // the packages of NetBird are not needed any more, once the result is written
 }
 
 // New returns a runner for this machine.
@@ -94,9 +97,7 @@ func change(p Paths, f func(*State)) error {
 	_, err := locked(filepath.Join(p.State, "state.lock"), true, func() error {
 		s, _ := ReadState(p.stateFile())
 		f(&s)
-		if n := len(s.Done) - keepResults; n > 0 {
-			s.Done = append([]Result(nil), s.Done[n:]...)
-		}
+		s.Done = lastOf(s.Done)
 		s.Actions = queue(p, s.Actions)
 		b, err := json.MarshalIndent(s, "", " ")
 		if err != nil {
@@ -116,13 +117,40 @@ func queue(p Paths, as []wire.CareAction) []wire.CareAction {
 			as = slices.Clone(as[i:]) // that one stays: the agent goes on after it
 		}
 	}
-	for over := len(as) - keepActions; over > 0; over-- {
-		i := slices.IndexFunc(as, func(a wire.CareAction) bool {
-			return a.Kind == wire.CareUnlocked || a.Kind == wire.CareWrongPIN || a.Kind == wire.CareAsked
-		})
-		as = slices.Delete(slices.Clone(as), max(i, 0), max(i, 0)+1)
+	for len(as) > keepActions {
+		i := slices.IndexFunc(as, dispensable)
+		if i < 0 {
+			break // the menu takes no more of these (menu.noted)
+		}
+		as = slices.Delete(slices.Clone(as), i, i+1)
 	}
 	return as
+}
+
+// dispensable is what changed nothing on the box.
+func dispensable(a wire.CareAction) bool {
+	return a.Kind != wire.CareKeyAdded && a.Kind != wire.CareKeyRemoved && a.Kind != wire.CareEnrolled
+}
+
+// lastOf keeps the last results of the agent's requests and of the screen's. Each on its
+// own: many of the one do not push out one of the other, which would then run again.
+func lastOf(rs []Result) []Result {
+	for _, screen := range []bool{false, true} {
+		n := -keepResults
+		for _, r := range rs {
+			if r.Screen == screen {
+				n++
+			}
+		}
+		rs = slices.DeleteFunc(slices.Clone(rs), func(r Result) bool {
+			if r.Screen != screen || n <= 0 {
+				return false
+			}
+			n--
+			return true
+		})
+	}
+	return rs
 }
 
 // Tell notes what somebody did at the screen. The agent brings it to the server.
@@ -214,7 +242,7 @@ func (r *Runner) do(ctx context.Context, q Request, fromScreen bool) error {
 		}
 	}
 	if err := change(r.P, func(s *State) {
-		s.Job = &Job{ID: q.ID, Kind: q.Kind, Since: now}
+		s.Job = &Job{ID: q.ID, Kind: q.Kind, Since: now, Screen: fromScreen}
 		if s.Started == nil {
 			s.Started = map[string]time.Time{}
 		}
@@ -235,14 +263,21 @@ func (r *Runner) do(ctx context.Context, q Request, fromScreen bool) error {
 	if err != nil {
 		detail = err.Error()
 	}
-	return r.end(q, err == nil, detail)
+	return r.end(q, fromScreen, err == nil, detail)
 }
 
 // end writes the result down.
-func (r *Runner) end(q Request, ok bool, detail string) error {
+func (r *Runner) end(q Request, fromScreen, ok bool, detail string) error {
 	r.Log.Info("care: done", "kind", q.Kind, "ok", ok, "detail", detail)
-	res := Result{ID: q.ID, Kind: q.Kind, OK: ok, Detail: detail, At: r.Now().UTC()}
-	return r.write(func(s *State) { s.Job, s.Done = nil, append(s.Done, res) })
+	res := Result{ID: q.ID, Kind: q.Kind, OK: ok, Detail: detail, At: r.Now().UTC(), Screen: fromScreen}
+	if err := r.write(func(s *State) { s.Job, s.Done = nil, append(s.Done, res) }); err != nil {
+		return err
+	}
+	if r.spent {
+		r.spent = false
+		_ = os.RemoveAll(r.P.packageDir())
+	}
+	return nil
 }
 
 // write changes the state and tries for a while when that fails: a disk the update filled
@@ -277,7 +312,12 @@ func (r *Runner) resume(ctx context.Context) error {
 	}
 	r.Log.Warn("care: a job was interrupted", "kind", j.Kind, "id", j.ID, "since", j.Since)
 	q := Request{ID: j.ID, Kind: j.Kind}
+	// What hung once hangs again: it gets its time, then the box is free for something else.
+	ctx, cancel := context.WithTimeout(ctx, resumeTime)
+	defer cancel()
 	if j.Kind != wire.TaskReboot {
+		ctx, cancel := context.WithTimeout(ctx, resumeTime/2)
+		defer cancel()
 		if out, err := r.Exec(ctx, "dpkg", "--configure", "-a"); err != nil {
 			r.Log.Error("care: dpkg", "err", err, "said", lastLine(out))
 		}
@@ -287,9 +327,9 @@ func (r *Runner) resume(ctx context.Context) error {
 		if err != nil {
 			detail = err.Error()
 		}
-		return r.end(q, err == nil, detail)
+		return r.end(q, j.Screen, err == nil, detail)
 	}
-	return r.end(q, false, "Unterbrochen, zum Beispiel durch einen Stromausfall. Bitte noch einmal starten.")
+	return r.end(q, j.Screen, false, "Unterbrochen, zum Beispiel durch einen Stromausfall. Bitte noch einmal starten.")
 }
 
 // ---- the machine ---------------------------------------------------------------------

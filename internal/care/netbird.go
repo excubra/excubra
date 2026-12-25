@@ -40,6 +40,7 @@ const (
 	phaseReady = "ready" // both packages are here, nothing is changed
 	phaseNew   = "new"   // the new one is going on
 	phaseBack  = "back"  // the old one is going back on
+	phaseDone  = "done"  // the new one is on and connected, only the result is missing
 )
 
 type netbirdStep struct {
@@ -104,10 +105,18 @@ func (r *Runner) netbirdUpdate(ctx context.Context) (string, error) {
 		why = r.settled(ctx, st)
 	}
 	if why == nil {
-		r.dropPackages()
-		return "NetBird " + st.From + " → " + st.To + ".", nil
+		// The packages stay until the result is written. If not even this note can be, the
+		// next start goes back, and says so.
+		st.Phase = phaseDone
+		_ = r.mark(st, "")
+		return r.netbirdDone(st), nil
 	}
 	return r.goBack(ctx, st, why.Error())
+}
+
+func (r *Runner) netbirdDone(st netbirdStep) string {
+	r.spent = true
+	return "NetBird " + st.From + " → " + st.To + "."
 }
 
 // finishNetbird ends an update a power cut interrupted. Whether the new version would have
@@ -115,6 +124,9 @@ func (r *Runner) netbirdUpdate(ctx context.Context) (string, error) {
 func (r *Runner) finishNetbird(ctx context.Context, st netbirdStep) (string, error) {
 	if st.Phase == phaseReady {
 		return "", sentence("Unterbrochen, bevor etwas geändert war. NetBird ist auf " + st.From + ".")
+	}
+	if st.Phase == phaseDone {
+		return r.netbirdDone(st), nil
 	}
 	return r.goBack(ctx, st, "Das Update wurde unterbrochen")
 }
@@ -131,7 +143,7 @@ func (r *Runner) goBack(ctx context.Context, st netbirdStep, why string) (string
 	if err := r.settled(ctx, st); err != nil {
 		return "", sentence(fmt.Sprintf("%s. Zurück auf %s, aber: %s. Bitte jetzt ansehen.", why, st.From, strings.TrimSuffix(err.Error(), ".")))
 	}
-	r.dropPackages()
+	r.spent = true
 	return "", sentence(fmt.Sprintf("%s. Zurück auf %s, alles ist verbunden wie vorher.", why, st.From))
 }
 
@@ -169,8 +181,6 @@ func (r *Runner) packageFile(v string) string {
 	}
 	return m[0]
 }
-
-func (r *Runner) dropPackages() { _ = os.RemoveAll(r.P.packageDir()) }
 
 // put installs one of the two packages and restarts the technicians' client. The
 // customer's is restarted by the package itself.

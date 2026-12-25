@@ -81,6 +81,8 @@ func RunMenu(p Paths, screen bool, log *slog.Logger) error {
 
 func newMenu(r *Runner, t *term, screen bool) *menu {
 	m := &menu{r: r, t: t, screen: screen, idle: menuIdle, note: noteFor}
+	t.now = func() time.Time { return r.Now() }
+	t.last = r.Now()
 	m.pipe = func(ctx context.Context, in, name string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // names and arguments are this package's
 		cmd.Stdin = strings.NewReader(in)
@@ -124,7 +126,7 @@ func (m *menu) state() []string {
 func (m *menu) home() {
 	for {
 		m.unlocked = false
-		if err := noteDay(m.r.P, m.r.Now()); err != nil {
+		if err := noteClock(m.r.P, m.r.Now()); err != nil {
 			m.r.Log.Error("care: the day of the PIN", "err", err)
 		}
 		m.t.paint(append(append(m.head("Zustand"), m.state()...), "", dim+"Enter: Menü"))
@@ -217,8 +219,7 @@ func (m *menu) main() {
 	m.box = m.r.machine(ctx).Container == ""
 	m.readNetbird(ctx)
 	m.last, m.asked = Result{}, ""
-	touched := m.r.Now() // the last key
-	shown := touched     // or the last news
+	shown := m.r.Now() // the last key here, or the last news
 	for {
 		st, _ := ReadState(m.r.P.stateFile())
 		if m.asked != "" {
@@ -229,20 +230,20 @@ func (m *menu) main() {
 				m.asked, m.last, shown = "", Result{ID: m.asked, Detail: "Das hat nicht angefangen. Bitte noch einmal versuchen."}, m.r.Now()
 			}
 		}
+		if m.gone() {
+			// Whoever waits for a job may go on looking. The next key needs the PIN again: it
+			// may be somebody else's.
+			m.unlocked = !m.screen
+			if m.asked == "" && m.r.Now().Sub(shown) >= m.idle {
+				return
+			}
+		}
 		m.t.paint(m.menuLines(st))
 		c := m.t.key(menuEvery)
 		if c == keyNo {
-			// Whoever waits for a job may go on looking. The next key needs the PIN again: it
-			// may be somebody else's.
-			if m.r.Now().Sub(touched) > m.idle {
-				m.unlocked = !m.screen
-				if m.asked == "" && m.r.Now().Sub(shown) > m.idle {
-					return
-				}
-			}
 			continue
 		}
-		touched, shown = m.r.Now(), m.r.Now()
+		shown = m.r.Now()
 		busy := st.Job != nil || m.asked != ""
 		switch c {
 		case keyEOF, keyEsc, '0', 'q':
@@ -256,8 +257,8 @@ func (m *menu) main() {
 				m.ask(ctx, wire.TaskNetbirdUpdate)
 			}
 		case '3':
-			if m.box && !busy && m.unlock() {
-				m.restart(ctx)
+			if m.box && m.unlock() {
+				m.restart(ctx, st.Job)
 			}
 		case '4':
 			if m.unlock() {
@@ -273,6 +274,9 @@ func (m *menu) main() {
 		}
 	}
 }
+
+// gone says that nobody pressed a key for a while, on whatever page.
+func (m *menu) gone() bool { return m.r.Now().Sub(m.t.last) >= m.idle }
 
 func (m *menu) menuLines(st State) []string {
 	a := readAgent(m.r.P.AgentSays)
@@ -373,8 +377,12 @@ func (m *menu) ask(ctx context.Context, kind string) {
 	Tell(p, wire.CareAsked, kind, m.r.Now())
 }
 
-func (m *menu) restart(ctx context.Context) {
-	if !m.yes("Neu starten", "Die Box startet sofort neu. Das dauert ein bis zwei Minuten.") {
+func (m *menu) restart(ctx context.Context, job *Job) {
+	text := "Die Box startet sofort neu. Das dauert ein bis zwei Minuten."
+	if job != nil { // TimeoutStopSec= in excubra-care.service
+		text = "Es läuft noch: " + jobName(job.Kind) + ". Die Box wartet damit höchstens 15 Minuten und startet dann neu."
+	}
+	if !m.yes("Neu starten", text) {
 		return
 	}
 	Tell(m.r.P, wire.CareRestart, "", m.r.Now())
@@ -390,7 +398,7 @@ func (m *menu) restart(ctx context.Context) {
 
 func (m *menu) keys(ctx context.Context) {
 	const title = "Techniker-Schlüssel"
-	for {
+	for !m.gone() {
 		ks, err := technicians(m.r.P.SSHKeys)
 		if err != nil {
 			m.say(title, err.Error(), false)
@@ -445,6 +453,9 @@ func (m *menu) keys(ctx context.Context) {
 			if !m.yes("Schlüssel löschen", text) {
 				continue
 			}
+			if !m.noted(title) {
+				continue
+			}
 			if err := removeKey(m.r.P.SSHKeys, ks[i]); err != nil {
 				m.say(title, err.Error(), false)
 				continue
@@ -457,6 +468,9 @@ func (m *menu) keys(ctx context.Context) {
 
 func (m *menu) addKey(k sshKey) {
 	const title = "Techniker-Schlüssel"
+	if !m.noted(title) {
+		return
+	}
 	added, err := addKey(m.r.P.SSHKeys, k)
 	switch {
 	case err != nil:
@@ -467,6 +481,23 @@ func (m *menu) addKey(k sshKey) {
 		Tell(m.r.P, wire.CareKeyAdded, k.says(), m.r.Now())
 		m.say(title, "Eingetragen: "+name(k), true)
 	}
+}
+
+// noted says whether there is room to write one more change of a key down. The server has
+// to learn of every one.
+func (m *menu) noted(title string) bool {
+	st, _ := ReadState(m.r.P.stateFile())
+	n := 0
+	for _, a := range st.Actions {
+		if !dispensable(a) {
+			n++
+		}
+	}
+	if n < keepActions {
+		return true
+	}
+	m.say(title, "Zu viele Änderungen, von denen EX0 noch nichts weiß. Erst muss die Box wieder verbunden sein.", false)
+	return false
 }
 
 func name(k sshKey) string {
