@@ -93,8 +93,8 @@ An einer Box mit Bildschirm steht, wie es ihr geht: Netz, Gateway, Server, VPN, 
 
 Die **PIN** dafür steht in der Konsole auf der Seite der Box unter **System → PIN**. Server und Box
 rechnen sie jeden Tag neu aus, sie gilt also auch ohne Internet. Der Tag wechselt um Mitternacht UTC,
-bei uns um 1 oder 2 Uhr. War die Box lange ohne Netz, nennt das Menü einen früheren Tag; die Konsole
-zeigt die PIN dazu unter **Anderer Tag**. Für kommende Tage gibt es keine. Nach fünf falschen Eingaben wartet das Menü, erst eine Minute, dann länger.
+bei uns um 1 oder 2 Uhr. Das Menü nennt den Tag, nach dem es geht. Ist es ein anderer als heute, zeigt
+die Konsole die PIN dazu unter **Anderer Tag**, für kommende Tage nur einem Admin. Nach fünf falschen Eingaben wartet das Menü, erst eine Minute, dann länger.
 
 Schlüssel tippt niemand gern ab: In eine Textdatei im obersten Ordner eines USB-Sticks damit, dann im
 Menü „vom USB-Stick lesen“. Die Box liest den Stick nur und führt nichts davon aus.

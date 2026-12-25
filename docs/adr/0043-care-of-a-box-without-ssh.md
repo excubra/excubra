@@ -46,7 +46,8 @@ of the agent's, `care.request`; `excubra-care.service` then runs `excubra care r
 - An id runs once. The helper's own directory `/var/lib/excubra-care` says what it is
   doing and has done; everybody on the box may read it, only root writes there. What a
   power cut interrupted is said to be interrupted, and a half-done NetBird update is
-  brought to an end or taken back. A result that cannot be written, on a full disk for
+  brought to an end or taken back; what hangs in that tidying up gets half an hour. A
+  result that cannot be written, on a full disk for
   one, does not make the job run again: the helper ends, systemd starts it a minute
   later, and it says "interrupted".
 - **The copy follows the releases.** After its own update the agent leaves the
@@ -72,9 +73,11 @@ whoever is root already, `ex0-menu` is the same menu without a PIN.
 - What somebody does at the screen goes into the server's audit log with the next
   heartbeat: which key (its fingerprint and name), which update, how often a PIN was
   wrong. The box keeps it until the server has written it down. Without a connection it
-  keeps 200, and lets go of "menu opened" before it lets go of a key.
+  keeps 200 and lets go of "menu opened" and the like. A key it never lets go of: when
+  nothing else is left, no key can be changed until the server knows of the others.
 - After five minutes without a key pressed the PIN is asked for again, also while a job
-  runs: whoever waits for it may go on looking.
+  runs: whoever waits for it may go on looking. A restart is possible during a job; the
+  box gives it a quarter of an hour to end.
 
 ### 4. NetBird with a way back
 
@@ -103,13 +106,13 @@ A box on which NetBird ran before EX0 is somebody else's network device ("guest"
   at midnight UTC.
 - The console shows it to a technician who asks for it, and writes down who did. No API,
   no session (MCP), no customer's page and no report contains it.
-- **A day that is over does not come back.** With every heartbeat the box learns the
-  server's day, and the menu never goes by an earlier one, whatever the firmware's clock
-  says. While the server answers, a clock that runs ahead does not count either. The menu
-  names the day it goes by, and the console computes the PIN of that day: a box that was
-  without a connection for a week has last week's.
-- The console gives no PIN for a day later than tomorrow. Nobody could take it back from
-  a technician who leaves.
+- **A day that is over does not come back.** With every heartbeat the box learns what the
+  server's clock says. It remembers the day and how far its own clock is off, so the PIN
+  goes by the right day also when the line is down, and never by one before the last
+  contact, whatever the firmware's clock says.
+- The menu names the day it goes by, and the console computes the PIN of that day.
+  Technicians get none later than tomorrow: nobody could take it back when one leaves. An
+  admin does, for the box whose clock is wrong in a way nobody thought of.
 - After five wrong ones the menu waits a minute, then two, four, up to fifteen, across
   restarts. That is less than a hundred tries a day at a hundred million PINs.
 - **Without a PIN** one can enroll a box that has no identity, or whose identity the
