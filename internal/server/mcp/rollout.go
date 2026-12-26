@@ -23,13 +23,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/overlay"
-	"github.com/excubra/excubra/internal/server/remote"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/server/watch"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/server/remote"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/watch"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Engine, Remote and Watcher are the parts of the running server the set-up

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/notsent"
+	"github.com/viico-labs/excubra/internal/server/notsent"
 )
 
 // The sign of life: as long as this server works, it calls an address every minute. An

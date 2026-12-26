@@ -4,8 +4,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/hours"
 )
 
 // Quiet times (ADR-0004, amendment of 2026-12-23): when a device is meant to run, and

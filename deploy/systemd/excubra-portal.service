@@ -3,7 +3,7 @@
 # /etc/excubra/portal.env, systemctl enable --now.
 [Unit]
 Description=EX0 customers' portal (excubra)
-Documentation=https://github.com/excubra/excubra
+Documentation=https://github.com/viico-labs/excubra
 After=network-online.target
 Wants=network-online.target
 

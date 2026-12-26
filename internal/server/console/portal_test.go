@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/portal"
+	"github.com/viico-labs/excubra/internal/server/portal"
 )
 
 // A customer gets into the portal once there is one; the link of an invitation is shown to

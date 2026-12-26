@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/reportmail"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/reportmail"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // seedReach adds who hears what (ADR-0029, ADR-0038): reports by mail in every state, a

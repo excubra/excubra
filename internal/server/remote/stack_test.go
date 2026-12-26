@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/overlay"
 )
 
 type settings map[string]string

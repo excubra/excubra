@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // between puts a function in front of the real ingest; it returns true when it dealt

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/paper"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/paper"
 )
 
 // Public is the report as the customer's portal gets it (ADR-0037): what ran and what did

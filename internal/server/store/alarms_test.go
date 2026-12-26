@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/hours"
 )
 
 func openProblems(t *testing.T, s *Store) map[string]bool {

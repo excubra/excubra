@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A guest is called unprotected only by a reading that is there, recent and whole.

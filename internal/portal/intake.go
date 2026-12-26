@@ -8,8 +8,8 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/report"
 )
 
 // skew is how far the clocks of both machines may be apart. The number of a message keeps

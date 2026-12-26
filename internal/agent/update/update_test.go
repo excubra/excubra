@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 type fixture struct {

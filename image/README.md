@@ -29,14 +29,14 @@ the container is in the command — nothing is appended by hand (ADR-0024).
 On a **Proxmox host** (creates and provisions the container):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/excubra/excubra/v0.20.0/image/ex0-box-pct.sh -o /tmp/ex0-box-pct.sh && bash /tmp/ex0-box-pct.sh --enroll-key 'EX0:1:…' --hostname ex0-kunde-standort --version 0.20.0 --ctid 200 --ip 192.168.10.60/24 --gw 192.168.10.1 --storage local-lvm --ssh-key 'ssh-ed25519 AAAA… name'
+curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/v0.20.0/image/ex0-box-pct.sh -o /tmp/ex0-box-pct.sh && bash /tmp/ex0-box-pct.sh --enroll-key 'EX0:1:…' --hostname ex0-kunde-standort --version 0.20.0 --ctid 200 --ip 192.168.10.60/24 --gw 192.168.10.1 --storage local-lvm --ssh-key 'ssh-ed25519 AAAA… name'
 ```
 
 On the **box itself** (fresh Debian 13, as root: a mini PC or a Raspberry Pi — never
 a hypervisor or a server that does something else; the script refuses a Proxmox host):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/excubra/excubra/v0.20.0/image/ex0-box.sh -o /tmp/ex0-box.sh && bash /tmp/ex0-box.sh --enroll-key 'EX0:1:…' --hostname ex0-kunde-standort --version 0.20.0 --ssh-key 'ssh-ed25519 AAAA… name'
+curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/v0.20.0/image/ex0-box.sh -o /tmp/ex0-box.sh && bash /tmp/ex0-box.sh --enroll-key 'EX0:1:…' --hostname ex0-kunde-standort --version 0.20.0 --ssh-key 'ssh-ed25519 AAAA… name'
 ```
 
 A file first, a run second: piped straight into a shell, a download that fails is

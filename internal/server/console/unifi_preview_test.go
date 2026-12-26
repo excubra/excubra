@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // seedUniFi lets the box see a UniFi gateway and two access points that announce no name,

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/snmp/snmptest"
+	"github.com/viico-labs/excubra/internal/agent/snmp/snmptest"
 )
 
 // The keys of RFC 3414 A.3.2 and A.5.2 for SHA-1. RFC 7860 has no samples of its own

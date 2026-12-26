@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/excubra/excubra/internal/server/notsent"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/notsent"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 var topicRe = regexp.MustCompile(`^[-_A-Za-z0-9]{1,64}$`)

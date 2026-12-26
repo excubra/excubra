@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fakeUniFi is a UniFi Network application as far as the reader asks it. The shapes are

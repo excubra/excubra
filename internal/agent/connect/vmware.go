@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // vmware reads an ESXi host or a vCenter through the vSphere Web Services API

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/alarm"
-	"github.com/excubra/excubra/internal/server/reportmail"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/alarm"
+	"github.com/viico-labs/excubra/internal/server/reportmail"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 type letters struct {

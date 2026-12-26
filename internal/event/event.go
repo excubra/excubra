@@ -5,7 +5,7 @@ package event
 import (
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/id"
 )
 
 // Type is a stable event type name; the catalogue is part of the CRM contract.

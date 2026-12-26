@@ -24,8 +24,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Timing bounds for one connector loop.

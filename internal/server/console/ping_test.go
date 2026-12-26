@@ -3,8 +3,8 @@ package console
 import (
 	"testing"
 
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func ms(v int64) *int64 { return &v }

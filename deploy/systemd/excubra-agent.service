@@ -2,7 +2,7 @@
 # The installer creates the excubra-agent user and /var/lib/excubra-agent.
 [Unit]
 Description=EX0 agent (excubra)
-Documentation=https://github.com/excubra/excubra
+Documentation=https://github.com/viico-labs/excubra
 After=network-online.target
 Wants=network-online.target
 # keep restarting forever; a box nobody can reach must never give up

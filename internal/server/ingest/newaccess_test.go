@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The scan learns what is normal at a device, and says so when a way in opens there: after

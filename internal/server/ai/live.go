@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The look at an urgent signal while it happens (ADR-0035). The rules have already

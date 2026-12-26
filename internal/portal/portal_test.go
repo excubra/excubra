@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/secretbox"
-	"github.com/excubra/excubra/internal/server/report"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fixture is a portal, the EX0 server that fills it, and a clock both look at.

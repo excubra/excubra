@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Limits and defaults.

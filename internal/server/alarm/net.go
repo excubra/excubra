@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/notsent"
-	"github.com/excubra/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/notsent"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
 )
 
 // Where a message or a sign of life may go: encrypted anywhere, in the clear only

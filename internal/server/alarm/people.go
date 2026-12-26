@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // maxRecipients bounds the list: this is a rota, not a newsletter.

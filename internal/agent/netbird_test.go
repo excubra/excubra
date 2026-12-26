@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // What the client prints, and what the box says of it. "Not set up" and "lost" are two

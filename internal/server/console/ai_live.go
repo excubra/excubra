@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // lookView is one look of the AI at the urgent signals of a site.

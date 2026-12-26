@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/hours"
 )
 
 // Direct alarms (ADR-0029, package alarm).

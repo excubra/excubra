@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/geocode"
-	"github.com/excubra/excubra/internal/server/maptiles"
+	"github.com/viico-labs/excubra/internal/server/geocode"
+	"github.com/viico-labs/excubra/internal/server/maptiles"
 )
 
 // The map: a site carries an address an operator typed and the coordinates that

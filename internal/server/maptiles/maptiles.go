@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Setting keys.
@@ -47,7 +49,7 @@ const (
 	RatePerSec   = 8
 	Burst        = 32
 	MaxZoom      = 19
-	userAgent    = "excubra (EX0 console; https://github.com/excubra/excubra)"
+	userAgent    = "excubra (EX0 console; https://github.com/" + version.Repo + ")"
 )
 
 // ErrDisabled means no tile template is configured: the map draws outlines only.

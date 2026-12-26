@@ -16,23 +16,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/secretbox"
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/api"
-	"github.com/excubra/excubra/internal/server/catalog"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/maptiles"
-	"github.com/excubra/excubra/internal/server/mcp"
-	"github.com/excubra/excubra/internal/server/remote"
-	"github.com/excubra/excubra/internal/server/report"
-	"github.com/excubra/excubra/internal/server/selfupdate"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/api"
+	"github.com/viico-labs/excubra/internal/server/catalog"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/maptiles"
+	"github.com/viico-labs/excubra/internal/server/mcp"
+	"github.com/viico-labs/excubra/internal/server/remote"
+	"github.com/viico-labs/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/server/selfupdate"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // cliArgs separates positional words from flags, so both
@@ -756,7 +756,7 @@ func pruneCmd(args []string) error {
 //
 //	excubra server release list
 //	excubra server release add --version 0.2.0 --os linux --arch amd64 --url https://… --sha256 … --sig … [--min-agent 0.1.0]
-//	excubra server release import --version 0.2.0 --dir dist/ --base-url https://github.com/excubra/excubra/releases/download/v0.2.0 [--min-agent 0.1.0]
+//	excubra server release import --version 0.2.0 --dir dist/ --base-url https://github.com/viico-labs/excubra/releases/download/v0.2.0 [--min-agent 0.1.0]
 //	excubra server release channel <stable|canary> <version|auto|->
 //
 // "auto" makes the channel follow the newest stored release, so a published

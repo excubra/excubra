@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Manifest is what tools/manifest writes and a release ships as manifest.json.

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/reportmail"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/reportmail"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The monthly report by mail (ADR-0038): who of a customer gets it, and what became of it.

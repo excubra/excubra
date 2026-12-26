@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Whoever tells people about an outage asks how it stands: still gone, held back, or

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Netbird drives the NetBird client on the box through its CLI. The client is a

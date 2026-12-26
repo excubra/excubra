@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Two days of the year do not have 24 hours. What happened in the last hour of a day

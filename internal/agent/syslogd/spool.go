@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/excubra/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/durable"
 )
 
 // Bounds of what waits on the box.

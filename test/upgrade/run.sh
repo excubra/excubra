@@ -46,7 +46,8 @@ PY
 echo "== build: server $SERVER_TAG, box $BOX_TAG, and this tree"
 ARCH="$(docker info --format '{{.Architecture}}' | sed 's/aarch64/arm64/; s/x86_64/amd64/')"
 NEXT="$(echo "${LAST#v}" | awk -F. '{print $1"."$2+1".0"}')"
-build() { (cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -ldflags "-X github.com/excubra/excubra/internal/version.Version=$2" -o "$3" ./cmd/excubra); }
+# the module had another path before v0.22.0
+build() { (cd "$1" && CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -ldflags "-X $(go list -m)/internal/version.Version=$2" -o "$3" ./cmd/excubra); }
 for t in "$SERVER_TAG" "$BOX_TAG"; do
   [ -d "$W/$t" ] || { mkdir "$W/$t" && git archive "$t" | tar -x -C "$W/$t"; }
 done

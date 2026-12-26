@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func TestParse(t *testing.T) {

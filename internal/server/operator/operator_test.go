@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func TestClean(t *testing.T) {

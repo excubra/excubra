@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // A session sets a customer up end to end without a person clicking anything:

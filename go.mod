@@ -1,4 +1,4 @@
-module github.com/excubra/excubra
+module github.com/viico-labs/excubra
 
 go 1.27.5
 

@@ -17,7 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/excubra/excubra/internal/agent/discovery"
+	"github.com/viico-labs/excubra/internal/agent/discovery"
 )
 
 // keep is a classic BPF program: IPv6 connection attempts (TCP, SYN without ACK) and router

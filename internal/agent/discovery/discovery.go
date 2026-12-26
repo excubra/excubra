@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/guard"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/guard"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 //go:embed oui.tsv.gz

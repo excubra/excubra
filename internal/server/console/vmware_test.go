@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // What the box reads from an ESXi host (fixtures/connectors/vmware.json, kept in step with

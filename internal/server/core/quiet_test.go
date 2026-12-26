@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func at(t *testing.T, loc *time.Location, s string) time.Time {

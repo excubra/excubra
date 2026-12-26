@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // More events than one answer holds: the oldest are left out, not the outage of a

@@ -8,10 +8,10 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/remote"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/remote"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Every tool is of one kind, and nothing is of a kind that is not a tool: a

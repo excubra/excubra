@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Kind groups inventory devices by what they are, from the OUI vendor and the name

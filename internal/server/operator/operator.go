@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 const (

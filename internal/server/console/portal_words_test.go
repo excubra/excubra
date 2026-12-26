@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/portal"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/portal"
 )
 
 // A portal that keeps an old version is a problem after a day, whatever the reason: a fault,

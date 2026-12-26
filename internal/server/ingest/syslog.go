@@ -8,8 +8,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // maxUnpacking batches are unpacked and stored at a time: with the limits of one

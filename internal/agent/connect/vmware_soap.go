@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // The vSphere Web Services API as far as the reader speaks it (ADR-0041): SOAP over

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // A fake GitHub: two releases with manifests, one draft, one without a manifest.
@@ -22,8 +22,8 @@ func fakeGitHub(t *testing.T) (*httptest.Server, *int) {
 		w.Header().Set("Content-Type", "application/json")
 		manifest := func(v string) any {
 			return map[string]any{"version": v, "min_agent_version": "0.1.0", "files": []map[string]string{
-				{"os": "linux", "arch": "amd64", "name": "excubra_linux_amd64", "url": "https://github.com/excubra/excubra/releases/download/v" + v + "/excubra_linux_amd64", "sha256": strings.Repeat("ab", 32), "signature": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 70)))},
-				{"os": "linux", "arch": "arm64", "name": "excubra_linux_arm64", "url": "https://github.com/excubra/excubra/releases/download/v" + v + "/excubra_linux_arm64", "sha256": strings.Repeat("cd", 32), "signature": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("t", 70)))},
+				{"os": "linux", "arch": "amd64", "name": "excubra_linux_amd64", "url": "https://github.com/viico-labs/excubra/releases/download/v" + v + "/excubra_linux_amd64", "sha256": strings.Repeat("ab", 32), "signature": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("s", 70)))},
+				{"os": "linux", "arch": "arm64", "name": "excubra_linux_arm64", "url": "https://github.com/viico-labs/excubra/releases/download/v" + v + "/excubra_linux_arm64", "sha256": strings.Repeat("cd", 32), "signature": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("t", 70)))},
 			}}
 		}
 		switch r.URL.Path {

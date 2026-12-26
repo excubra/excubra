@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/syslogd"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/syslogd"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The whole way: a person switches the site on, the box learns it with its next

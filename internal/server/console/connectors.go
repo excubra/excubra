@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/devsay"
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/devsay"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // connectorLabels are the German names of the closed connector list.

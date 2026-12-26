@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/overlay"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // File names inside the state directory (ADR-0009). There is no config file: the

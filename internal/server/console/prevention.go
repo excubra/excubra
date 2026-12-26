@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/server/vuln"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/vuln"
 )
 
 type preventionSheet struct {

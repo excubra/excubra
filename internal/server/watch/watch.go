@@ -5,7 +5,7 @@
 // for a proposal and act on it without knowing the console.
 package watch
 
-import "github.com/excubra/excubra/internal/wire"
+import "github.com/viico-labs/excubra/internal/wire"
 
 // Device is one device the way a proposal names it.
 type Device struct {

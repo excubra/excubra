@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/excubra/excubra/internal/overlay"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Command is one way to bring a box to life, with a title a person reads.
@@ -158,7 +158,7 @@ func Base() (base, ver string) {
 	if v := version.Version; releaseRe.MatchString(v) {
 		ref, ver = "v"+v, v
 	}
-	return "https://raw.githubusercontent.com/excubra/excubra/" + ref + "/image", ver
+	return "https://raw.githubusercontent.com/" + version.Repo + "/" + ref + "/image", ver
 }
 
 // run is the shape of every command: load the script into a file, then run the

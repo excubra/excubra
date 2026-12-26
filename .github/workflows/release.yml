@@ -36,7 +36,7 @@ jobs:
           mkdir -p dist
           for arch in amd64 arm64; do
             GOOS=linux GOARCH=$arch go build -trimpath -mod=readonly \
-              -ldflags "-s -w -X github.com/excubra/excubra/internal/version.Version=$VERSION -X github.com/excubra/excubra/internal/version.Commit=${GITHUB_SHA::7} -X github.com/excubra/excubra/internal/version.Date=$DATE" \
+              -ldflags "-s -w -X github.com/viico-labs/excubra/internal/version.Version=$VERSION -X github.com/viico-labs/excubra/internal/version.Commit=${GITHUB_SHA::7} -X github.com/viico-labs/excubra/internal/version.Date=$DATE" \
               -o dist/excubra_linux_$arch ./cmd/excubra
           done
           (cd dist && sha256sum excubra_linux_* > SHA256SUMS)

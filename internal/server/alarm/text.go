@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // What a message says (ADR-0029 §4). It leaves the house, and it is read on a phone:

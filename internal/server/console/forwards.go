@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // forwardView is one published door as the app draws it.

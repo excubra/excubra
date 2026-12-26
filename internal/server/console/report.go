@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"regexp"
 
-	"github.com/excubra/excubra/internal/server/operator"
-	"github.com/excubra/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/report"
 )
 
 var monthRe = regexp.MustCompile(`^\d{4}-\d{2}$`)

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The report of a month is read from the findings, also from those resolved long

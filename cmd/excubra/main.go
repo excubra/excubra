@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/excubra/excubra/internal/agent"
-	"github.com/excubra/excubra/internal/care"
-	"github.com/excubra/excubra/internal/portal"
-	"github.com/excubra/excubra/internal/server"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/agent"
+	"github.com/viico-labs/excubra/internal/care"
+	"github.com/viico-labs/excubra/internal/portal"
+	"github.com/viico-labs/excubra/internal/server"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 const usage = `excubra — EX0 (Excubra Zero)

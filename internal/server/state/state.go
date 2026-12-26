@@ -9,9 +9,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // HostState is the observed or reported state of a host.

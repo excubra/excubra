@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/secretbox"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func TestSaveRecipient(t *testing.T) {

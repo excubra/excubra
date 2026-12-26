@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // person sits in front of the box: sees the last screen, types.

@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 const goodBrief = `{"risk":"niedrig","summary":"Ruhig.","priorities":[],"findings":[]}`

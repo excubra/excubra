@@ -15,7 +15,7 @@ Einen Release-Stand auschecken, nicht `main`: Aus der Version leitet der Server 
 Installer die Boxen holen.
 
 ```
-git clone https://github.com/excubra/excubra && cd excubra
+git clone https://github.com/viico-labs/excubra && cd excubra
 git checkout vX.Y.Z
 deploy/deploy.sh root@<server> --ingest-host ingest.ex0.example.com --hostname ex0
 ```

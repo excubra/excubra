@@ -5,10 +5,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The fleet guard keeps the promise ADR-0002 makes to the boxes.

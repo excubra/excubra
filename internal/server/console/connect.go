@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Getting onto a device should not mean selecting an address, copying it, opening

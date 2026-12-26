@@ -8,11 +8,11 @@ import (
 	"net/netip"
 	"strings"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/server/watch"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/watch"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Switching a site on, device by device, is the kind of work nobody finishes:

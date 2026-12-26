@@ -73,7 +73,7 @@ jobs:
         run: |
           VERSION=$(sh scripts/version.sh)
           go build -trimpath -mod=readonly \
-            -ldflags "-s -w -X github.com/excubra/excubra/internal/version.Version=$VERSION -X github.com/excubra/excubra/internal/version.Commit=${GITHUB_SHA::7} -X github.com/excubra/excubra/internal/version.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -ldflags "-s -w -X github.com/viico-labs/excubra/internal/version.Version=$VERSION -X github.com/viico-labs/excubra/internal/version.Commit=${GITHUB_SHA::7} -X github.com/viico-labs/excubra/internal/version.Date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o dist/excubra_linux_${{ matrix.arch }} ./cmd/excubra
           file dist/excubra_linux_${{ matrix.arch }}
       - uses: actions/upload-artifact@v4

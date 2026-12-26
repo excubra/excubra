@@ -14,8 +14,8 @@ import (
 
 	_ "modernc.org/sqlite" // the driver; see docs/adr/0008-dependencies.md
 
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/secretbox"
 )
 
 //go:embed migrations/*.sql

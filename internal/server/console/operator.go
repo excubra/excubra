@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/excubra/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/operator"
 )
 
 // Whose installation this is (ADR-0032): one name, shown in the sidebar and told

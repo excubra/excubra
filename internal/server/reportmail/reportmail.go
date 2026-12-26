@@ -12,13 +12,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/alarm"
-	"github.com/excubra/excubra/internal/server/operator"
-	"github.com/excubra/excubra/internal/server/report"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/alarm"
+	"github.com/viico-labs/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 const (

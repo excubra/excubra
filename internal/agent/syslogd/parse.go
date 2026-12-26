@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // maxLine is what is read of one message: the text and room for the header.

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func svc(port int, name, title string, tls bool) store.Service {

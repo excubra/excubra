@@ -19,17 +19,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/operator"
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/report"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Settings of the portal. The key's name makes the store seal it.

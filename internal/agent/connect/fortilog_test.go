@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func TestFortiGateLogSignals(t *testing.T) {

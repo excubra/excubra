@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/osinfo"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/agent/osinfo"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // What the agent leaves after a heartbeat is what the login screen shows, and the

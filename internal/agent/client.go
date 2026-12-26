@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Request limits on the agent side. The server has its own (ADR-0002).

@@ -3,7 +3,7 @@ package store
 import (
 	"testing"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // What somebody did at a box's screen is written down together with "we have it", or

@@ -11,8 +11,8 @@ import (
 	"net/netip"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/remote"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/remote"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // remoteView is a site's remote access as the app shows it.

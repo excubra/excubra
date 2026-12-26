@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A reading with management on the WAN interface opens a finding; the next reading

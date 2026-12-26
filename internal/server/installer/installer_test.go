@@ -73,7 +73,7 @@ func TestCommandsLoadThenRun(t *testing.T) {
 	}
 	for i, script := range []string{"ex0-box-pct.sh", "ex0-box.sh"} {
 		c := cmds[i].Cmd
-		if !strings.HasPrefix(c, "curl -fsSL https://raw.githubusercontent.com/excubra/excubra/") || !strings.Contains(c, "/image/"+script+" -o /tmp/"+script+" && bash /tmp/"+script+" --enroll-key 'EX0:1:") {
+		if !strings.HasPrefix(c, "curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/") || !strings.Contains(c, "/image/"+script+" -o /tmp/"+script+" && bash /tmp/"+script+" --enroll-key 'EX0:1:") {
 			t.Errorf("%s: %s", script, c)
 		}
 		if strings.Contains(c, "|") {

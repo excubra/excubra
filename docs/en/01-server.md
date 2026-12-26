@@ -14,7 +14,7 @@
 Check out a release, not `main`: from its version the server derives which installer the boxes fetch.
 
 ```
-git clone https://github.com/excubra/excubra && cd excubra
+git clone https://github.com/viico-labs/excubra && cd excubra
 git checkout vX.Y.Z
 deploy/deploy.sh root@<server> --ingest-host ingest.ex0.example.com --hostname ex0
 ```

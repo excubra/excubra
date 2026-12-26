@@ -44,7 +44,7 @@ printf '{"Replace":{"%s":"%s"}}' "$ROOT/internal/sig/release.pub" "$W/release.pu
 printf '{"Replace":{"%s":"%s","%s":"%s"}}' "$ROOT/internal/sig/release.pub" "$W/release.pub" "$ROOT/internal/portal/portal.go" "$W/broken.go" > "$W/bad.json"
 mkdir "$W/rel" "$W/data"
 chmod 0755 "$W" # the portal's user reads a release in there
-build() { CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -overlay "$W/$1.json" -ldflags "-s -w -X github.com/excubra/excubra/internal/version.Version=$2" -o "$3" ./cmd/excubra; }
+build() { CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -overlay "$W/$1.json" -ldflags "-s -w -X github.com/viico-labs/excubra/internal/version.Version=$2" -o "$3" ./cmd/excubra; }
 sign() { openssl dgst -sha256 -sign "$W/key.pem" "$1" | base64 | tr -d '\n' > "$1.sig"; }
 for v in 0.90.1 0.90.2; do build good "$v" "$W/rel/excubra_$v"; sign "$W/rel/excubra_$v"; done
 build bad 0.90.3 "$W/rel/excubra_0.90.3"; sign "$W/rel/excubra_0.90.3"

@@ -23,8 +23,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/debver"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/debver"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Every is how often the box looks. Updates come once a day; an hour is how long

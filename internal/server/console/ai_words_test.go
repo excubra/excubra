@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
 )
 
 func TestWhatToDoAboutTheHouse(t *testing.T) {

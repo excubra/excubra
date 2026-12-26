@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/state"
 )
 
 // SaveTransitions writes the state of hosts and boxes together with the events

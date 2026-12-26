@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 type syslogJSON struct {

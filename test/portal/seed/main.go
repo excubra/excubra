@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/portal"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/portal"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func main() {

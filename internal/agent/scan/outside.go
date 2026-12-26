@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // greetingWait is how long a service gets to speak first before we do.

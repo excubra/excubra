@@ -14,12 +14,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/agent/osinfo"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/sig"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/osinfo"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/sig"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // spacing is the least time between two starts of the same job that the agent asks for: a

@@ -8,9 +8,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Accounts (ADR-0033): an admin makes, changes and ends them, everybody looks after

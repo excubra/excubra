@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // What a FortiGate publishes (ADR-0015 §9): its virtual IPs, and for each one who may

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fortigate reads a FortiGate through the FortiOS REST API with an API-user token

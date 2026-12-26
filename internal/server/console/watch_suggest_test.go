@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The rule an operator is trusting when they press one button instead of fifty

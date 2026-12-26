@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // DefaultURL is where the products live: <url>/<slug>.json.

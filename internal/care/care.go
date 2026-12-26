@@ -22,9 +22,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // NetbirdVersion is the NetBird client this release was tested with, in the box test and

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A task travels with the config, comes back as a result in a heartbeat, is closed

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/core"
 )
 
 // Security updates that wait turn from a remark into something urgent while their finding

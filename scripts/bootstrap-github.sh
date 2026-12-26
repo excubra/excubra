@@ -1,7 +1,7 @@
 #!/bin/sh
 # Puts the project on GitHub and arms the release pipeline, once, by hand:
 #
-#   sh scripts/bootstrap-github.sh excubra/excubra [v0.2.0]
+#   sh scripts/bootstrap-github.sh viico-labs/excubra [v0.2.0]
 #
 # 1. creates the repository (private) if it does not exist and pushes main
 # 2. runs the key ceremony (scripts/release-key.sh): key on this machine, public key

@@ -26,10 +26,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/discovery"
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/agent/guard"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/discovery"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/guard"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Bounds.

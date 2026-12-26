@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/excubra/excubra/internal/agent/discovery"
+	"github.com/viico-labs/excubra/internal/agent/discovery"
 )
 
 // platformSelf reads the LAN interface and the default route.

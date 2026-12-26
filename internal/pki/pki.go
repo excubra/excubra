@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/secretbox"
 )
 
 // Validity periods and the renewal threshold.

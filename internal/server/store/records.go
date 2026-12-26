@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/boxhealth"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/boxhealth"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Tenant is a customer as EX0 knows it: an id and a name, nothing else.

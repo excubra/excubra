@@ -27,7 +27,7 @@ ENV=${EX0_FIRST_BOOT_ENV:-/etc/excubra/first-boot.env}
 STATE=${EX0_FIRST_BOOT_STATE:-/var/lib/ex0-first-boot/state}
 AGENT_DIR=${EX0_AGENT_DIR:-/var/lib/excubra-agent}
 AGENT_BIN=${EX0_AGENT_BIN:-/opt/excubra/bin/excubra}
-REPO=excubra/excubra
+REPO=${EX0_REPO:-viico-labs/excubra}
 # written by make-box-stick.sh, read, never sourced
 VERSION=$(sed -n 's/^VERSION=\([0-9][0-9.]*\)$/\1/p' "$ENV" 2>/dev/null | head -1)
 

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/alarm"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/alarm"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Direct alarms (ADR-0029): who is told about an outage, on which way, and the sign of

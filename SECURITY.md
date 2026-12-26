@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report it privately, not in an issue or a pull request:
-[Report a vulnerability](https://github.com/excubra/excubra/security/advisories/new)
+[Report a vulnerability](https://github.com/viico-labs/excubra/security/advisories/new)
 (GitHub: *Security → Advisories → Report a vulnerability*). Only the maintainers can
 read it.
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // chartBucket is one column of the availability chart: check rounds of one hour (or one

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/id"
 )
 
 // SetupFor is how long the link counts with which a person sets up their own account

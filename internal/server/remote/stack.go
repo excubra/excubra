@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/excubra/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/overlay"
 )
 
 // SettingStackDomains names the domains whose NetBird stacks a box of this

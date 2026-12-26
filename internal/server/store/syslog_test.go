@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // batch makes a batch of lines from one device, one per second from at on.

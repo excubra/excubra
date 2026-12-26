@@ -15,7 +15,7 @@ ARCH="${EXCUBRA_ARCH:-amd64}"
 VERSION="$(sh "$(git rev-parse --show-toplevel)/scripts/version.sh" 2>/dev/null || echo 0.0.0-dev)"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-MODULE=github.com/excubra/excubra
+MODULE=github.com/viico-labs/excubra
 echo "== building console"
 sh "$(git rev-parse --show-toplevel)/scripts/web-build.sh"
 

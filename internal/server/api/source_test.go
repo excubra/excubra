@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/api"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/feed"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/api"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/feed"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // A source reports itself (ADR-0023): its events land in the logs, the rules make

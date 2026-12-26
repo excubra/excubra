@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/envfile"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/envfile"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
 )
 
 // DefaultEnvFile is read when it exists and no --env-file was given.

@@ -16,8 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/excubra/excubra/internal/agent/snmp"
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/agent/snmp"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // snmpDevice reads whatever speaks SNMP: a NAS, a UPS, a printer, a switch

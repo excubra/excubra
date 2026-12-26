@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/excubra/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/pki"
 )
 
 // Nobody types a key of eighty characters willingly, so the menu reads them from a USB

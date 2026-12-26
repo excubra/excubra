@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/secretbox"
 )
 
 // With a secret key, the CA's private key file is sealed at rest; a plain one

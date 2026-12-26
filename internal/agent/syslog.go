@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/syslogd"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/syslogd"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // serverClock is what the server's clock said, and when that was on the box's own,

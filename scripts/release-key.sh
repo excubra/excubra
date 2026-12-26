@@ -3,7 +3,7 @@
 # maintainer's machine, by hand — it creates the root of trust every box verifies
 # updates against:
 #
-#   sh scripts/release-key.sh excubra/excubra
+#   sh scripts/release-key.sh viico-labs/excubra
 #
 # It writes the private key to ~/.config/excubra/release-key.pem (0600), puts the
 # public half into internal/sig/release.pub (commit that), stores the private key as

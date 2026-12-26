@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/notsent"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/notsent"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // MailServer is the server mail goes out through. The password is kept on its own,

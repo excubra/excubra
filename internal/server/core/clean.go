@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Bounds on what one heartbeat may carry beside the lists that had a limit

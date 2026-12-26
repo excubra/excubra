@@ -27,7 +27,7 @@ edited in the console.
 | `EXCUBRA_OVERLAY_ALLOW_ANY` | unset | set to `1` to permit a wildcard overlay address — development only, logs a warning every minute |
 | `EXCUBRA_OVERLAY_TLS` | `off` | `off` (plain HTTP inside the overlay) or `internal` (certificate from the internal CA) |
 | `EXCUBRA_CONSOLE_URL` | derived | base URL used in webhook `link` fields |
-| `EXCUBRA_UPDATE_BASE_URL` | GitHub Releases | where update metadata points |
+| `EXCUBRA_RELEASE_CATALOG` | the releases of `viico-labs/excubra` | where the server reads which releases there are, `off` to disable (ADR-0006) |
 | `EXCUBRA_LOG_LEVEL` | `info` | `debug` · `info` · `warn` |
 | `EXCUBRA_LOG_FORMAT` | `text` | `text` · `json` |
 | `EXCUBRA_TIMEZONE` | `Europe/Berlin` | IANA zone the console displays times in; storage and API stay UTC |

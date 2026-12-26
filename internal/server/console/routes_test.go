@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // What a technician may change. A write that is not in this list is an admin's: whoever

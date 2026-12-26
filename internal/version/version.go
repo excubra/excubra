@@ -7,12 +7,16 @@ import (
 	"strings"
 )
 
-// Set at build time via -ldflags "-X github.com/excubra/excubra/internal/version.Version=…".
+// Set at build time via -ldflags "-X github.com/viico-labs/excubra/internal/version.Version=…".
 var (
 	Version = "0.0.0-dev"
 	Commit  = "unknown"
 	Date    = "unknown"
 )
+
+// Repo is where the releases and the installers live on GitHub. The scripts under image/
+// have it as their default too; a test compares them.
+const Repo = "viico-labs/excubra"
 
 // Window is the number of MINOR versions an agent may be away from the server
 // (in either direction) and still be accepted. See ADR-0002.

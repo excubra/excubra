@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/care"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/care"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // careLink is the agent's end of the box's root helper (ADR-0043): it leaves requests and

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 var (

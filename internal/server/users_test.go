@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The command line is the way back in when nobody can sign in.

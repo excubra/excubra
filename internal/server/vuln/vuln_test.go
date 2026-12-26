@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func TestIdentify(t *testing.T) {

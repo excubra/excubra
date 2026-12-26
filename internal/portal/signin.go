@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/brake"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/qr"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/brake"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/qr"
 )
 
 // Who is signed in, and how they got there (ADR-0037 §5, §6).

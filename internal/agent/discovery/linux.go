@@ -19,7 +19,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/sys/unix"
 
-	"github.com/excubra/excubra/internal/agent/checks"
+	"github.com/viico-labs/excubra/internal/agent/checks"
 )
 
 // lanInterface picks the interface of the default IPv4 route from /proc/net/route,

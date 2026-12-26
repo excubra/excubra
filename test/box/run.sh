@@ -5,6 +5,7 @@
 #   test/box/run.sh            every scenario
 #   test/box/run.sh T1 P3      only these
 #   KEEP=1 test/box/run.sh T1  leave the container (ex0box-T1) standing to look inside
+#   EX0_REPO=owner/name …      P and S take the latest release from there
 #
 # What it covers:
 #   T…  provision-box.sh on a machine of its own, with a build of the working tree
@@ -478,7 +479,7 @@ stick() {
   docker exec "ex0box-$n" sh -c 'chmod 755 /usr/local/sbin/ex0-status /usr/local/sbin/ex0-first-boot; mkdir -p /etc/excubra /etc/issue.d /etc/systemd/system/ex0-first-boot.service.d; touch /etc/issue'
   docker exec "ex0box-$n" sh -c "umask 077; printf '%s\n' '$key' > /etc/excubra/first-boot.key"
   [ -z "$version" ] || docker exec "ex0box-$n" sh -c "printf 'VERSION=%s\n' '$version' > /etc/excubra/first-boot.env"
-  { echo "[Service]"; echo "Environment=EX0_RAW_BASE=http://host.docker.internal:$PORT_FILES"; local e; for e in "$@"; do echo "Environment=$e"; done; } \
+  { echo "[Service]"; echo "Environment=EX0_RAW_BASE=http://host.docker.internal:$PORT_FILES"; [ -z "${EX0_REPO:-}" ] || echo "Environment=EX0_REPO=$EX0_REPO"; local e; for e in "$@"; do echo "Environment=$e"; done; } \
     | docker exec -i "ex0box-$n" sh -c 'cat > /etc/systemd/system/ex0-first-boot.service.d/test.conf'
   docker exec "ex0box-$n" sh -c 'systemctl daemon-reload && systemctl enable -q ex0-status.timer ex0-first-boot.service && systemctl start ex0-status.timer && systemctl start --no-block ex0-first-boot.service'
 }
@@ -537,7 +538,7 @@ fi
 # pve <name> <args…>: run this checkout's ex0-box-pct.sh with the stubs on PATH
 pve() {
   local n="$1"; shift
-  docker exec -e EX0_RAW_BASE="http://host.docker.internal:$PORT_FILES" ${PVE_STUB_ROOTDIR:+-e PVE_STUB_ROOTDIR="$PVE_STUB_ROOTDIR"} ${RAW_OVERRIDE:+-e EX0_RAW_BASE="$RAW_OVERRIDE"} \
+  docker exec -e EX0_RAW_BASE="http://host.docker.internal:$PORT_FILES" ${EX0_REPO:+-e EX0_REPO="$EX0_REPO"} ${PVE_STUB_ROOTDIR:+-e PVE_STUB_ROOTDIR="$PVE_STUB_ROOTDIR"} ${RAW_OVERRIDE:+-e EX0_RAW_BASE="$RAW_OVERRIDE"} \
     "ex0box-$n" env PATH=/opt/pve:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash /opt/ex0-box-pct.sh "$@" > "$W/$n.log" 2>&1
 }
 pvehost() {

@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/connect"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/connect"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fortiGate answers like a FortiGate in an HA pair; single endpoints can be

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // "liest" is said in green. A reading that went well three days ago is no reason to.

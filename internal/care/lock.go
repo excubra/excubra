@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/pin"
 )
 
 // The menu's lock: the secret of the PIN, and how often a wrong one was typed. It lies on

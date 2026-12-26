@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The sheet for the customer: one point per finding, what is known apart, our own

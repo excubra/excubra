@@ -26,11 +26,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/brake"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/secretbox"
-	"github.com/excubra/excubra/internal/server/certfile"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/brake"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/server/certfile"
 )
 
 //go:embed static

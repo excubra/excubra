@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // snmp:// belongs to SNMP alone, and SNMP takes nothing else (ADR-0039 §3).

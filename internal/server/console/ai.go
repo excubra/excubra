@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/server/vuln"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/vuln"
 )
 
 func (s *Server) apiAISettings(w http.ResponseWriter, r *http.Request) {

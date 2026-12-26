@@ -6,8 +6,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // BoxCare is what a box's root helper said last (ADR-0043). Its actions are in the audit

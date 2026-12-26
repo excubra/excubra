@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // A letter is what another part of the server writes to somebody, over the same mail

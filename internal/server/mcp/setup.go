@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/server/geocode"
-	"github.com/excubra/excubra/internal/server/installer"
-	"github.com/excubra/excubra/internal/server/remote"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/server/geocode"
+	"github.com/viico-labs/excubra/internal/server/installer"
+	"github.com/viico-labs/excubra/internal/server/remote"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 const (

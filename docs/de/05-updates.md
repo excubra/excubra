@@ -64,6 +64,6 @@ Fehlen die Knöpfe, ist die Box älter als dieser Teil: Der Installer muss dort 
 erneut läuft, als root, ohne Anmeldeschlüssel und mit denselben Schaltern wie beim ersten Mal:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/excubra/excubra/vX.Y.Z/image/ex0-box.sh -o /tmp/ex0-box.sh \
+curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/vX.Y.Z/image/ex0-box.sh -o /tmp/ex0-box.sh \
   && bash /tmp/ex0-box.sh --version X.Y.Z
 ```

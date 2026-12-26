@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 var now = time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)

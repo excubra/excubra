@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // LivePacket is what the model sees of an urgent signal: the signal with its exact times,

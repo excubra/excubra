@@ -4,7 +4,7 @@
 # public key, and runs provision-box.sh. The console and the MCP server print the
 # command:
 #
-#   curl -fsSL https://raw.githubusercontent.com/excubra/excubra/<tag>/image/ex0-box.sh -o /tmp/ex0-box.sh \
+#   curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/<tag>/image/ex0-box.sh -o /tmp/ex0-box.sh \
 #     && bash /tmp/ex0-box.sh --enroll-key 'EX0:1:…' [--hostname ex0-kunde-standort] [--version 0.20.0]
 #       [--ssh-key 'ssh-ed25519 AAAA… name']… [--ssh-lan] [--no-operator-peer] [--operator-lan-mode nat|macvlan]
 #
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 
 main() {
   umask 022   # the modes of what gets installed are ours, not the caller's
-  REPO="${EX0_REPO:-excubra/excubra}"
+  REPO="${EX0_REPO:-viico-labs/excubra}"
   VERSION=""
   ENROLL_KEY=""
   ENROLL_KEY_FILE=""

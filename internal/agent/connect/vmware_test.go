@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fakeVMware is an ESXi host or a vCenter as far as the reader asks it. The shapes are

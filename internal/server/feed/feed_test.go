@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/rules"
 )
 
 func TestAssessPicksTheCycleAndJudgesIt(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // findingView is a finding with the names a person needs.

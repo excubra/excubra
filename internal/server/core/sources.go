@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/feed"
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/feed"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Sources (ADR-0023): an application reports itself over the API. What it sends

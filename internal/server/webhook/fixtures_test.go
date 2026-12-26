@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/event"
 )
 
 var update = flag.Bool("update", false, "rewrite fixtures/events from the code")

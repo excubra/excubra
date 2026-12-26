@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/snmp"
+	"github.com/viico-labs/excubra/internal/agent/snmp"
 )
 
 // What the reader takes from the kinds of devices it knows. The numbers are those of

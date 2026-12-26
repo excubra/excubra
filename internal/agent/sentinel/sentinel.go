@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/discovery"
-	"github.com/excubra/excubra/internal/agent/guard"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/discovery"
+	"github.com/viico-labs/excubra/internal/agent/guard"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Thresholds and bounds. A healthy LAN never reaches them; a scanner does within

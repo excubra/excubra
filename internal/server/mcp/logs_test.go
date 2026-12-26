@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/report"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The lines devices send to the box say who did what and when (ADR-0030). They are

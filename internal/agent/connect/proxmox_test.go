@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 var update = flag.Bool("update", false, "rewrite fixtures/connectors from the code")

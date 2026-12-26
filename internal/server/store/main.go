@@ -12,13 +12,13 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/secretbox"
-	"github.com/excubra/excubra/internal/server/boxhealth"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/server/boxhealth"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // ErrKeyInvalid is returned by UseEnrollmentKey when the key is unknown, used,

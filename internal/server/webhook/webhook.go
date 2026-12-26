@@ -21,11 +21,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/server/notsent"
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/server/notsent"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Header names from the contract.

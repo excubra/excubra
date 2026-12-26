@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/excubra/excubra/internal/overlay"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/overlay"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A box joins the NetBird stacks of the domain it was set up for, and no other

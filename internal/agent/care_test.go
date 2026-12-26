@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/care"
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/care"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // helper plays the box's root helper: it owns the state file.

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/ownnet"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The model in the house (ADR-0036): a second place to ask, on hardware of our own, for the

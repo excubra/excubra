@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The menu on the box's screen (ADR-0043 §3). What everybody sees is the state of the box;

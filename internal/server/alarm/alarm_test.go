@@ -16,13 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/server/webhook"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/webhook"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func must(t *testing.T, err error) {

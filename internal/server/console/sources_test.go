@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/api"
-	"github.com/excubra/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/api"
+	"github.com/viico-labs/excubra/internal/server/core"
 )
 
 // A source is set up in the console like a token, and what it reports shows on

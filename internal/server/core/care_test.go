@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A heartbeat that is refused because the log of the box's screen cannot be written comes

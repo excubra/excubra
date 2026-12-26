@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/server/devkind"
-	"github.com/excubra/excubra/internal/server/state"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/server/devkind"
+	"github.com/viico-labs/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // Monthly is one customer's report for one calendar month in the house's time zone.

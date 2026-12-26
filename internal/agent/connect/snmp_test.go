@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/snmp"
-	"github.com/excubra/excubra/internal/agent/snmp/snmptest"
-	"github.com/excubra/excubra/internal/server/rules"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/snmp"
+	"github.com/viico-labs/excubra/internal/agent/snmp/snmptest"
+	"github.com/viico-labs/excubra/internal/server/rules"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 const (

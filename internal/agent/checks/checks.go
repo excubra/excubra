@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Timeouts per check. A round of checks must finish well inside one check interval.

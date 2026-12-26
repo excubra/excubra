@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 const newPassword = "a long enough password"

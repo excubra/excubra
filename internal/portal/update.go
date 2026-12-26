@@ -19,12 +19,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/sig"
-	"github.com/excubra/excubra/internal/version"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/sig"
+	"github.com/viico-labs/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The portal updates itself in two halves (ADR-0037 §10), because it stands in the open and

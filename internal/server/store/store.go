@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/excubra/excubra/internal/secretbox"
+	"github.com/viico-labs/excubra/internal/secretbox"
 	_ "modernc.org/sqlite" // pure-Go SQLite driver (ADR-0008)
 )
 

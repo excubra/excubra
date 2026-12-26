@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/debver"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/debver"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // Bounds of one reading. The lists of a Debian box are 50 to 60 MB; with a pause

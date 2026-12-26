@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // fakePinger answers according to a table, so the round logic is testable off Linux.

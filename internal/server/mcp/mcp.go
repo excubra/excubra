@@ -27,12 +27,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/operator"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Protocol is the MCP revision this server speaks.

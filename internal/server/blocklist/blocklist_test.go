@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 func TestSourcesAreParsedMergedAndVersioned(t *testing.T) {

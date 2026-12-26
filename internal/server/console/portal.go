@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/portal"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/portal"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The customers' portal (ADR-0037): where it stands, who of a customer may sign in there.

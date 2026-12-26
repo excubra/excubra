@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/checks"
+	"github.com/viico-labs/excubra/internal/agent/checks"
 )
 
 // On hardware of its own the box sweeps through the kernel's unprivileged ping socket,

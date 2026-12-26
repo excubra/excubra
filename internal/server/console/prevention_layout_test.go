@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/paper"
-	"github.com/excubra/excubra/internal/server/pdf"
+	"github.com/viico-labs/excubra/internal/server/paper"
+	"github.com/viico-labs/excubra/internal/server/pdf"
 )
 
 var (

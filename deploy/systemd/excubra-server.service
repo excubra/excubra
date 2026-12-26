@@ -2,7 +2,7 @@
 # excubra user, put settings in /etc/excubra/server.env, systemctl enable --now.
 [Unit]
 Description=EX0 server (excubra)
-Documentation=https://github.com/excubra/excubra
+Documentation=https://github.com/viico-labs/excubra
 After=network-online.target netbird.service
 Wants=network-online.target
 

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // A connector is created with a credential sealed to the box, travels to the box in

@@ -14,8 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 type world struct {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // A new enrollment of a box that may have an identity already (ADR-0043 §3). It is tried in

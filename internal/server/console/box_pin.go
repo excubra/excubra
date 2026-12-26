@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/excubra/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/pin"
 )
 
 // boxPIN shows the PIN of a box's screen for one day, today without another (ADR-0043 §5).

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // Client talks to one management API.

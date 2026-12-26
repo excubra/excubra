@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/event"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/event"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 var t0 = time.Date(2026, 9, 5, 10, 0, 0, 0, time.UTC)

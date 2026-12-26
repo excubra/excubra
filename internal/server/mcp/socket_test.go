@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // shortSock gives a socket path that fits into sun_path on every platform; the

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The PIN of a box's screen: whoever is signed in gets the one the box computes, and it is

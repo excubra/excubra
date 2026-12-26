@@ -11,8 +11,8 @@ project is public (Apache 2.0).
 
 ## Decision
 
-**Module and toolchain.** Module path `github.com/excubra/excubra`. The Go version is the
-one in `go.mod`; CI builds with exactly that. All shipped binaries are built with
+**Module and toolchain.** Module path `github.com/viico-labs/excubra`; up to v0.21.6 it was
+`github.com/excubra/excubra` (see the amendment of 2026-12-26). The Go version is the one in `go.mod`; CI builds with exactly that. All shipped binaries are built with
 `CGO_ENABLED=0` (SQLite is pure Go, see ADR-0008).
 
 **One binary, subcommands via the standard `flag` package**, no CLI framework:
@@ -65,7 +65,7 @@ logic is unit-tested on macOS with fakes. Only the Linux build is a product.
 `dist/excubra_linux_{amd64,arm64}` + `SHA256SUMS`), `test` (`go test -race ./...`),
 `lint` (`go vet` + `golangci-lint`), `integration` (Docker-based end-to-end test),
 `fixtures` (regenerates `fixtures/events`). Version information is injected with
-`-ldflags "-X github.com/excubra/excubra/internal/version.Version=…"`.
+`-ldflags "-X github.com/viico-labs/excubra/internal/version.Version=…"`.
 
 **Versioning.** Semantic version tags `vMAJOR.MINOR.PATCH`. The agent/server
 compatibility window (ADR-0002) is defined on MINOR. Untagged builds report
@@ -87,3 +87,18 @@ test. Reports and events are compared against golden files under `fixtures/`.
   matrices, and the shared wire types would drift.
 - A CLI framework (cobra, urfave): dependency for a dozen flags.
 - Building with cgo for SQLite: loses static binaries and easy cross-compilation.
+
+## Amendment 2026-12-26: the repository moves to `viico-labs`
+
+EX0 gets a sibling, and one organisation for both is easier to look after than one each.
+The name `viico` was taken.
+
+- The address stands in one place in the program (`version.Repo`). The scripts under
+  `image/` have it as the default of `EX0_REPO`; a test compares them.
+- **A box does not know the address.** Its server tells it where a release lies, and the
+  release says so in its manifest. A server has it built in and can be told another one
+  (`EXCUBRA_RELEASE_CATALOG`), so nothing that runs depends on GitHub's forwarding.
+- What still asks for the old address: releases up to v0.21.6 that are installed anew, and
+  install sticks built from them. GitHub forwards those as long as nobody creates a
+  repository of that name there. So the old organisation stays, empty.
+- `EXCUBRA_UPDATE_BASE_URL` is gone. Nothing read it.

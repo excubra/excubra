@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The state badge says whether a device answers right now. It does not say

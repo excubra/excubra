@@ -5,7 +5,7 @@ package sentinel
 import (
 	"context"
 
-	"github.com/excubra/excubra/internal/agent/discovery"
+	"github.com/viico-labs/excubra/internal/agent/discovery"
 )
 
 // Off Linux there is no route table to read and no packet socket: the decoys

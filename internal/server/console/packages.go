@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/excubra/excubra/internal/server/booking"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/booking"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // What customers can book and what one of them did (ADR-0037 §8). Booking switches

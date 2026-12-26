@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/excubra/excubra/internal/server/paper"
-	"github.com/excubra/excubra/internal/server/pdf"
+	"github.com/viico-labs/excubra/internal/server/paper"
+	"github.com/viico-labs/excubra/internal/server/pdf"
 )
 
 func (sh preventionSheet) pdf() ([]byte, error) {

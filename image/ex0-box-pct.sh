@@ -2,7 +2,7 @@
 # Makes an EX0 box as an LXC container on THIS Proxmox host, with nothing but an
 # enrollment key. The console and the MCP server print the command:
 #
-#   curl -fsSL https://raw.githubusercontent.com/excubra/excubra/<tag>/image/ex0-box-pct.sh -o /tmp/ex0-box-pct.sh \
+#   curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/<tag>/image/ex0-box-pct.sh -o /tmp/ex0-box-pct.sh \
 #     && bash /tmp/ex0-box-pct.sh --enroll-key 'EX0:1:…' [--hostname ex0-kunde-standort] [--version 0.20.0]
 #       (or --enroll-key-file /root/enroll.key: the key then never shows in a process list)
 #       [--ctid 200] [--bridge vmbr0] [--ip dhcp | --ip 192.168.10.60/24 --gw 192.168.10.1]
@@ -33,7 +33,7 @@
 set -Eeuo pipefail
 
 main() {
-  REPO="${EX0_REPO:-excubra/excubra}"
+  REPO="${EX0_REPO:-viico-labs/excubra}"
   VERSION=""
   ENROLL_KEY=""
   HOSTNAME_WANT="ex0-box"

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // fact is one row of what the screen shows to everybody.

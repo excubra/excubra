@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/excubra/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/id"
 )
 
 // EnrollmentKey is what a box carries when it leaves the workshop (ADR-0010):

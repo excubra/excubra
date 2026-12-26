@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // miss names a part that did not come: once in the fixed form the rules know, once for a

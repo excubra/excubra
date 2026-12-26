@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/pin"
-	"github.com/excubra/excubra/internal/pki"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/pin"
+	"github.com/viico-labs/excubra/internal/pki"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // What a second look at the menu, the PIN and the runner found (2026-12-25).

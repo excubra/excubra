@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/blocklist"
-	"github.com/excubra/excubra/internal/server/installer"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/blocklist"
+	"github.com/viico-labs/excubra/internal/server/installer"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 type dnsView struct {

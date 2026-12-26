@@ -11,7 +11,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/excubra/excubra/internal/sig"
+	"github.com/viico-labs/excubra/internal/sig"
 )
 
 func main() {

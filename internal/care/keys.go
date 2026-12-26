@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/excubra/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/durable"
 )
 
 // The technicians' keys: root's authorized_keys. Only somebody in front of the box

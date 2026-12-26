@@ -63,6 +63,6 @@ When a release changes the box's installer, existing boxes gain from it only onc
 root, without an enrollment key and with the same flags as the first time:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/excubra/excubra/vX.Y.Z/image/ex0-box.sh -o /tmp/ex0-box.sh \
+curl -fsSL https://raw.githubusercontent.com/viico-labs/excubra/vX.Y.Z/image/ex0-box.sh -o /tmp/ex0-box.sh \
   && bash /tmp/ex0-box.sh --version X.Y.Z
 ```

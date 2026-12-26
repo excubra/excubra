@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/portalwire"
-	"github.com/excubra/excubra/internal/server/devkind"
-	"github.com/excubra/excubra/internal/server/report"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/portalwire"
+	"github.com/viico-labs/excubra/internal/server/devkind"
+	"github.com/viico-labs/excubra/internal/server/report"
 )
 
 // staleAfter is the age at which an extract no longer says how things are. The server

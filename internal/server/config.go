@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/envfile"
-	"github.com/excubra/excubra/internal/server/operator"
-	"github.com/excubra/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/envfile"
+	"github.com/viico-labs/excubra/internal/server/operator"
+	"github.com/viico-labs/excubra/internal/server/ownnet"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // Config is everything the server reads from the environment (ADR-0009). All other
@@ -35,7 +36,6 @@ type Config struct {
 	OverlayCert     string // certificate path when OverlayTLS is files
 	OverlayKey      string // key path when OverlayTLS is files
 	ConsoleURL      string // base URL for webhook links; derived from OverlayListen when empty
-	UpdateBaseURL   string
 	ReleaseCatalog  string // GitHub-style releases URL the server imports release metadata from; "off" disables
 	Feeds           string // end-of-life feed base URL for the version rules (ADR-0018); "" = endoflife.date, "off" disables
 	Vulns           string // "off" disables the CVE matching against NVD, OSV and KEV (ADR-0018 §8)
@@ -69,8 +69,7 @@ func LoadConfig(envFile string, getenv func(string) string) (Config, error) {
 		OverlayCert:      get("EXCUBRA_OVERLAY_CERT", ""),
 		OverlayKey:       get("EXCUBRA_OVERLAY_KEY", ""),
 		ConsoleURL:       get("EXCUBRA_CONSOLE_URL", ""),
-		UpdateBaseURL:    get("EXCUBRA_UPDATE_BASE_URL", "https://github.com/excubra/excubra/releases/download"),
-		ReleaseCatalog:   get("EXCUBRA_RELEASE_CATALOG", "https://api.github.com/repos/excubra/excubra/releases"),
+		ReleaseCatalog:   get("EXCUBRA_RELEASE_CATALOG", "https://api.github.com/repos/"+version.Repo+"/releases"),
 		Feeds:            get("EXCUBRA_FEEDS", ""),
 		Vulns:            get("EXCUBRA_VULNS", ""),
 		Blocklist:        get("EXCUBRA_BLOCKLIST", ""),

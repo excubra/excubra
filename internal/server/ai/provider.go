@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/observed"
 )
 
 // Request is one completion: a fixed system prompt and the situation as the user

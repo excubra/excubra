@@ -3,7 +3,7 @@ package core
 import (
 	"time"
 
-	"github.com/excubra/excubra/internal/server/state"
+	"github.com/viico-labs/excubra/internal/server/state"
 )
 
 // Away is how something stands that was reported as gone, for whoever tells people

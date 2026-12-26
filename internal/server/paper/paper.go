@@ -4,7 +4,7 @@ package paper
 import (
 	"fmt"
 
-	"github.com/excubra/excubra/internal/server/pdf"
+	"github.com/viico-labs/excubra/internal/server/pdf"
 )
 
 // The paper: black on white; only the zero of the mark and the severity have a colour.

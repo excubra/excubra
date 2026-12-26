@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/debver"
+	"github.com/viico-labs/excubra/internal/debver"
 )
 
 // An update of NetBird on a box at a customer (ADR-0043 §4). On 12.09.2026 a change to

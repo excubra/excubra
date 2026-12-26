@@ -2,7 +2,7 @@
 // version, minimum agent version, and for every built binary its download URL,
 // SHA-256 and signature. Run by the release workflow after signing:
 //
-//	go run ./tools/manifest -dir dist -version 0.2.0 -base-url https://github.com/excubra/excubra/releases/download/v0.2.0 > dist/manifest.json
+//	go run ./tools/manifest -dir dist -version 0.2.0 -base-url https://github.com/viico-labs/excubra/releases/download/v0.2.0 > dist/manifest.json
 package main
 
 import (

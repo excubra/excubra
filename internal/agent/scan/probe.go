@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/excubra/excubra/internal/observed"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/observed"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // What a port usually is. Only the name; the banner says the rest.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/blocklist"
+	"github.com/viico-labs/excubra/internal/server/blocklist"
 )
 
 // abuse.ch gives its lists only to who holds an Auth-Key (ADR-0020, amendment

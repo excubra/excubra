@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/auth"
-	"github.com/excubra/excubra/internal/id"
-	"github.com/excubra/excubra/internal/qr"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/auth"
+	"github.com/viico-labs/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/qr"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // How a person sets up the account somebody made for them (ADR-0033): the code from

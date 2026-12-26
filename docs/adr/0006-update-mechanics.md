@@ -87,7 +87,7 @@ pipeline, not a box.
 **Catalog.** Every release ships `manifest.json` (`tools/manifest`): version, minimum
 agent version, and per binary URL, SHA-256 and signature. The server reads the
 project's release list (`EXCUBRA_RELEASE_CATALOG`, default the GitHub API of
-`excubra/excubra`, `off` to disable) hourly and stores new releases; the console
+`viico-labs/excubra`, `off` to disable) hourly and stores new releases; the console
 shows them, and pointing a channel at one stays a click by an operator. The server
 still holds no binaries and cannot sign.
 

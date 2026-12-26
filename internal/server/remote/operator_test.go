@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/netbird"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/server/netbird"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // The technicians' group exists on a management server outside, with the

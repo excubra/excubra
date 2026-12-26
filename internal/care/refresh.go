@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/durable"
-	"github.com/excubra/excubra/internal/agent/update"
-	"github.com/excubra/excubra/internal/version"
+	"github.com/viico-labs/excubra/internal/agent/durable"
+	"github.com/viico-labs/excubra/internal/agent/update"
+	"github.com/viico-labs/excubra/internal/version"
 )
 
 // refresh replaces root's copy of the binary by the agent's when that is a newer release

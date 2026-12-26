@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/agent/syslogd"
+	"github.com/viico-labs/excubra/internal/agent/syslogd"
 )
 
 // A compromised agent gains at most the right to bind low ports (ADR-0006): no unit runs

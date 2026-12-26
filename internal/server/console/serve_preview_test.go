@@ -26,16 +26,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/excubra/excubra/internal/seal"
-	"github.com/excubra/excubra/internal/server/ai"
-	"github.com/excubra/excubra/internal/server/alarm"
-	"github.com/excubra/excubra/internal/server/api"
-	"github.com/excubra/excubra/internal/server/blocklist"
-	"github.com/excubra/excubra/internal/server/core"
-	"github.com/excubra/excubra/internal/server/feed"
-	"github.com/excubra/excubra/internal/server/hours"
-	"github.com/excubra/excubra/internal/server/store"
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/seal"
+	"github.com/viico-labs/excubra/internal/server/ai"
+	"github.com/viico-labs/excubra/internal/server/alarm"
+	"github.com/viico-labs/excubra/internal/server/api"
+	"github.com/viico-labs/excubra/internal/server/blocklist"
+	"github.com/viico-labs/excubra/internal/server/core"
+	"github.com/viico-labs/excubra/internal/server/feed"
+	"github.com/viico-labs/excubra/internal/server/hours"
+	"github.com/viico-labs/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 func TestPreviewServe(t *testing.T) {

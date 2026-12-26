@@ -7,7 +7,7 @@ RUN go mod download
 COPY . .
 ARG VERSION=0.0.0-dev
 RUN CGO_ENABLED=0 go build -trimpath -mod=readonly \
-      -ldflags "-s -w -X github.com/excubra/excubra/internal/version.Version=${VERSION}" \
+      -ldflags "-s -w -X github.com/viico-labs/excubra/internal/version.Version=${VERSION}" \
       -o /excubra ./cmd/excubra
 
 # distroless/static carries CA roots (needed to POST webhooks to public HTTPS

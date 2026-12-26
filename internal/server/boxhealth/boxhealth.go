@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/excubra/excubra/internal/wire"
+	"github.com/viico-labs/excubra/internal/wire"
 )
 
 // How long something may be so before a person should look. A box installs security

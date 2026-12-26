@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/id"
+	"github.com/viico-labs/excubra/internal/id"
 )
 
 // Sources (ADR-0023): an application that reports itself. It is a device of its

@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/excubra/excubra/internal/server/action1"
-	"github.com/excubra/excubra/internal/server/patches"
-	"github.com/excubra/excubra/internal/server/store"
+	"github.com/viico-labs/excubra/internal/server/action1"
+	"github.com/viico-labs/excubra/internal/server/patches"
+	"github.com/viico-labs/excubra/internal/server/store"
 )
 
 // The endpoint manager's patch state, and the one thing about it a person must

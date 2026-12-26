@@ -5,7 +5,7 @@
 # server that may share the host.
 [Unit]
 Description=EX0 outpost (excubra agent, outside view)
-Documentation=https://github.com/excubra/excubra
+Documentation=https://github.com/viico-labs/excubra
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0
